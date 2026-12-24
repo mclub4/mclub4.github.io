@@ -1,5 +1,5 @@
 ---
-title: "패킷이 랜카드에서 프로그램까지 오는 길"
+title: "랜카드가 받은 패킷은 어디서 사라질까"
 description: "UDP로 보낸 측정값이 빠졌을 때 랜카드가 놓쳤는지 소켓에 자리가 없었는지 어떻게 구별할까요?"
 category: network
 level: 3
