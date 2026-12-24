@@ -8,6 +8,7 @@ const q = forPost(Astro.props.slug).map(({ p, ...x }) => x);
 {q.length > 0 && (
   <section class="pq" data-mini>
     <h2>확인 문제</h2>
+    <p class="pq-lead">이 글의 내용으로 푸는 {q.length}문제입니다. 답을 고르거나 적으면 바로 정답과 풀이가 나옵니다.</p>
     <div class="mini-out mini-list"></div>
     <p class="pq-more"><a class="more" href="/quiz/">학습지에서 더 풀기</a></p>
     <script type="application/json" is:inline set:html={JSON.stringify({ q }).replace(/</g, '\\u003c')} />

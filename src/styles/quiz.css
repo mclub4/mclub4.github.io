@@ -16,6 +16,11 @@
 .q-r { font-weight: 750; font-size: 1.125rem; } .ok .q-r { color: var(--green-i); } .no .q-r { color: var(--red-i); } .q-r code { background: none !important; padding: 0 !important; }
 .q-l { display: flex; flex-wrap: wrap; gap: 0.35rem 1.4rem; } .q-l:empty { display: none; } .q-l .more { font-size: 0.9688rem; } .q-l .dim { color: var(--muted); font-weight: 500; }
 .mini-list { display: grid; gap: 2.75rem; } .pq-more { margin-top: 1.75rem; }
+/* 글 끝의 확인 문제: 본문과 다른 층으로 보이게 바탕을 한 단계 바꾸고, 문제마다 카드에 담는다 */
+.pq { background: var(--tint); border-radius: 20px; padding: clamp(1.25rem, 4vw, 2.25rem); }
+.after .pq > h2 { margin-bottom: 0.4rem; } .pq-lead { color: var(--sub); line-height: 1.6; margin-bottom: 1.5rem; }
+.pq .mini-list { gap: 1rem; } .pq .q { background: var(--paper); border-radius: 14px; padding: clamp(1.1rem, 3.2vw, 1.75rem); }
+.pq .q-t { font-size: clamp(1.0938rem, 1.03rem + 0.3vw, 1.25rem); } .pq .q-skip { margin-top: 0.75rem; } .pq .pq-more { margin-top: 1.25rem; }
 
 /* 학습지 화면 */
 .qz-set { display: grid; gap: clamp(2.5rem, 5vw, 4rem); align-items: start; } @media (min-width: 940px) { .qz-set { grid-template-columns: minmax(0, 1fr) 350px; } }
