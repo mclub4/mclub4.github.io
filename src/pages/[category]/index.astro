@@ -9,11 +9,14 @@ export const getStaticPaths = () => CATEGORIES.map((c) => ({ params: { category:
 const { c } = Astro.props;
 const posts = (await allPosts()).filter((p) => p.data.category === c.id);
 const groups = LEVELS.map((l) => ({ l, list: posts.filter((p) => p.data.level === l.n) })).filter((g) => g.list.length);
+// 설명 끝에 '을/를'을 붙여 '…을 다룹니다'로 읽히게 한다('…까지'는 그대로)
+const last = c.about.trim().slice(-1).charCodeAt(0);
+const what = c.about.endsWith('까지') || last < 0xac00 || last > 0xd7a3 ? c.about : c.about + ((last - 0xac00) % 28 ? '을' : '를');
 ---
-<Base title={c.name} description={`${c.name} 글 ${posts.length}편입니다. ${c.about} 다룹니다.`}>
+<Base title={c.name} description={`${c.name} 글 ${posts.length}편입니다. ${what} 다룹니다.`}>
   <div class="wrap">
-    <header class="page-h"><h1>{c.name}</h1><p>{c.about} 다룹니다. <a class="more" href={`/quiz/#${c.id}`}>{c.name} 문제 {countBy((q) => q.s === c.id)}개 풀기</a></p></header>
-    {groups.map((g) => <section class="group"><h2>{g.l.name}</h2><p>{g.l.about}</p><ul class="rows two">{g.list.map((p) => <PostRow post={p} showCategory={false} />)}</ul></section>)}
+    <header class="page-h"><h1>{c.name}</h1><p>{what} 다룹니다. <a class="more" href={`/quiz/#${c.id}`}>{c.name} 문제 {countBy((q) => q.s === c.id)}개 풀기</a></p></header>
+    {groups.map((g) => <section class="group"><h2>{g.l.name}</h2><p>{g.l.about}</p><ul class="rows one">{g.list.map((p) => <PostRow post={p} showCategory={false} />)}</ul></section>)}
     {!posts.length && <p class="none">아직 글이 없습니다.</p>}
   </div>
 </Base>

@@ -11,7 +11,7 @@ tldr:
   - "가상 머신은 각자 커널을 부팅하지만 컨테이너는 호스트 커널을 함께 씁니다."
 tags: [Docker, 컨테이너, PID, namespace, cgroup, 가상 머신]
 needs: [first-commands]
-next: [image-layers, pod-deployment-service]
+next: [namespaces, image-layers, pod-deployment-service]
 sources:
   - { t: "Google Cloud: 호스트에서 본 nginx의 ps 출력", u: "https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/connectivity-issues-in-cluster" }
   - { t: "Linux 매뉴얼: pid_namespaces(7)", u: "https://man7.org/linux/man-pages/man7/pid_namespaces.7.html" }

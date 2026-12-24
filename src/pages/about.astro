@@ -8,7 +8,7 @@ const n = (await allPosts()).length;
 ---
 <Base title="소개" description={`${SITE.name}는 어떤 블로그이고 글과 문제를 어떻게 만들고 확인하는지 적었습니다.`}>
   <div class="wrap">
-    <header class="page-h"><h1>소개</h1><p>{SITE.name}는 인프라를 공부하는 사람을 위한 블로그입니다. 지금 글 {n}편과 문제 {TOTAL}개가 있습니다.</p></header>
+    <header class="page-h"><h1>소개</h1><p>{SITE.name}는 인프라를 공부하는 사람을 위한 블로그입니다. 지금 글 {n}편과 문제 {TOTAL.toLocaleString('ko-KR')}개가 있습니다.</p></header>
     <div class="prose about">
       <h2>누가 읽으면 좋을까요</h2>
       <p>SRE, 데브옵스, 인프라 일을 하거나 이제 막 시작한 분을 생각하며 썼습니다. 글마다 난이도를 적어 두었습니다.</p>

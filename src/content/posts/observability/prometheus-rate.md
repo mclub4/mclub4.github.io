@@ -1,7 +1,7 @@
 ---
 title: "카운터에 알림을 그대로 걸면 안 되는 이유"
 description: "요청이 끊겨도 알림이 꺼지지 않는 이유를 15초마다 기록한 요청 수로 살펴봅니다."
-category: tools
+category: observability
 level: 2
 date: 2026-12-24
 checked: 2026-12-24
@@ -11,7 +11,7 @@ tldr:
   - "여러 서버의 요청 수는 서버마다 `rate()`를 구한 뒤 더합니다."
 tags: [Prometheus, PromQL, 카운터, "rate()", 알림]
 needs: [logs-metrics-traces]
-next: [p99, alert-design]
+next: [histogram-quantile-error, staleness, p99]
 sources:
   - { t: "Prometheus 쿼리 함수", u: "https://prometheus.io/docs/prometheus/latest/querying/functions/" }
   - { t: "Prometheus 3.0에서 바뀐 조회 구간", u: "https://prometheus.io/docs/prometheus/latest/migration/#range-selectors-and-lookback-exclude-samples-coinciding-with-the-left-boundary" }

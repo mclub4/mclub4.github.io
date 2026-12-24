@@ -16,8 +16,10 @@ export const CATEGORIES: Category[] = [
   { id: 'kubernetes', name: '쿠버네티스', about: '컨테이너의 정체와 클러스터가 움직이는 방식' },
   { id: 'hardware', name: '하드웨어', about: '디스크, 메모리, 랜선, 서버실' },
   { id: 'security', name: '보안', about: '실제 침해 사고와 생활 속 보안' },
+  { id: 'observability', name: '관측 가능성', about: '메트릭, 로그, 트레이스로 시스템 안을 보는 법' },
+  { id: 'sre', name: 'SRE 운영', about: 'SLO 같은 지표로 장애, 알림, 배포를 판단하는 법' },
   { id: 'tools', name: '데브옵스 도구', about: 'Git, Terraform, Airflow, Kafka가 푸는 문제' },
-  { id: 'sre', name: 'SRE 운영', about: '장애, 알림, 배포를 다루는 방법' },
+  { id: 'cs', name: 'CS 기초', about: '압축처럼 모든 도구 밑에 깔린 원리' },
   { id: 'ai', name: 'AI 인프라', about: 'GPU와 LLM 서버를 받치는 것들' },
 ];
 export const category = (id: string) => {

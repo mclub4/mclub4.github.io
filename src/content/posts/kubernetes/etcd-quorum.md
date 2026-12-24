@@ -10,7 +10,7 @@ tldr:
   - "3대든 4대든 한 대의 고장만 견딥니다. 두 대가 동시에 멈춰도 계속 쓰려면 적어도 5대가 필요합니다."
 tags: [etcd, Raft, 쿼럼, 과반수, 쿠버네티스, fsync]
 needs: [reconcile-loop]
-next: [page-cache-fsync, backup-restore]
+next: [etcd-mvcc, page-cache-fsync, backup-restore]
 sources:
   - { t: "etcd 3.6 FAQ, 멤버 수와 장애 허용 범위, 디스크 지연", u: "https://etcd.io/docs/v3.6/faq/" }
   - { t: "etcd 3.6, 쿠버네티스에서 멤버 목록 확인하기", u: "https://etcd.io/docs/v3.6/op-guide/kubernetes/" }

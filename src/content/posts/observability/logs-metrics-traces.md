@@ -1,7 +1,7 @@
 ---
 title: "로그, 메트릭, 트레이스는 각각 무엇을 답할까"
 description: "결제가 느려진 시각을 그래프에서 찾고, 요청 하나를 골라 어디서 왜 기다렸는지 확인합니다."
-category: tools
+category: observability
 level: 1
 date: 2026-12-24
 checked: 2026-12-24
@@ -11,7 +11,7 @@ tldr:
   - "트레이스의 `trace_id`로 로그를 찾으면 그때 무슨 일이 있었는지 읽을 수 있습니다."
 tags: [로그, 메트릭, 트레이스, trace_id, OpenTelemetry, 카디널리티]
 needs: []
-next: [prometheus-rate, p99]
+next: [metric-types, prometheus-rate, p99]
 sources:
   - { t: "Google SRE Workbook, Monitoring", u: "https://sre.google/workbook/monitoring/" }
   - { t: "OpenTelemetry, Observability primer", u: "https://opentelemetry.io/docs/concepts/observability-primer/" }

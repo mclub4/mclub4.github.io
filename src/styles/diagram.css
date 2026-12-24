@@ -63,7 +63,7 @@
 
 .sq-h { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 0; }
 .sq-h > div { margin-inline: 4px; padding: 0.55rem 0.5rem; border-radius: 9px; background: var(--c); text-align: center; line-height: 1.35; } .sq-h b { color: var(--bg); font-weight: 700; } .sq-h span { display: block; color: var(--bg); font-size: 0.8438rem; }
-.sq-b { position: relative; padding-block: 0.9rem 0.5rem; display: grid; gap: 0.95rem; } .sq-b > u { position: absolute; inset-block: 0; width: 2px; margin-left: -1px; background: var(--line); }
+.sq-b { position: relative; padding-block: 0.9rem 0.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.95rem; } .sq-b > u { position: absolute; inset-block: 0; width: 2px; margin-left: -1px; background: var(--line); }
 .sq-m { position: relative; text-align: center; padding: 0 0 9px; line-height: 1.35; } .sq-m > div { width: max-content; margin-left: 50%; translate: -50%; text-wrap: balance; } .sq-m b { font-weight: 700; color: var(--ci); font-size: 0.9375rem; } .sq-m span { display: block; font-size: 0.875rem; color: var(--ink); }
 .sq-m b, .sq-m span { position: relative; z-index: 1; background: var(--tint); width: fit-content; margin-inline: auto; padding-inline: 5px; }
 .sq-m > i { position: absolute; inset: auto 3px 0; height: 0; border-top: 2.5px solid var(--c); } .sq-m.dash > i { border-top-style: dashed; }

@@ -10,7 +10,7 @@ tldr:
   - "새 프로그램을 띄울 여유가 얼마나 있는지는 `free -h`의 `available` 칸을 봅니다."
 tags: [free, available, 페이지 캐시, swap, PSI, OOM killer]
 needs: [first-commands]
-next: [page-cache-fsync, requests-limits]
+next: [rss-pss, page-cache-fsync, requests-limits]
 sources:
   - { t: "procps 매뉴얼: free(1)", u: "https://man7.org/linux/man-pages/man1/free.1.html" }
   - { t: "리눅스 커널 문서: 페이지 캐시와 메모리 회수", u: "https://docs.kernel.org/admin-guide/mm/concepts.html" }

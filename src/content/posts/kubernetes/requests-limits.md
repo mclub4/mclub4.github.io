@@ -10,7 +10,7 @@ tldr:
   - "커널은 limits로 사용량을 제한합니다. CPU 시간을 다 쓰면 다음 주기까지 기다리고, 메모리가 한도에 이르면 프로세스가 강제 종료될 수 있습니다."
 tags: [requests, limits, CPU throttling, OOMKilled, QoS, VPA]
 needs: [pod-deployment-service, nice-value]
-next: [probes, gpu-sharing]
+next: [cpu-throttling, probes, gpu-sharing]
 sources:
   - { t: "Kubernetes 파드와 컨테이너의 자원 관리", u: "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/" }
   - { t: "kubelet 소스 코드의 CPUCFSQuotaPeriod 기본값", u: "https://github.com/kubernetes/kubernetes/blob/master/pkg/kubelet/apis/config/types.go" }

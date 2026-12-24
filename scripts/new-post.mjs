@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const CATS = ['linux', 'network', 'kubernetes', 'hardware', 'security', 'tools', 'sre', 'ai'];
+const CATS = ['linux', 'network', 'kubernetes', 'hardware', 'security', 'observability', 'sre', 'tools', 'cs', 'ai'];
 const [cat, slug, title = '제목을 적으세요'] = process.argv.slice(2);
 if (!CATS.includes(cat) || !/^[a-z0-9-]+$/.test(slug ?? '')) { console.error(`쓰는 법: npm run new -- <분야> <영어-소문자-주소> "제목"\n분야: ${CATS.join(' ')}`); process.exit(1); }
 const file = join(dirname(fileURLToPath(import.meta.url)), '../src/content/posts', cat, `${slug}.md`);

@@ -3,16 +3,14 @@ import Base from '../layouts/Base.astro';
 import PostRow from '../components/PostRow.astro';
 import '../styles/list.css';
 import '../styles/quiz.css';
-import '../styles/diagram.css';
 import '../styles/home.css';
 import { SITE, CATEGORIES } from '../config';
 import { PATHS, HOME_QUIZ } from '../data/paths';
 import { allPosts, recent } from '../lib/posts';
-import { firstFigure } from '../lib/figure';
 import { BANK, TOTAL } from '../lib/quiz';
 
 const all = await allPosts();
-const [lead, ...rest] = recent(all);
+const latest = recent(all).slice(0, 8);
 const by = new Set(all.map((p) => p.id));
 const quiz = HOME_QUIZ.map((id) => BANK.find((q) => q.i === id)!).filter(Boolean).map(({ p, ...q }) => q);
 const paths = PATHS.map((p) => ({ ...p, n: p.posts.filter((s) => by.has(s)).length })).filter((p) => p.n);
@@ -20,24 +18,14 @@ const paths = PATHS.map((p) => ({ ...p, n: p.posts.filter((s) => by.has(s)).leng
 <Base>
   <div class="wrap home">
     <section class="hero">
-      <div>
-        <h1>{SITE.headline}</h1>
-        <p>리눅스 첫 명령부터 커널 안쪽까지, 그림과 실제 명령 출력으로 설명합니다. 기초, 중급, 심화 글 {all.length}편과 문제 {TOTAL}개가 있습니다.</p>
-        <div class="acts"><a class="btn" href="/posts/">글 읽기</a><a class="btn btn-2" href="/quiz/">학습지 풀기</a></div>
-      </div>
-      <div class="ask" data-mini>
-        <h2>한 문제 풀어 보세요</h2>
-        <div class="mini-out"></div>
-        <p class="ask-f"><button class="more" type="button" data-next>다른 문제</button></p>
-        <script type="application/json" is:inline set:html={JSON.stringify({ q: quiz, one: true }).replace(/</g, '\\u003c')} />
-        <noscript><p>문제는 자바스크립트를 켜야 풀 수 있습니다.</p></noscript>
-      </div>
+      <h1>{SITE.headline}</h1>
+      <p>리눅스 첫 명령부터 커널 안쪽까지, 그림과 실제 명령 출력으로 설명합니다. 기초, 중급, 심화 글 {all.length}편과 문제 {TOTAL.toLocaleString('ko-KR')}개가 있습니다.</p>
+      <div class="acts"><a class="btn" href="/posts/">글 읽기</a><a class="btn btn-2" href="/quiz/">학습지 풀기</a></div>
     </section>
 
     <section>
       <h2>최근 글</h2>
-      {lead && <div class="lead"><ul class="rows"><PostRow post={lead} /></ul><div class="prose" set:html={firstFigure(lead.body)} /></div>}
-      <ul class="rows two">{rest.slice(0, 8).map((p) => <PostRow post={p} />)}</ul>
+      <ul class="rows two">{latest.map((p) => <PostRow post={p} />)}</ul>
       <p class="all"><a class="more" href="/posts/">글 {all.length}편 모두 보기</a></p>
     </section>
 
@@ -50,6 +38,17 @@ const paths = PATHS.map((p) => ({ ...p, n: p.posts.filter((s) => by.has(s)).leng
       <h2>공부 순서</h2>
       <p class="sub">어디서부터 읽을지 모르겠다면 하나를 골라 차례대로 읽으세요.</p>
       <ul class="rows two">{paths.map((p) => <li class="row"><a href={`/path/#${p.id}`}><b>{p.name}</b><span>{p.about}</span><small>글 {p.n}편</small></a></li>)}</ul>
+    </section>
+
+    <section>
+      <h2>한 문제 풀어 보세요</h2>
+      <p class="sub">글에서 다룬 내용으로 만든 문제입니다. 문제 {TOTAL.toLocaleString('ko-KR')}개는 모두 <a class="more" href="/quiz/">학습지</a>에서 풀 수 있습니다.</p>
+      <div class="ask" data-mini>
+        <div class="mini-out"></div>
+        <p class="ask-f"><button class="more" type="button" data-next>다른 문제</button></p>
+        <script type="application/json" is:inline set:html={JSON.stringify({ q: quiz, one: true }).replace(/</g, '\\u003c')} />
+        <noscript><p>문제는 자바스크립트를 켜야 풀 수 있습니다.</p></noscript>
+      </div>
     </section>
   </div>
 </Base>

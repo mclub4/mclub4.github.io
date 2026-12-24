@@ -57,7 +57,7 @@
 ---
 title: "exit 256인데 왜 종료 코드가 0일까"   # 40자 안쪽
 description: "목록과 검색에 나오는 한 문장입니다."  # 100자 안쪽
-category: linux      # linux network kubernetes hardware security tools sre ai
+category: linux      # linux network kubernetes hardware security observability sre tools cs ai
 level: 1             # 1 기초, 2 중급, 3 심화
 date: 2026-12-24
 checked: 2026-12-24  # 내용을 마지막으로 확인한 날

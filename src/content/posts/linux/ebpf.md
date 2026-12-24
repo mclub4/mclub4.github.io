@@ -10,7 +10,7 @@ tldr:
   - "삭제 요청과 그 결과는 스레드 번호로 짝을 맞춥니다. unlink와 unlinkat의 반환값이 0이면 삭제에 성공한 겁니다."
 tags: [eBPF, bpftrace, tracepoint, 시스템 콜, unlinkat]
 needs: [everything-is-a-file]
-next: [cluster-ip, nic-rx-path]
+next: [ebpf-hooks, cluster-ip, nic-rx-path]
 sources:
   - { t: "eBPF 재단의 eBPF 동작 원리", u: "https://ebpf.io/what-is-ebpf/" }
   - { t: "bpftrace 0.22 매뉴얼", u: "https://bpftrace.org/docs/0.22" }

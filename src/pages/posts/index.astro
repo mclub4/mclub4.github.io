@@ -15,7 +15,7 @@ const groups = CATEGORIES.map((c) => ({ c, list: posts.filter((p) => p.data.cate
       <div role="group" aria-label="난이도"><button class="chip" type="button" data-l="" aria-pressed="true">모든 난이도</button>{LEVELS.map((l) => <button class="chip" type="button" data-l={l.n} aria-pressed="false">{l.name}</button>)}</div>
     </div>
     <div id="list">
-      {groups.map((g) => <section class="group" data-c={g.c.id}><h2>{g.c.name}</h2><p>{g.c.about}</p><ul class="rows two">{g.list.map((p) => <PostRow post={p} showCategory={false} />)}</ul></section>)}
+      {groups.map((g) => <section class="group" data-c={g.c.id}><h2>{g.c.name}</h2><p>{g.c.about}</p><ul class="rows one">{g.list.map((p) => <PostRow post={p} showCategory={false} />)}</ul></section>)}
       <p class="none" hidden>이 조건에 맞는 글이 없습니다. 난이도나 분야를 바꿔 보세요.</p>
     </div>
   </div>

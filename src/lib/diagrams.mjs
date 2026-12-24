@@ -9,7 +9,9 @@ const inl = (s) =>
   esc(s).trim()
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/\n/g, '<br>');
+    .replace(/\n/g, '<br>')
+    // 점이나 빗금으로 이어진 긴 이름(도메인, 경로)은 좁은 화면에서 그 자리에서 줄을 바꿀 수 있게 한다
+    .replace(/[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+){3,}/g, (w) => (w.length < 24 ? w : w.replace(/([./])(?=[A-Za-z0-9_-])/g, '$1<wbr>')));
 const plain = (s) => String(s ?? '').replace(/[`*]/g, '').replace(/\s+/g, ' ').trim();
 const tone = (t, fallback = 'gray') => {
   const v = t ?? fallback;

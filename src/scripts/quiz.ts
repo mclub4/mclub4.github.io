@@ -35,7 +35,7 @@ function refresh() {
   const badIn = form.querySelector<HTMLInputElement>('input[value="bad"]')!; badIn.disabled = !wrong; badIn.nextElementSibling!.textContent = wrong ? `틀린 문제만 (${wrong})` : '틀린 문제만'; if (!wrong && badIn.checked) form.querySelector<HTMLInputElement>('input[value="mix"]')!.checked = true;
   let c = 0; for (const s of f.s) for (const l of f.l) c += boot.count[`${s}${l}`] ?? 0;
   const out = form.querySelector('output')!, btn = form.querySelector<HTMLButtonElement>('.go .btn')!; btn.disabled = !c;
-  out.textContent = f.o === 'bad' ? '틀린 문제 중에서 뽑습니다' : c === boot.total ? `문제 ${c}개에서 뽑습니다` : `조건에 맞는 문제 ${c}개에서 뽑습니다`;
+  out.textContent = f.o === 'bad' ? '틀린 문제 중에서 뽑습니다' : c === boot.total ? `문제 ${c.toLocaleString('ko-KR')}개에서 뽑습니다` : `조건에 맞는 문제 ${c.toLocaleString('ko-KR')}개에서 뽑습니다`;
   if (bank.length) for (const li of document.querySelectorAll<HTMLElement>('#rec li')) { const all = bank.filter((q) => q.s === li.dataset.s), good = all.filter((q) => rec[q.i]?.[2]).length; li.querySelector('u')!.style.width = `${(good / all.length) * 100}%`; li.querySelector('em')!.textContent = `${good} / ${all.length}`; }
   document.getElementById('clear')!.hidden = !Object.keys(rec).length;
   const day = store.get().days[kst()], t = document.getElementById('today')!; t.textContent = day ? `오늘 ${day[1]}문제 중 ${day[0]}개 맞힘. 다시 풀기` : '오늘 문제 풀기';

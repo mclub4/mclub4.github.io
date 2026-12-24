@@ -10,7 +10,7 @@ tldr:
   - "랜카드의 `rx_missed_errors`가 늘면 수신 링을 살핍니다. `UdpRcvbufErrors`가 늘면 프로그램이 소켓에서 얼마나 자주 읽는지 봅니다."
 tags: [rx ring, UDP, NAPI, ethtool, RSS, 패킷 손실]
 needs: [ring-buffer]
-next: [ebpf, dpu]
+next: [xdp, ebpf, dpu]
 sources:
   - { t: "Red Hat Enterprise Linux 9 네트워크 성능 조정 가이드", u: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/monitoring_and_managing_system_status_and_performance/tuning-the-network-performance_monitoring-and-managing-system-status-and-performance" }
   - { t: "리눅스 커널 문서, 여러 CPU로 수신 처리 나누기", u: "https://docs.kernel.org/networking/scaling.html" }

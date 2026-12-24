@@ -7,10 +7,10 @@ const names = Object.fromEntries(CATEGORIES.map((c) => [c.id, c.name]));
 const count: Record<string, number> = {}; for (const q of BANK) { const k = `${q.s}${q.l}`; count[k] = (count[k] ?? 0) + 1; }
 const boot = { total: TOTAL, names, count, repo: SITE.repo };
 ---
-<Base title="학습지" description={`${CATEGORIES.map((c) => c.name).join(', ')} 문제 ${TOTAL}개에서 무작위로 뽑아 풀고 해설을 읽습니다.`}>
+<Base title="학습지" description={`${CATEGORIES.map((c) => c.name).join(', ')} 문제 ${TOTAL.toLocaleString('ko-KR')}개에서 무작위로 뽑아 풀고 해설을 읽습니다.`}>
   <div class="wrap qz" id="quiz" data-boot={JSON.stringify(boot)}>
     <div id="setup">
-      <header class="page-h"><h1>학습지</h1><p>문제 {TOTAL}개에서 무작위로 뽑습니다. 풀면 바로 해설이 나오고, 틀린 문제는 모아서 다시 풀 수 있습니다.</p></header>
+      <header class="page-h"><h1>학습지</h1><p>문제 {TOTAL.toLocaleString('ko-KR')}개에서 무작위로 뽑습니다. 풀면 바로 해설이 나오고, 틀린 문제는 모아서 다시 풀 수 있습니다.</p></header>
       <div class="qz-set">
         <form class="pick" id="pick">
           <fieldset><legend>분야 <small>고르지 않으면 모든 분야에서 나옵니다</small></legend><div class="set">{CATEGORIES.map((c) => <label><input type="checkbox" name="s" value={c.id} /><span>{c.name}</span></label>)}</div></fieldset>

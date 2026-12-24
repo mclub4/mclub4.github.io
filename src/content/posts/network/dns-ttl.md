@@ -11,7 +11,7 @@ tldr:
   - "앱이 옛 서버와 맺어 둔 연결은 DNS의 TTL이 끝나도 그대로 남을 수 있습니다."
 tags: [DNS, TTL, dig, A 레코드, 재귀 리졸버, NXDOMAIN]
 needs: [url-to-page]
-next: [l4-l7, k8s-2027-stack]
+next: [coredns-ndots, l4-l7, k8s-2027-stack]
 sources:
   - { t: "Domain Name Sanity 4장, dig 연속 조회 예시", u: "https://books.thoughtbot.com/assets/domain-name-sanity.pdf#page=38" }
   - { t: "RFC 1034, DNS 조회 순서와 TTL", u: "https://www.rfc-editor.org/rfc/rfc1034.html" }

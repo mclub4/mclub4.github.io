@@ -11,7 +11,7 @@ tldr:
   - "오류 예산을 다 쓰면 새 기능 배포를 미루고 실패가 잦은 곳부터 고칩니다."
 tags: [SLO, SLI, SLA, 오류 예산, 가용성]
 needs: []
-next: [alert-design, postmortem]
+next: [sli-where, alert-design, postmortem]
 sources:
   - { t: "Google SRE Book: Availability Table", u: "https://sre.google/sre-book/availability-table/" }
   - { t: "Google SRE Book: Service Level Objectives", u: "https://sre.google/sre-book/service-level-objectives/" }

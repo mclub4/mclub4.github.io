@@ -11,7 +11,7 @@ tldr:
   - "파드를 늘려도 같은 TCP 연결로 보낸 gRPC 호출은 계속 같은 파드가 처리합니다."
 tags: [ClusterIP, kube-proxy, iptables, EndpointSlice, conntrack, gRPC]
 needs: [pod-deployment-service, nat-conntrack]
-next: [ebpf, graceful-shutdown-502]
+next: [cilium-kpr, ebpf, graceful-shutdown-502]
 sources:
   - { t: "쿠버네티스 공식 문서, Service 점검 예제와 iptables 출력", u: "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/" }
   - { t: "쿠버네티스 공식 문서, 가상 IP와 kube-proxy 모드", u: "https://kubernetes.io/docs/reference/networking/virtual-ips/" }

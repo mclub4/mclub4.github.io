@@ -10,7 +10,7 @@ tldr:
   - "파드를 3개로 유지하라고 적어 두면 하나를 지워도 새 파드가 생깁니다. 2개만 남기려면 원하는 개수를 2로 바꿉니다."
 tags: [쿠버네티스, 파드, 컨트롤러, StatefulSet, spec, status]
 needs: [container-is-a-process]
-next: [pod-deployment-service, argo-cd-gitops]
+next: [etcd-watch, pod-deployment-service, argo-cd-gitops]
 sources:
   - { t: "쿠버네티스 공식 실습에서 파드를 지우고 다시 띄우는 과정", u: "https://kubernetes.io/docs/tutorials/stateful-application/basic-stateful-set/" }
   - { t: "쿠버네티스 컨트롤러", u: "https://kubernetes.io/docs/concepts/architecture/controller/" }
