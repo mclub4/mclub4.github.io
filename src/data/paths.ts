@@ -40,5 +40,8 @@ export const nextInPath = (id: string): string[] => PATHS.map((p) => p.posts[p.p
 // 날짜가 같은 글이 여럿일 때 첫 화면에 먼저 보일 순서
 export const START = ['redis-loop', 'kafka-acks', 'alb-ready', 'pod-unit', 'mesh-sidecar', 'fc-zoning', 'eso-flow', 'cache-stampede', 'sli-where', 'etcd-mvcc', 'entropy', 'ebpf-hooks', 'metric-types', 'namespaces', 'cilium-kpr', 'littles-law', 'tmp-first', 'everything-is-a-file', 'exit-256', 'photo-exif', 'time-wait', 'container-is-a-process', 'xz-backdoor', 'raid-not-backup', 'epoll', 'first-15-minutes', 'airflow', 'agent-terminal', 'totp-airplane', 'red-black-tree'];
 
+// 첫 화면의 공부 순서 카드. 앞의 세 개는 맨 위 '처음 오셨다면' 문장에도 나온다.
+export const HOME_PATHS = ['first-steps', 'connect', 'kubernetes', 'on-call', 'redis', 'server-room'];
+
 // 첫 화면에 한 문제씩 보일 문제 번호. 짧고 배경 설명 없이 풀 수 있는 것만 골랐다.
 export const HOME_QUIZ = [1, 4, 106, 118, 161, 165, 257, 289, 389, 391, 539, 548, 563, 609, 624, 742, 791, 805, 865, 912, 920, 949, 951, 996, 1045, 1074, 1095, 1134, 1214, 1260, 1275, 1311, 1335, 1453];

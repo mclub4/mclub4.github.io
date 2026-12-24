@@ -24,7 +24,7 @@ const groups = CATEGORIES.map((c) => ({ c, list: posts.filter((p) => p.data.cate
           <p class="pcount" aria-live="polite"></p>
         </div>
         <div id="list">
-          {groups.map((g) => <section class="group" data-c={g.c.id}><header class="g-h"><h2>{g.c.name}</h2><small>{g.list.length}편</small><p>{g.c.about}</p></header><ul class="rows one">{g.list.map((p) => <PostRow post={p} showCategory={false} />)}</ul></section>)}
+          {groups.map((g) => <section class="group" data-c={g.c.id}><header class="g-h"><h2>{g.c.name}</h2><small>{g.list.length}편</small><p>{g.c.about}</p></header><ul class="rows">{g.list.map((p) => <PostRow post={p} showCategory={false} />)}</ul></section>)}
           <p class="none" hidden>이 조건에 맞는 글이 없습니다. 찾는 말이나 난이도, 분야를 바꿔 보세요.</p>
         </div>
       </div>
@@ -44,7 +44,7 @@ const groups = CATEGORIES.map((c) => ({ c, list: posts.filter((p) => p.data.cate
     groups.forEach((g) => {
       let n = 0;
       g.querySelectorAll<HTMLElement>('.row').forEach((r) => { const t = text.get(r)!; r.hidden = (!!f.l && r.dataset.l !== f.l) || !q.every((w) => t.includes(w)); if (!r.hidden) n++; });
-      per[g.dataset.c!] = n; g.hidden = !n || (!!f.c && g.dataset.c !== f.c); if (!g.hidden) left += n;
+      per[g.dataset.c!] = n; g.querySelector('.g-h small')!.textContent = `${n}편`; g.hidden = !n || (!!f.c && g.dataset.c !== f.c); if (!g.hidden) left += n;
     });
     // 분야 옆의 숫자는 난이도와 찾는 말을 반영한다
     document.querySelectorAll<HTMLElement>('.pside [data-n]').forEach((s) => { s.textContent = String(s.dataset.n ? per[s.dataset.n] ?? 0 : Object.values(per).reduce((a, b) => a + b, 0)); });

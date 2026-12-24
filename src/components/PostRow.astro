@@ -1,5 +1,5 @@
 ---
-// 글 목록의 한 줄
+// 글 목록의 카드 하나: 위에 분야·난이도·읽는 시간, 가운데 제목, 아래 설명
 import type { Post } from '../lib/posts';
 import { minutes } from '../lib/posts';
 import { category, levelName } from '../config';
@@ -8,5 +8,5 @@ const { post, showCategory = true, showLevel = true } = Astro.props;
 const d = post.data;
 ---
 <li class="row pr" data-c={d.category} data-l={d.level}>
-  <a href={`/posts/${post.id}/`}><b>{d.title}</b><span>{d.description}</span><small>{showLevel && <i class={`lv lv-${d.level}`}>{levelName(d.level)}</i>}{showCategory && <em>{category(d.category).name}</em>}<em>{minutes(post.body)}분</em></small></a>
+  <a href={`/posts/${post.id}/`}><small>{showCategory && <em class="pc">{category(d.category).name}</em>}{showLevel && <i class={`lv lv-${d.level}`}>{levelName(d.level)}</i>}<em>{minutes(post.body)}분</em></small><b>{d.title}</b><span>{d.description}</span></a>
 </li>

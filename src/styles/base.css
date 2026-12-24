@@ -4,7 +4,7 @@
 :root {
   color-scheme: light;
   --bg: #ffffff; --paper: #ffffff; --tint: #f5f6f8; --tint-2: #e9ecf0;
-  --ink: #17191c; --sub: #3f464f; --muted: #5a626c; --chip: #f0f2f5; --line: #dfe3e8; --link: #1857c4; --code-bg: #f5f6f8;
+  --ink: #17191c; --sub: #3f464f; --muted: #5a626c; --chip: #f0f2f5; --line: #dfe3e8; --card: #f9fafb; --edge: #b8c1cc; --link: #1857c4; --code-bg: #f5f6f8;
   --c: #1f62e0; --ci: #184fb8; --cb: #eaf1fe; /* 강조색. 그림과 알림 상자는 아래 색으로 바꿔 쓴다 */
   --blue: #1f63d8; --green: #1c9a48; --orange: #e8750e; --brown: #8b5532; --red: #d23b33; --gray: #7b8490;
   --blue-i: #184fb0; --green-i: #11693a; --orange-i: #984700; --brown-i: #6d4024; --red-i: #a92822; --gray-i: #3f464e;
@@ -16,7 +16,7 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg: #131518; --paper: #262a30; --tint: #1c1f23; --tint-2: #2b3036;
-  --ink: #e8eaed; --sub: #c4cad2; --muted: #a3aab4; --chip: #23272c; --line: #343a42; --link: #8db6ff; --code-bg: #1c1f23;
+  --ink: #e8eaed; --sub: #c4cad2; --muted: #a3aab4; --chip: #23272c; --line: #343a42; --card: #1a1d21; --edge: #59626d; --link: #8db6ff; --code-bg: #1c1f23;
   --c: #5b95ff; --ci: #a3c5ff; --cb: #1b2740;
   --blue: #5b95ff; --green: #3dbd6c; --orange: #ff9a3d; --brown: #bd875e; --red: #ff766c; --gray: #87919d;
   --blue-i: #a3c5ff; --green-i: #83dba2; --orange-i: #ffb977; --brown-i: #e0b898; --red-i: #ffaaa3; --gray-i: #cbd1d8;
