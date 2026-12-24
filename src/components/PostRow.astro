@@ -3,10 +3,10 @@
 import type { Post } from '../lib/posts';
 import { minutes } from '../lib/posts';
 import { category, levelName } from '../config';
-interface Props { post: Post; showCategory?: boolean }
-const { post, showCategory = true } = Astro.props;
+interface Props { post: Post; showCategory?: boolean; showLevel?: boolean }
+const { post, showCategory = true, showLevel = true } = Astro.props;
 const d = post.data;
 ---
-<li class="row" data-c={d.category} data-l={d.level}>
-  <a href={`/posts/${post.id}/`}><b>{d.title}</b><span>{d.description}</span><small>{showCategory && `${category(d.category).name} · `}{levelName(d.level)} · {minutes(post.body)}분</small></a>
+<li class="row pr" data-c={d.category} data-l={d.level}>
+  <a href={`/posts/${post.id}/`}><b>{d.title}</b><span>{d.description}</span><small>{showLevel && <i class={`lv lv-${d.level}`}>{levelName(d.level)}</i>}{showCategory && <em>{category(d.category).name}</em>}<em>{minutes(post.body)}분</em></small></a>
 </li>

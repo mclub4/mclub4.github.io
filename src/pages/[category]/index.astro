@@ -16,7 +16,7 @@ const what = c.about.endsWith('까지') || last < 0xac00 || last > 0xd7a3 ? c.ab
 <Base title={c.name} description={`${c.name} 글 ${posts.length}편입니다. ${what} 다룹니다.`}>
   <div class="wrap">
     <header class="page-h"><h1>{c.name}</h1><p>{what} 다룹니다. <a class="more" href={`/quiz/#${c.id}`}>{c.name} 문제 {countBy((q) => q.s === c.id)}개 풀기</a></p></header>
-    {groups.map((g) => <section class="group"><h2>{g.l.name}</h2><p>{g.l.about}</p><ul class="rows one">{g.list.map((p) => <PostRow post={p} showCategory={false} />)}</ul></section>)}
+    {groups.map((g) => <section class="group"><h2>{g.l.name}</h2><p>{g.l.about}</p><ul class="rows one">{g.list.map((p) => <PostRow post={p} showCategory={false} showLevel={false} />)}</ul></section>)}
     {!posts.length && <p class="none">아직 글이 없습니다.</p>}
   </div>
 </Base>
