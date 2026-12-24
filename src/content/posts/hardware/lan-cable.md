@@ -11,7 +11,7 @@ tldr:
   - "8번 선만 끊어지면 1000BASE-T는 쓸 수 없지만, 장비에 따라 두 쌍만 쓰는 100BASE-TX로 100Mbps 연결은 가능합니다."
 tags: [랜선, T568B, 차동 신호, 1000BASE-T, ethtool]
 needs: []
-next: [server-anatomy, nic-rx-path]
+next: [server-anatomy, nic-rx-path, sfp-dac-optics]
 sources:
   - { t: "Leviton 커넥터 배선표, T568B와 T568A", u: "https://leviton.com/content/dam/leviton/network-solutions/product_documents/instruction_sheet/Leviton_IST_47613-EZx_EZRJ45_Connectors.pdf#page=2" }
   - { t: "Fluke Networks, 구리선을 두 가닥씩 꼬는 이유", u: "https://www.flukenetworks.com/blog/cabling-chronicles/physics-twisted-pair-cabling" }

@@ -11,7 +11,7 @@ tldr:
   - "재고 조회 요청은 설정을 배포하고 인증서를 발급하는 Istiod를 거치지 않습니다."
 tags: [서비스 메시, Istio, Envoy, 사이드카, mTLS, 인가]
 needs: [pod-deployment-service, l4-l7, pod-pair]
-next: [mesh-ambient, trace-context]
+next: [mesh-ambient, trace-context, mesh-compare]
 sources:
   - { t: "Istio 1.32, 사이드카 모드의 구성과 역할", u: "https://istio.io/latest/docs/ops/deployment/architecture/" }
   - { t: "Istio 1.32, 인증서 발급과 상호 인증, 인가", u: "https://istio.io/latest/docs/concepts/security/" }

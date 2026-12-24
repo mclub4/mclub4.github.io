@@ -11,7 +11,7 @@ tldr:
   - "삭제 전 백업을 따로 남겨 뒀다면 거기서 폴더를 되살릴 수 있습니다."
 tags: [RAID, 백업, 복구, 패리티, mdadm]
 needs: []
-next: [backup-restore, ssd-lifespan]
+next: [backup-restore, ssd-lifespan, raid-rebuild]
 sources:
   - { t: "Hetzner, RAID 1 정상 상태와 장애 시 /proc/mdstat 출력", u: "https://docs.hetzner.com/robot/dedicated-server/raid/exchanging-hard-disks-in-a-software-raid/" }
   - { t: "리눅스 매뉴얼 md(4), 미러링과 패리티 계산", u: "https://www.man7.org/linux/man-pages/man4/md.4.html" }

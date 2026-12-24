@@ -11,7 +11,7 @@ tldr:
   - "응답이 느려진 시간에 컨테이너와 상위 그룹의 `cpu.stat`에서 `nr_throttled`가 늘었는지 봅니다."
 tags: [CPU throttling, CFS 쿼터, cpu.max, cpu.stat, cgroup v2, p99]
 needs: [cgroup-memory, requests-limits]
-next: [utilization-latency]
+next: [utilization-latency, eevdf-scheduler]
 sources:
   - { t: "리눅스 커널 문서, cgroup v2의 cpu.max와 cpu.stat", u: "https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu" }
   - { t: "리눅스 커널 문서, CFS 쿼터 분배와 통계", u: "https://docs.kernel.org/scheduler/sched-bwc.html" }

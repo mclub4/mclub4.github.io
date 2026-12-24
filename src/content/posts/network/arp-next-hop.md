@@ -11,7 +11,7 @@ tldr:
   - "게이트웨이가 주소 변환 없이 패킷을 전달하면 구간마다 목적지 MAC 주소가 달라져도 목적지 IP는 그대로입니다."
 tags: [ARP, MAC 주소, 게이트웨이, 이더넷, 이웃 테이블]
 needs: [subnet-cidr]
-next: [switch-fdb, ipv6-nd]
+next: [switch-fdb, ipv6-nd, traceroute-stars]
 sources:
   - { t: "RFC 1122 3.3.1절. 보내는 호스트가 다음 홉을 고르는 방법", u: "https://www.rfc-editor.org/rfc/rfc1122.html#section-3.3.1" }
   - { t: "RFC 826. 이더넷에서 ARP 요청과 응답을 주고받는 과정", u: "https://www.rfc-editor.org/rfc/rfc826.html" }

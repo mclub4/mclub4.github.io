@@ -11,7 +11,7 @@ tldr:
   - "복제 수를 줄이거나 StatefulSet을 지워도 기본 설정에서는 PVC가 남고, PVC를 지워야 PV의 회수 정책이 적용됩니다."
 tags: [StatefulSet, PVC, volumeClaimTemplates, ordinal, Retain, 쿠버네티스]
 needs: [pvc-binding, reconcile-loop]
-next: [backup-restore, pitr-window]
+next: [backup-restore, pitr-window, pv-reclaim]
 sources:
   - { t: "쿠버네티스 v1.38, StatefulSet의 파드 번호와 PVC 보존 정책", u: "https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/" }
   - { t: "쿠버네티스 v1.38.0 소스, PVC 이름을 정하고 파드에 넣는 과정", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/statefulset/stateful_set_utils.go" }

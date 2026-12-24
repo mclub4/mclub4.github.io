@@ -11,7 +11,7 @@ tldr:
   - "rwx는 4 + 2 + 1, r-x는 4 + 1이니 rwxr-xr-x를 숫자로 쓰면 755입니다."
 tags: [chmod, 파일 권한, ls, chown, "755"]
 needs: [first-commands]
-next: [readonly-overwritten, tmp-first]
+next: [readonly-overwritten, tmp-first, selinux-denied]
 sources:
   - { t: "POSIX: ls의 출력 형식", u: "https://man7.org/linux/man-pages/man1/ls.1p.html" }
   - { t: "GNU Coreutils: chmod(1)", u: "https://man7.org/linux/man-pages/man1/chmod.1.html" }

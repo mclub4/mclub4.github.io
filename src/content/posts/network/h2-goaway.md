@@ -11,7 +11,7 @@ tldr:
   - "그 이하의 번호로 보낸 요청은 응답이 끊겨도 멱등성이 있거나 서버가 요청을 반영하지 않았음을 확인한 경우에만 자동으로 재시도합니다."
 tags: [HTTP/2, GOAWAY, 스트림, Envoy, 재시도]
 needs: [graceful-shutdown-502, tcp-handshake]
-next: [websocket-close]
+next: [websocket-close, grpc-http2]
 sources:
   - { t: "RFC 9113 §5.1.1, §6.8, §8.7, 스트림 번호와 GOAWAY, 요청 재시도", u: "https://www.rfc-editor.org/rfc/rfc9113.html#section-6.8" }
   - { t: "Node.js 24.18.0 공식 문서, HTTP/2 서버와 세션 종료", u: "https://nodejs.org/download/release/v24.18.0/docs/api/http2.html" }

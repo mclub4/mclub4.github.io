@@ -11,7 +11,7 @@ tldr:
   - "디스크가 보이고 루트가 LVM에 있다면 활성화된 논리 볼륨과 `root=`가 가리키는 장치가 같은지 봅니다."
 tags: [initramfs, dracut, 부팅, "root=", LVM, UUID]
 needs: [mount-path, fstab-uuid]
-next: [grub-ubuntu-fedora, journal-boots]
+next: [grub-ubuntu-fedora, journal-boots, kernel-module]
 sources:
   - { t: "리눅스 6.12 커널 문서, Ramfs, rootfs and initramfs", u: "https://docs.kernel.org/6.12/filesystems/ramfs-rootfs-initramfs.html" }
   - { t: "Microsoft Learn, 리눅스 가상 머신이 dracut 셸에서 멈춘 사례", u: "https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-machines/linux/linux-no-boot-dracut" }

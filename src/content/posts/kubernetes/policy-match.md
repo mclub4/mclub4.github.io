@@ -11,7 +11,7 @@ tldr:
   - "다른 네임스페이스의 웹 파드만 고르려면 DB 정책의 `from` 한 항목에 `namespaceSelector`와 `podSelector`를 함께 씁니다."
 tags: [NetworkPolicy, Ingress, Egress, podSelector, namespaceSelector]
 needs: [pod-deployment-service]
-next: [cilium-identity, hubble-drops]
+next: [cilium-identity, hubble-drops, cilium-host-firewall]
 sources:
   - { t: "쿠버네티스 v1.38 문서, 네트워크 정책과 방향별 격리", u: "https://kubernetes.io/docs/concepts/services-networking/network-policies/" }
   - { t: "쿠버네티스 v1.38.0 소스, NetworkPolicy의 규칙과 상대를 고르는 조건", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/api/networking/v1/types.go#L55-L224" }

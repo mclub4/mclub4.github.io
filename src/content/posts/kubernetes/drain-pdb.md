@@ -10,7 +10,7 @@ tldr:
   - "같은 PDB가 고른 파드는 다른 노드에 있어도 함께 셉니다. 준비된 파드를 지금 몇 개 더 내보낼 수 있는지는 `disruptionsAllowed`에서 확인합니다."
 tags: [kubectl drain, PodDisruptionBudget, PDB, 퇴거, minAvailable, maxUnavailable]
 needs: [probes, pod-deployment-service]
-next: [graceful-shutdown-502, spread-pods]
+next: [graceful-shutdown-502, spread-pods, kubeadm-upgrade]
 sources:
   - { t: "Kubernetes 문서, Disruptions", u: "https://kubernetes.io/docs/concepts/workloads/pods/disruptions/" }
   - { t: "Kubernetes 실습, Specifying a Disruption Budget for your Application", u: "https://kubernetes.io/docs/tasks/run-application/configure-pdb/" }

@@ -11,7 +11,7 @@ tldr:
   - "namespaceSelector로 검사 서버 전용 네임스페이스를 검사 대상에서 빼면 그 안에 파드를 만들 때는 이 웹훅을 호출하지 않습니다."
 tags: [쿠버네티스, admission webhook, failurePolicy, namespaceSelector, EndpointSlice]
 needs: [reconcile-loop]
-next: [etcd-watch]
+next: [etcd-watch, policy-engine]
 sources:
   - { t: "Amazon EKS 문제 해결 문서, 웹훅 호출 오류와 이벤트 확인", u: "https://docs.aws.amazon.com/eks/latest/userguide/control-plane-egress-troubleshooting.html" }
   - { t: "쿠버네티스 공식 문서, 웹훅 호출 조건과 실패 처리", u: "https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/" }

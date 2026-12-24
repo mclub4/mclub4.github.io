@@ -9,7 +9,7 @@ import { KINDS, renderDiagram } from '../src/lib/diagrams.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'), DIR = join(ROOT, 'src/content/posts');
 const CATS = ['linux', 'network', 'kubernetes', 'hardware', 'security', 'observability', 'sre', 'tools', 'data', 'cs', 'ai'];
-const LANGS = 'console bash sh yaml json toml ini c go python js ts html css diff text nginx dockerfile hcl promql sql rust make xml http properties csv asm powershell'.split(' ');
+const LANGS = 'console bash sh yaml json toml ini c go python js ts html css diff text nginx dockerfile hcl promql sql rust make xml http properties csv asm powershell java'.split(' ');
 const LEN = { 1: [1000, 2900], 2: [1500, 3700], 3: [2000, 4800] };
 const files = readdirSync(DIR, { recursive: true }).map(String).filter((f) => f.endsWith('.md')).map((f) => join(DIR, f));
 const slugOf = (f) => basename(f, '.md');

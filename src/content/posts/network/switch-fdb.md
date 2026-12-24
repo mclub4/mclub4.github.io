@@ -11,7 +11,7 @@ tldr:
   - "표에서 목적지를 찾으면 그 포트로만 보내고, 들어온 포트와 같으면 전달하지 않습니다."
 tags: [스위치, MAC 주소 표, FDB, 유니캐스트, 플러딩, 브로드캐스트]
 needs: [arp-next-hop]
-next: [lldp-port, vlan-boundary]
+next: [lldp-port, vlan-boundary, macvlan-host]
 sources:
   - { t: "IEEE 802.1Q-2022, Bridges and Bridged Networks", u: "https://standards.ieee.org/ieee/802.1q/10323/" }
   - { t: "IEEE 802.1Q-2022, 브리지의 필터링 데이터베이스와 aging-time", u: "https://www.ieee802.org/1/files/public/YANGs/ieee802-dot1q-bridge@2022-10-29.yang" }

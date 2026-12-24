@@ -11,7 +11,7 @@ tldr:
   - "오류가 난 프로세스의 `/proc/PID/fd`에서 각 번호가 무엇을 가리키는지 보고, `/proc/PID/limits`에서 한도를 확인합니다."
 tags: [파일 디스크립터, fd, 소켓, ulimit, LimitNOFILE, EMFILE]
 needs: [pipes-redirect]
-next: [epoll, accept-queue]
+next: [epoll, accept-queue, socket-kernel]
 sources:
   - { t: "Linux 매뉴얼: proc_pid_fd(5)", u: "https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html" }
   - { t: "리눅스 커널 문서: 가상 파일 시스템과 파일 연산", u: "https://docs.kernel.org/filesystems/vfs.html" }

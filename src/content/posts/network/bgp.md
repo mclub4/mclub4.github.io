@@ -11,7 +11,7 @@ tldr:
   - "목적지까지 가는 마지막 경로마저 사라지면 서버가 계속 돌아가도 바깥에서는 닿을 수 없습니다."
 tags: [BGP, AS_PATH, 프리픽스, 경로 선택, DNS]
 needs: [subnet-cidr]
-next: [dns-ttl, k8s-2027-stack]
+next: [dns-ttl, k8s-2027-stack, bgp-session-auth]
 sources:
   - { t: "Cloudflare가 밖에서 본 페이스북 장애", u: "https://blog.cloudflare.com/october-2021-facebook-outage/" }
   - { t: "Meta가 밝힌 10월 4일 장애 원인", u: "https://engineering.fb.com/2021/10/05/networking-traffic/outage-details/" }

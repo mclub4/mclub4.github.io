@@ -11,7 +11,7 @@ tldr:
   - "관리 노드를 따로 둔다면 다른 필수 조건을 만족하는 워커 한 대에 요청량만큼 자리를 만듭니다."
 tags: [스케줄러, FailedScheduling, Pending, taint, requests, preemption]
 needs: [requests-limits, pod-status]
-next: [hpa-algorithm]
+next: [hpa-algorithm, priority-preemption, hostport-rollout]
 sources:
   - { t: "쿠버네티스 1.35 소스, 배치 실패 사유별로 노드 수 세기", u: "https://github.com/kubernetes/kubernetes/blob/v1.35.0/pkg/scheduler/framework/types.go#L805-L858" }
   - { t: "쿠버네티스 스케줄러의 Filter와 Score 단계", u: "https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/" }

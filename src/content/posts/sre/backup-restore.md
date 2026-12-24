@@ -11,7 +11,7 @@ tldr:
   - "백업 작업이 아예 시작되지 않아도 알 수 있게 마지막 성공 시각을 감시합니다."
 tags: [백업, 복구, RPO, RTO, pg_dump, 3-2-1]
 needs: [raid-not-backup]
-next: [etcd-quorum, postmortem]
+next: [etcd-quorum, postmortem, snapshot-growth]
 sources:
   - { t: "GitLab의 2017년 1월 31일 데이터베이스 장애 보고서", u: "https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/" }
   - { t: "AWS의 복구 목표 설명", u: "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/disaster-recovery-dr-objectives.html" }

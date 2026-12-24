@@ -11,7 +11,7 @@ tldr:
   - "커널 기본값인 1024처럼 기준값이 80보다 크면 bind()를 호출하는 스레드에 CAP_NET_BIND_SERVICE가 필요합니다."
 tags: [capabilities, setcap, CAP_NET_BIND_SERVICE, systemd, Docker, 쿠버네티스]
 needs: [permissions, root-cant-delete]
-next: [namespaces]
+next: [namespaces, psa-multitenant]
 sources:
   - { t: "리눅스 커널, ip_unprivileged_port_start", u: "https://docs.kernel.org/networking/ip-sysctl.html" }
   - { t: "Linux 매뉴얼, capabilities(7)", u: "https://man7.org/linux/man-pages/man7/capabilities.7.html" }

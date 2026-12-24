@@ -11,7 +11,7 @@ tldr:
   - "번호가 달라져도 새 파드가 수신 정책의 라벨 조건에 맞으면 Cilium이 그 번호를 해당 포트의 허용 목록에 추가합니다."
 tags: [Cilium, identity, 라벨, CiliumNetworkPolicy, ipcache, 기본 거부]
 needs: [cilium-kpr]
-next: [hubble-drops]
+next: [hubble-drops, cilium-host-firewall]
 sources:
   - { t: "Cilium 공식 실습, 파드 목록과 착륙 요청을 받는 정책", u: "https://docs.cilium.io/en/v1.20/gettingstarted/demo/" }
   - { t: "Cilium 공식 문서, identity를 정할 때 제외하는 라벨", u: "https://docs.cilium.io/en/v1.20/operations/performance/scalability/identity-relevant-labels/" }

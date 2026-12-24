@@ -11,7 +11,7 @@ tldr:
   - "처리 용량이 가장 큰 장애 영역을 빼고, 남은 서버가 각자 맡을 만큼 처리할 수 있는지 확인합니다."
 tags: [용량 계획, CPU 이용률, 응답 시간, 장애 영역, 부하 분산]
 needs: [utilization-latency]
-next: [spread-pods, drain-pdb]
+next: [spread-pods, drain-pdb, node-loss-capacity]
 sources:
   - { t: "Google SRE Book, Handling Overload", u: "https://sre.google/sre-book/handling-overload/" }
   - { t: "Google SRE Book, Addressing Cascading Failures", u: "https://sre.google/sre-book/addressing-cascading-failures/" }

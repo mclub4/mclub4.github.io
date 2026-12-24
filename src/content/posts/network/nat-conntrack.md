@@ -11,7 +11,7 @@ tldr:
   - "수백 대가 함께 쓰려면 목적지별로 쓸 수 있는 포트와 표 전체의 빈자리가 모두 충분해야 합니다."
 tags: [NAT, conntrack, 포트 포워딩, CGNAT, keepalive]
 needs: [subnet-cidr]
-next: [cluster-ip, time-wait]
+next: [cluster-ip, time-wait, masquerade-snat]
 sources:
   - { t: "RFC 3022, 주소와 포트를 함께 변환하는 NAPT", u: "https://www.rfc-editor.org/rfc/rfc3022.html" }
   - { t: "Netfilter conntrack-tools 매뉴얼, 연결 목록 읽기", u: "https://conntrack-tools.netfilter.org/manual.html" }

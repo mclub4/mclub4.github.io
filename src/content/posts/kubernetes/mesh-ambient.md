@@ -11,7 +11,7 @@ tldr:
   - "주문 앱이 재고 Service의 waypoint를 거치면 주문 앱의 계정은 waypoint가 확인하고, 재고 쪽 ztunnel은 waypoint의 계정을 확인합니다."
 tags: [Istio, Ambient, ztunnel, HBONE, waypoint, mTLS]
 needs: [mesh-sidecar]
-next: [policy-match, hubble-drops]
+next: [policy-match, hubble-drops, mesh-compare]
 sources:
   - { t: "Istio 1.24, Ambient 모드 정식 출시 발표", u: "https://istio.io/latest/blog/2024/ambient-reaches-ga/" }
   - { t: "Istio 1.32, Ambient의 통신 경로와 인증서 관리", u: "https://istio.io/latest/docs/ambient/architecture/data-plane/" }

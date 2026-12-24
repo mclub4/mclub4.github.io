@@ -11,7 +11,7 @@ tldr:
   - "서버는 마지막 확인을 기다려 뒤늦게 도착한 옛 요청만으로 연결을 맺지 않습니다."
 tags: [TCP, 3-way handshake, SYN, ACK, ss, keep-alive]
 needs: [url-to-page]
-next: [time-wait, accept-queue]
+next: [time-wait, accept-queue, nat-gateway-inbound]
 sources:
   - { t: "RFC 9293 §2.2, §3.5, TCP의 역할과 연결을 맺는 순서", u: "https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5" }
   - { t: "Cloudflare, 연결이 시간 초과로 끝난 사례와 ss 출력", u: "https://blog.cloudflare.com/this-is-strictly-a-violation-of-the-tcp-specification/" }

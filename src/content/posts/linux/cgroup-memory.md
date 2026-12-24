@@ -11,7 +11,7 @@ tldr:
   - "페이지 캐시를 포함한 사용량이 한도에 닿으면 커널은 메모리를 회수하고, 그래도 모자라면 프로세스를 끝낼 수 있습니다."
 tags: [cgroup v2, memory.max, OOMKilled, Docker, 페이지 캐시]
 needs: [container-is-a-process, free-memory]
-next: [cpu-throttling, overcommit]
+next: [cpu-throttling, overcommit, qos-eviction]
 sources:
   - { t: "리눅스 커널 문서, cgroup v2의 메모리 한도와 통계", u: "https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files" }
   - { t: "Docker, cgroup 버전과 컨테이너별 경로", u: "https://docs.docker.com/engine/containers/runmetrics/" }

@@ -11,7 +11,7 @@ tldr:
   - "이미 ext4가 있다면 그 파일 시스템을 연결한 폴더에서 디스크 안의 파일을 찾습니다."
 tags: [디스크, 파티션, 파일 시스템, ext4, inode, mke2fs]
 needs: [directories]
-next: [mount-path]
+next: [mount-path, gpt-mbr-uefi, lvm-layers]
 sources:
   - { t: "AWS, 리눅스에서 새 디스크와 파티션을 확인하고 마운트하는 예", u: "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-using-volumes.html" }
   - { t: "리눅스 커널 문서, ext4의 블록과 슈퍼블록, inode와 디렉터리", u: "https://docs.kernel.org/filesystems/ext4/index.html" }

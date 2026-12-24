@@ -11,7 +11,7 @@ tldr:
   - "빈 네임스페이스에 이 규칙과 `labelSelector`에 맞는 파드 세 개를 만들면, 집계 대상인 세 영역에 모두 자리가 있을 때 한 개씩 나뉩니다."
 tags: [쿠버네티스, topologySpreadConstraints, maxSkew, nodeSelector, 가용 영역, KWOK]
 needs: [scheduler-filter-score]
-next: [drain-pdb, capacity-loss]
+next: [drain-pdb, capacity-loss, spread-taints]
 sources:
   - { t: "쿠버네티스 v1.38, 파드 토폴로지 분산 제약 조건", u: "https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/" }
   - { t: "쿠버네티스 v1.38.0 소스, 영역별 집계와 후보 판정", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/scheduler/framework/plugins/podtopologyspread/filtering.go" }

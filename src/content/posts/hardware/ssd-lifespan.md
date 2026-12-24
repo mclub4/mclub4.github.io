@@ -11,7 +11,7 @@ tldr:
   - "SSD를 고를 때는 하루 평균 쓰기량에 예상 증가분을 더하고, 쓰기 패턴과 사용 기간을 고려해 내구성을 비교합니다."
 tags: [SSD, NVMe, smartctl, TBW, DWPD, TRIM]
 needs: [latency-numbers]
-next: [page-cache-fsync, raid-not-backup]
+next: [page-cache-fsync, raid-not-backup, smart-check]
 sources:
   - { t: "Hetzner 문서의 NVMe smartctl 출력 예시", u: "https://docs.hetzner.com/robot/dedicated-server/maintenance/nvme/" }
   - { t: "NVM Express 기본 규격 2.4, SMART / Health Information", u: "https://nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-Revision-2.4-Ratified-2026.07.31.pdf#page=247" }

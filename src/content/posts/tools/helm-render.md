@@ -11,7 +11,7 @@ tldr:
   - "기본 설정의 `helm template`은 내 PC에서 YAML을 만들고 서버 검증은 생략합니다."
 tags: [Helm, helm template, values.yaml, Deployment, 쿠버네티스]
 needs: [pod-deployment-service, configmap-reload]
-next: [argo-cd-gitops]
+next: [argo-cd-gitops, helm-crd-lifecycle]
 sources:
   - { t: "Helm 4, helm template의 기본 동작과 서버 검증 범위", u: "https://helm.sh/docs/helm/helm_template/" }
   - { t: "Helm 4, Values Files와 차트 기본값", u: "https://helm.sh/docs/chart_template_guide/values_files/" }

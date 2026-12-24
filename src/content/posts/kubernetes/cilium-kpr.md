@@ -11,7 +11,7 @@ tldr:
   - "이때는 첫 패킷부터 파드 주소로 나가므로 패킷마다 목적지를 바꿀 필요가 없습니다."
 tags: [Cilium, kube-proxy, eBPF, ClusterIP, 소켓 로드밸런싱, NodePort]
 needs: [cluster-ip, ebpf]
-next: [cilium-identity]
+next: [cilium-identity, pod-encryption]
 sources:
   - { t: "Cilium 공식 문서, kube-proxy 없이 Service를 처리하는 방법", u: "https://docs.cilium.io/en/v1.20/network/kubernetes/kubeproxy-free/" }
   - { t: "쿠버네티스 공식 문서, iptables 규칙과 외부 트래픽 정책", u: "https://kubernetes.io/docs/reference/networking/virtual-ips/" }

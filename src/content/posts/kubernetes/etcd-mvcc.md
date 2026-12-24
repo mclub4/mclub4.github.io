@@ -11,7 +11,7 @@ tldr:
   - "멤버마다 새 값을 쓸 만큼 한도에 여유가 있고 NOSPACE만 남았을 때 알람을 풉니다."
 tags: [etcd, MVCC, revision, compaction, defrag, NOSPACE]
 needs: [etcd-quorum]
-next: [etcd-watch]
+next: [etcd-watch, secret-encryption]
 sources:
   - { t: "etcd 3.7, 이전 revision의 값 읽기", u: "https://etcd.io/docs/v3.7/dev-guide/interacting_v3/#read-past-version-of-keys" }
   - { t: "etcd 3.7, 기록 정리와 용량 초과 복구", u: "https://etcd.io/docs/v3.7/op-guide/maintenance/" }

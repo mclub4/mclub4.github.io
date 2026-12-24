@@ -11,7 +11,7 @@ tldr:
   - "부팅 화면을 보려면 모델과 라이선스가 원격 콘솔을 지원하고 계정에 콘솔 접근 권한이 있어야 합니다."
 tags: [BMC, IPMI, ipmitool, Redfish, 원격 관리]
 needs: [server-anatomy]
-next: [hypervisor-attack]
+next: [hypervisor-attack, bmc-sel]
 sources:
   - { t: "Lenovo ThinkSystem SR665의 대기 전력과 원격 전원 제어", u: "https://pubs.lenovo.com/sr665/power_off_the_server" }
   - { t: "Lenovo XClarity Controller 3의 IPMI 네트워크 접근 설정", u: "https://pubs.lenovo.com/xcc3/nn1ia_c_configuringipmi" }

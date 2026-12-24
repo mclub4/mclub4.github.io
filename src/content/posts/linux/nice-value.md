@@ -11,7 +11,7 @@ tldr:
   - "CPU 사용 시간에 따로 한도가 없으면 nice 값이 높은 백업도 혼자서 논리 CPU 하나를 다 쓸 수 있습니다."
 tags: [nice, renice, CPU, 스케줄러, CPUWeight]
 needs: [load-average]
-next: [red-black-tree, requests-limits]
+next: [red-black-tree, requests-limits, eevdf-scheduler]
 sources:
   - { t: "Linux 매뉴얼: sched(7)의 nice와 autogroup", u: "https://man7.org/linux/man-pages/man7/sched.7.html" }
   - { t: "Linux 매뉴얼: setpriority(2)의 기본값과 권한", u: "https://man7.org/linux/man-pages/man2/setpriority.2.html" }

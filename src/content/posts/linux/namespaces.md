@@ -11,7 +11,7 @@ tldr:
   - "여기에 `--net`과 `--uts`를 더해도 작업 폴더와 cgroup은 그대로입니다."
 tags: [unshare, namespace, 컨테이너, PID, /proc, lsns]
 needs: [container-is-a-process, capabilities]
-next: [cgroup-memory]
+next: [cgroup-memory, user-namespaces, macvlan-host]
 sources:
   - { t: "util-linux 2.42.4 매뉴얼, unshare(1)", u: "https://github.com/util-linux/util-linux/blob/v2.42.4/sys-utils/unshare.1.adoc" }
   - { t: "Linux 매뉴얼, PID namespace와 /proc", u: "https://man7.org/linux/man-pages/man7/pid_namespaces.7.html" }

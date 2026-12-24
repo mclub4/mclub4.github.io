@@ -11,7 +11,7 @@ tldr:
   - "IP가 보이고 상태가 `ACTIVE`여도 게스트는 아직 DHCP로 주소를 받거나 SSH 서비스를 시작하는 중일 수 있습니다."
 tags: [OpenStack, 가상 머신, QEMU, KVM, cloud-init, virtio]
 needs: []
-next: [hypervisor-attack, container-is-a-process]
+next: [hypervisor-attack, container-is-a-process, iommu-sriov]
 sources:
   - { t: "OpenStack Compute API, 서버 생성과 부팅 디스크 선택", u: "https://docs.openstack.org/api-ref/compute/" }
   - { t: "OpenStack Nova 문서, 포트와 floating IP 조회", u: "https://docs.openstack.org/nova/latest/user/manage-ip-addresses.html" }

@@ -11,7 +11,7 @@ tldr:
   - "같은 접속이라도 대기열이 꽉 차서 SYN을 버릴 때마다 `nstat`의 `TcpExtListenOverflows`가 올라갑니다."
 tags: [TCP, accept queue, backlog, ss, nstat, SYN cookie]
 needs: [tcp-handshake, everything-is-a-file]
-next: [slowloris, epoll]
+next: [slowloris, epoll, socket-kernel]
 sources:
   - { t: "Cloudflare의 TCP 대기열 분석과 ss 출력", u: "https://blog.cloudflare.com/syn-packet-handling-in-the-wild/" }
   - { t: "리눅스 커널 문서의 ListenOverflows와 ListenDrops 실험", u: "https://docs.kernel.org/6.12/networking/snmp_counter.html" }

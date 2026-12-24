@@ -11,7 +11,7 @@ tldr:
   - "가상 머신이 꺼지면 그 안의 백신도 멈추므로 vCenter와 ESXi의 로그도 따로 모아 둡니다."
 tags: [ESXi, 하이퍼바이저, vCenter, 랜섬웨어, VM escape, ESXiArgs]
 needs: [vm-create-button]
-next: [backup-restore, bmc]
+next: [backup-restore, bmc, confidential-computing]
 sources:
   - { t: "CERT-FR, 2023년 2월 ESXi 공격과 디스크 복구", u: "https://cert.cyber.gouv.fr/alerte/CERTFR-2023-ALE-015/" }
   - { t: "Microsoft, ESXi 관리자 권한과 CVE-2024-37085", u: "https://www.microsoft.com/en-us/security/blog/2024/07/29/ransomware-operators-exploit-esxi-hypervisor-vulnerability-for-mass-encryption/" }

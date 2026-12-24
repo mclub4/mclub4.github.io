@@ -11,7 +11,7 @@ tldr:
   - "서버별 중앙값의 평균은 전체 작업의 중앙값과 다를 수 있습니다."
 tags: [Prometheus, 카운터, 게이지, 히스토그램, 서머리]
 needs: [logs-metrics-traces]
-next: [prometheus-rate, histogram-quantile-error]
+next: [prometheus-rate, histogram-quantile-error, gc-sawtooth]
 sources:
   - { t: "Prometheus 메트릭의 종류", u: "https://prometheus.io/docs/concepts/metric_types/" }
   - { t: "Prometheus 메트릭과 라벨 이름 짓기", u: "https://prometheus.io/docs/practices/naming/" }

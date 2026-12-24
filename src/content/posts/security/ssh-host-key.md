@@ -11,7 +11,7 @@ tldr:
   - "키가 바뀌었다는 경고가 뜨면 변경 이유와 새 지문을 따로 확인할 때까지 접속을 멈춥니다."
 tags: [SSH, 호스트 키, 지문, known_hosts, ssh-keygen]
 needs: []
-next: [first-commands, crlf-ssh-key]
+next: [first-commands, crlf-ssh-key, ssh-ca]
 sources:
   - { t: "OpenSSH 매뉴얼 ssh(1), 서버에서 호스트 키 지문 확인하기", u: "https://man.openbsd.org/ssh.1#VERIFYING_HOST_KEYS" }
   - { t: "OpenSSH 매뉴얼 ssh-keygen(1), 지문 출력과 호스트 이름 조회", u: "https://man.openbsd.org/ssh-keygen.1" }

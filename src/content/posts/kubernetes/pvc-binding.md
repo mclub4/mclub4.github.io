@@ -11,7 +11,7 @@ tldr:
   - "처음부터 `nodeName`을 적으면 스케줄러가 그 파드를 건너뛰므로 `nodeSelector`로 노드에 조건을 줍니다."
 tags: [쿠버네티스, PVC, PV, StorageClass, WaitForFirstConsumer, nodeName]
 needs: [pod-unit, mount-path]
-next: [stateful-claim, scheduler-filter-score]
+next: [stateful-claim, scheduler-filter-score, pv-reclaim]
 sources:
   - { t: "쿠버네티스 v1.38, PV와 PVC의 수명과 바인딩", u: "https://kubernetes.io/docs/concepts/storage/persistent-volumes/" }
   - { t: "쿠버네티스 v1.38, 스토리지 클래스의 바인딩 시점과 nodeName 주의 사항", u: "https://kubernetes.io/docs/concepts/storage/storage-classes/#volume-binding-mode" }

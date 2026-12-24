@@ -11,7 +11,7 @@ tldr:
   - "앞 체인에서 `accept`로 허용한 패킷도 뒤 체인에서 `drop`하면 버립니다."
 tags: [nftables, 방화벽, SSH, hook, priority, 카운터]
 needs: [refused-vs-timeout]
-next: [nat-conntrack, policy-match]
+next: [nat-conntrack, policy-match, remote-firewall-rollback]
 sources:
   - { t: "nft(8) 매뉴얼, 규칙 조회와 체인별 판정 순서", u: "https://www.netfilter.org/projects/nftables/manpage.html" }
   - { t: "nftables 위키, SSH 허용 규칙과 전달 차단 규칙이 있는 설정 예시", u: "https://wiki.nftables.org/wiki-nftables/index.php/Advanced_ruleset_for_dynamic_environments" }

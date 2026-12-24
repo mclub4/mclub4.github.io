@@ -10,7 +10,7 @@ tldr:
   - "reset을 실행한 저장소의 reflog에 이전 커밋 번호가 남아 있다면 그 커밋에 새 브랜치를 만들 수 있습니다."
 tags: [Git, 스냅샷, git reset, reflog, 브랜치]
 needs: []
-next: [github-actions, argo-cd-gitops]
+next: [github-actions, argo-cd-gitops, secret-leak-response]
 sources:
   - { t: "Git 매뉴얼: 커밋과 파일을 저장하는 방식", u: "https://git-scm.com/docs/gitdatamodel/2.98.0/" }
   - { t: "Git 파일 형식: pack과 델타 압축", u: "https://git-scm.com/docs/gitformat-pack/2.98.0/" }

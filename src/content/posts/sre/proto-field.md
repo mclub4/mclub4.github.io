@@ -11,7 +11,7 @@ tldr:
   - "`int32`를 `int64`로 바꿔도 옛 앱이나 롤백할 서버가 이 값을 읽는다면 `int32` 범위의 값만 씁니다."
 tags: [Protobuf, proto3, 필드 번호, 호환성, 롤백]
 needs: [deploy-strategies]
-next: [session-rollout]
+next: [session-rollout, grpc-http2]
 sources:
   - { t: "Protocol Buffers, proto3 필드 번호와 메시지 호환성", u: "https://protobuf.dev/programming-guides/proto3/" }
   - { t: "Protocol Buffers, 바이너리 인코딩과 정수 150의 예", u: "https://protobuf.dev/programming-guides/encoding/" }

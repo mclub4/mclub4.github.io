@@ -11,7 +11,7 @@ tldr:
   - "base64로 바꾼 값은 누구나 되돌릴 수 있으므로 저장 시 암호화를 켜고 Secret 조회와 파드 생성 권한을 제한합니다."
 tags: [쿠버네티스, Secret, base64, secretKeyRef, 볼륨, 파일 권한]
 needs: [configmap-reload]
-next: [eso-flow, sa-token]
+next: [eso-flow, sa-token, envfrom-same-key]
 sources:
   - { t: "쿠버네티스 v1.38, Secret을 만들고 파드에서 쓰는 법", u: "https://kubernetes.io/docs/concepts/configuration/secret/" }
   - { t: "쿠버네티스 v1.38, Secret의 저장 시 암호화와 접근 권한", u: "https://kubernetes.io/docs/concepts/security/secrets-good-practices/" }

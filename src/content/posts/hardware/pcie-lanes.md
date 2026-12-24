@@ -11,7 +11,7 @@ tldr:
   - "SSD를 옮기기 전후에 같은 양을 GPU로 복사하면서 `lspci -vv`의 연결 상태와 실제 복사 속도를 함께 비교합니다."
 tags: [PCIe, 레인, GPU, NVMe, lspci, 랜카드]
 needs: [server-anatomy]
-next: [gpu-sharing, dpu]
+next: [gpu-sharing, dpu, disk-interfaces]
 sources:
   - { t: "ASUS ROG STRIX Z790-E GAMING WIFI II 확장 슬롯과 저장장치 사양", u: "https://rog.asus.com/uk/motherboards/rog-strix/rog-strix-z790-e-gaming-wifi-ii/spec/" }
   - { t: "Intel 코어 i9-14900K의 PCIe 레인 구성", u: "https://www.intel.com/content/www/us/en/products/sku/236773/intel-core-i9-processor-14900k-36m-cache-up-to-6-00-ghz/specifications.html" }

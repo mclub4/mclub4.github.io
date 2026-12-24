@@ -10,7 +10,7 @@ tldr:
   - "로그를 읽을 네임스페이스에 RoleBinding을 두고, 로그 규칙의 `resourceNames`로 파드 이름을 한정합니다."
 tags: [쿠버네티스, RBAC, RoleBinding, pods/log, kubectl auth can-i, Forbidden]
 needs: [sa-token]
-next: [admission-webhook, policy-match]
+next: [admission-webhook, policy-match, anonymous-auth]
 sources:
   - { t: "쿠버네티스 v1.38, Using RBAC Authorization", u: "https://kubernetes.io/docs/reference/access-authn-authz/rbac/" }
   - { t: "쿠버네티스 v1.38, Checking API Access", u: "https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access" }
