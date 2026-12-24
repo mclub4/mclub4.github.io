@@ -5,7 +5,7 @@ export type Given = number | boolean | string | null; // null은 모르겠다고
 export const LEVEL = ['', '기초', '중급', '심화'];
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 // 짧은 코드는 줄 끝에서 쪼개지 않는다. 코드 바로 뒤의 조사는 끊기지 않게 감싸고, 조사까지 합쳐 길면 코드 안의 빈칸에서 줄을 바꾼다.
-export const inline = (s: string) => esc(s).replace(/`([^`]+)`([가-힣]*)/g, (_, c, k) => `<code${c.length + 2 * k.length <= (k ? 18 : 20) ? ' class="nb"' : ''}>${c}</code>${k ? `<span class="pt">${k}</span>` : ''}`).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+export const inline = (s: string) => esc(s).replace(/`([^`]+)`(\*\*)?([가-힣]*)/g, (_, c, b = '', k) => `<code${c.length + 2 * k.length <= (k ? 18 : 20) ? ' class="nb"' : ''}>${c}</code>${b}${k ? `<span class="pt">${k}</span>` : ''}`).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
 
 // 같은 씨앗이면 언제나 같은 차례가 나온다.
 export const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
