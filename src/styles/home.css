@@ -10,6 +10,6 @@
 .ask .q-t { font-size: 1.125rem; } .ask .opt { background: var(--bg); min-height: 50px; padding-block: 0.5rem; } .ask .opt kbd { background: var(--tint-2); } .ask .opt:not(:disabled):hover { background: var(--tint-2); } .ask .opt:not(:disabled):hover kbd { background: var(--bg); } .ask .q-why { background: var(--bg); } .ask .q-code { background: var(--bg); }
 .ask-f { margin-top: 1rem; } .ask .q-skip { margin-top: 0.75rem; min-height: 0; }
 .all { margin-top: 1.25rem; }
-.cells { display: grid; gap: 0.6rem; grid-template-columns: minmax(0, 1fr); } @media (min-width: 560px) { .cells { grid-template-columns: repeat(2, minmax(0, 1fr)); } } @media (min-width: 1000px) { .cells { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.cells { display: grid; gap: 0.6rem; grid-template-columns: minmax(0, 1fr); } @media (min-width: 560px) { .cells { grid-template-columns: repeat(2, minmax(0, 1fr)); } } @media (min-width: 1000px) { .cells { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .cells a { display: grid; grid-template-rows: auto 1fr auto; height: 100%; padding: 1rem 1.15rem 1.05rem; border-radius: 12px; background: var(--tint); transition: background-color 0.15s; } .cells a:hover { background: var(--tint-2); }
 .cells b { font-size: 1.0625rem; font-weight: 700; } .cells span { line-height: 1.55; margin-top: 0.2rem; font-size: 0.9688rem; color: var(--sub); } .cells small { margin-top: 0.55rem; font-size: 0.875rem; color: var(--muted); }

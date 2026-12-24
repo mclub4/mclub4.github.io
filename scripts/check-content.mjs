@@ -8,7 +8,7 @@ import { load } from 'js-yaml';
 import { KINDS, renderDiagram } from '../src/lib/diagrams.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'), DIR = join(ROOT, 'src/content/posts');
-const CATS = ['linux', 'network', 'kubernetes', 'hardware', 'security', 'observability', 'sre', 'tools', 'cs', 'ai'];
+const CATS = ['linux', 'network', 'kubernetes', 'hardware', 'security', 'observability', 'sre', 'tools', 'data', 'cs', 'ai'];
 const LANGS = 'console bash sh yaml json toml ini c go python js ts html css diff text nginx dockerfile hcl promql sql rust make xml http properties csv asm powershell'.split(' ');
 const LEN = { 1: [1000, 2900], 2: [1500, 3700], 3: [2000, 4800] };
 const files = readdirSync(DIR, { recursive: true }).map(String).filter((f) => f.endsWith('.md')).map((f) => join(DIR, f));
@@ -32,7 +32,7 @@ export function checkPost(file, raw = readFileSync(file, 'utf8')) {
   let d; try { d = load(m[1]) || {}; } catch (e) { return { E: [`front matter 오류: ${e.message.split('\n')[0]}`], W, stat: {} }; }
   const body = m[2], off = m[1].split('\n').length + 2, at = (i) => off + body.slice(0, i).split('\n').length;
   const str = (k, max) => { if (typeof d[k] !== 'string' || !d[k].trim()) E.push(`${k}가 비었거나 글자가 아닙니다`); else if ([...d[k]].length > max) E.push(`${k}가 ${max}자를 넘습니다(${[...d[k]].length}자)`); };
-  str('title', 44); str('description', 110);
+  str('title', 44); str('description', 110); if (/[`*]/.test(d.description ?? '')) E.push('description에는 `나 **를 쓰지 않습니다. 글 목록에 글자 그대로 보입니다');
   if (!/^[a-z0-9-]+$/.test(slug)) E.push(`파일 이름은 영어 소문자, 숫자, 하이픈만 씁니다: ${slug}`);
   if (!CATS.includes(d.category)) E.push(`category가 이상합니다: ${d.category}`); else if (d.category !== folder && CATS.includes(folder)) E.push(`폴더(${folder})와 category(${d.category})가 다릅니다`);
   if (![1, 2, 3].includes(d.level)) E.push('level은 1, 2, 3 중 하나입니다');
@@ -68,6 +68,13 @@ export function checkPost(file, raw = readFileSync(file, 'utf8')) {
   for (const x of noCode.matchAll(/([가-힣]*)(다)\.(?=\s|$|\*)/g)) if (!/니$/.test(x[1])) E.push(`합니다체가 아닙니다: "${x[0]}" (${at(x.index)}째 줄)`);
   const heads = [...prose.matchAll(/^(#{1,6}) (.+)$/gm)];
   for (const h of heads) { if (h[1].length === 1) E.push('본문에 # 제목을 쓰지 않습니다'); if (h[1].length > 3) W.push(`소제목이 너무 깊습니다: ${h[2]}`); if (/^(개요|서론|결론|특징|요약|정리|마치며|마무리|참고|배경|소개|주의사항|장점|단점|장단점)$/.test(h[2].trim())) E.push(`소제목이 내용을 말하지 않습니다: ${h[2]}`); if ([...h[2]].length > 34) W.push(`소제목이 깁니다(${[...h[2]].length}자): ${h[2]}`); }
+  // 소제목의 질문을 바로 아래 첫 문장에서 다시 묻는지, 묻기만 하는 문장이 많은지
+  for (const h of heads) { if (!/[?까]$/.test(h[2].trim())) continue; const rest = prose.slice(h.index + h[0].length).split(/\n\s*\n/).map((s) => s.trim()).find((s) => s && !/^(#|\||>|```|<)/.test(s)); const first = (rest || '').split(/(?<=[.?])\s+/)[0] || ''; if (/\?$/.test(first.trim())) W.push(`소제목의 질문을 첫 문장에서 다시 묻습니다: ${h[2]}`); }
+  const asks = noCode.split('\n').filter((l) => l.trim() && !/^\s*(\||#)/.test(l)).join('\n').split(/(?<=[.?])\s+|\n/).filter((s) => /\?\s*\**$/.test(s.trim())).length; if (asks > 3) W.push(`묻는 문장이 ${asks}개입니다. 소제목 밖에서는 두세 개까지만 씁니다`);
+  if ((d.tldr || []).some((x) => /항상|모든|반드시|절대/.test(x))) W.push('tldr에 "항상", "모든", "반드시", "절대" 같은 말이 있습니다. 본문의 조건이 빠지지 않았는지 확인하세요');
+  // 작업 폴더 없이 > 로 읽는 사람의 파일을 덮어쓸 수 있는 명령
+  const clobber = []; if (!/mktemp -d/.test(body)) for (const f of body.matchAll(/^(\s*(?:> ?)*)(`{3,})(console|bash|sh|shell)[^\n]*\n([\s\S]*?)^\1\2\s*$/gm)) for (const l of f[4].split('\n')) { if (f[3] === 'console' && !/^\s*(\$|#) /.test(l)) continue; if ([...l.replace(/'[^']*'|"[^"]*"/g, '').matchAll(/(?<![>&\d-])\d?>(?![>&])\s*([^\s|;&<>()]+)/g)].some((x) => !/^(\/|~|\$|&)/.test(x[1]))) clobber.push(l.trim()); }
+  if (clobber.length) W.push(`작업 폴더(mktemp -d) 없이 > 로 파일을 쓰는 명령이 ${clobber.length}줄 있습니다. 기존 파일이 비워질 수 있습니다. 첫 줄: ${clobber[0].slice(0, 50)}`);
   const h2 = heads.filter((h) => h[1].length === 2).length; if (h2 < 3) W.push(`## 소제목이 ${h2}개입니다. 3개 이상이 읽기 좋습니다`); if (h2 > 8) W.push(`## 소제목이 ${h2}개로 많습니다`);
   for (const l of body.matchAll(/\]\((\/[^)\s]*)\)/g)) { const s = l[1].match(/^\/posts\/([a-z0-9-]+)\/(#.*)?$/); if (l[1].startsWith('/posts/') && (!s || !slugs.has(s[1]))) E.push(`없는 글로 가는 링크: ${l[1]}`); }
   // 문장 길이

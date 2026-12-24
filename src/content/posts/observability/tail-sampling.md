@@ -6,17 +6,17 @@ level: 3
 date: 2026-12-24
 checked: 2026-12-24
 tldr:
-  - "요청이 들어올 때 10%를 뽑으면 느린 요청이 하나도 안 뽑힐 수 있습니다."
-  - "테일 샘플링은 같은 요청의 스팬을 모은 뒤 걸린 시간과 오류를 보고 트레이스를 고릅니다."
-  - "같은 요청의 스팬은 결정을 내리기 전에 Collector 한 대에 모여야 합니다."
+  - "결제를 한 건씩 독립적으로 10% 확률로 뽑으면 느린 다섯 건을 모두 놓칠 확률은 약 59%입니다."
+  - "테일 샘플링은 같은 트레이스의 스팬을 모은 뒤 걸린 시간이나 오류를 보고 트레이스를 고릅니다."
+  - "느린 결제와 짧은 주문 조회를 함께 고르려면 두 스팬이 결정 전에 같은 Collector에 도착해야 합니다."
 tags: [테일 샘플링, 헤드 샘플링, OpenTelemetry, Collector, tail_sampling, 트레이스]
 needs: [trace-context]
 next: [flame-graph]
 sources:
-  - { t: "OpenTelemetry, 헤드 샘플링과 테일 샘플링", u: "https://opentelemetry.io/docs/concepts/sampling/" }
+  - { t: "OpenTelemetry, Collector 설정과 검증", u: "https://opentelemetry.io/docs/collector/configuration/" }
   - { t: "Collector Contrib, 테일 샘플링 설정과 누락 원인", u: "https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/tailsamplingprocessor/README.md" }
   - { t: "Collector Contrib, 트레이스에 걸린 시간을 비교하는 코드", u: "https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/tailsamplingprocessor/internal/sampling/latency.go" }
-  - { t: "Collector Contrib, 버전별 변경 기록", u: "https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CHANGELOG.md" }
+  - { t: "Collector v0.167.0, debug 익스포터의 상세 출력", u: "https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector/v0.167.0/exporter/debugexporter/README.md" }
   - { t: "Collector Contrib, 트레이스 ID로 전송할 곳 고르기", u: "https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/exporter/loadbalancingexporter/README.md" }
 ---
 
@@ -24,27 +24,30 @@ sources:
 
 ## 다섯 건이 다 빠질 확률은 얼마일까
 
-결제 요청이 들어올 때마다 10% 확률로 뽑습니다. 앞선 요청이 뽑혀도 다음 요청이 뽑힐 확률은 그대로입니다. 한 건이 빠질 확률은 90%입니다. 다섯 건이 다 빠질 확률은 0.9를 다섯 번 곱하면 나옵니다.
+결제 요청이 들어올 때마다 앞선 결과와 관계없이 10% 확률로 뽑습니다. 한 건이 빠질 확률은 90%입니다. 다섯 건이 다 빠질 확률은 0.9를 다섯 번 곱하면 나옵니다.
+
+내 PC에서 Python 3.6 이상으로 계산합니다. 계산 결과인 0.59049를 [Python 문서의 백분율 형식](https://docs.python.org/3.15/library/string.html#format-specification-mini-language)으로 표시하면 아래와 같습니다.
 
 ```console
 $ python3 -c 'print(f"{0.9 ** 5:.1%}")'
 59.0%
 ```
 
-느린 결제를 한 건이라도 찾을 확률보다 **한 건도 못 찾을 확률이 더 높습니다.** 하루에 결제가 몇 건이든 그중 느린 결제가 다섯 건이라면 계산은 같습니다.
+느린 결제를 한 건이라도 찾을 확률보다 **한 건도 못 찾을 확률이 더 높습니다.**
 
-요청이 시작될 때 트레이스를 남길지 정하는 방식이 헤드 샘플링(head sampling)입니다. 결제 서버가 주문 서버를 호출할 때도 이 결정이 따라갑니다. [`traceparent` 헤더](/posts/trace-context/)의 `sampled` 플래그에 표시해 보냅니다. 주문 서버가 OpenTelemetry의 `ParentBased` 기본 설정을 쓰면 결제 서버의 결정을 따릅니다.
+요청이 시작될 때 트레이스를 남길지 정하는 방식이 [헤드 샘플링(head sampling)](https://opentelemetry.io/docs/concepts/sampling/)입니다. 결제 서버는 주문 서버를 호출할 때 [`traceparent` 헤더](/posts/trace-context/)의 `sampled` 플래그에 결정을 표시합니다. 이 헤더를 받은 주문 서버가 OpenTelemetry의 [`ParentBased` 기본 설정](https://opentelemetry.io/docs/specs/otel/trace/sdk/#parentbased)을 쓰면 결제 서버의 결정을 따릅니다.
 
-그런데 주문 조회가 평소보다 오래 걸릴지는 호출하고 나서야 압니다. 느린 결제를 골라 남기려면 언제 결정해야 할까요?
+그런데 결제가 시작될 때는 주문 조회에 얼마나 걸릴지 모릅니다.
 
 ## 주문 조회가 끝나고도 기다리는 이유
 
 여러 서버의 기록을 모아 저장소로 보내는 프로그램이 OpenTelemetry Collector입니다. 이번에는 각 서버가 작업을 마치면 그 구간의 기록인 스팬을 Collector로 보냅니다.
 
-500ms가 넘게 걸린 결제는 모두 남기고 싶습니다. 마침 결제 한 건에 800ms가 걸렸습니다. 그중 주문 조회는 120ms 만에 끝났습니다.
+501ms 이상 걸린 결제는 모두 남기고 싶습니다. 마침 결제 한 건에 800ms가 걸렸습니다. 그중 주문 조회는 120ms 만에 끝났습니다.
 
 ```seq
-title: 주문 조회 기록이 먼저 도착한 경우
+title: 같은 트레이스의 주문 조회 기록이 먼저 도착한 경우
+desc: 501ms 이상 걸린 결제를 고릅니다.
 actors: [주문 서버, 결제 서버, Collector]
 msgs:
   - { from: 결제 서버, to: 주문 서버, t: 주문 조회 }
@@ -52,22 +55,34 @@ msgs:
   - { from: 주문 서버, to: Collector, t: 주문 조회 120ms, tone: blue }
   - { note: 결제 처리 중, at: 결제 서버, tone: orange }
   - { from: 결제 서버, to: Collector, t: 결제 전체 800ms, tone: blue }
-  - { gap: 첫 스팬을 받은 지 30초 }
-  - { note: 두 스팬 모두 보관, at: Collector, tone: green }
+  - { gap: 첫 스팬을 받은 지 약 30초 }
+  - { note: 두 스팬 모두 선택, at: Collector, tone: green }
 ```
 
-먼저 도착한 스팬만 보면 120ms라서 기준에 못 미칩니다. 이때 조회 기록을 버리면 어떻게 될까요? 뒤늦게 결제 기록을 받아도 800ms 중 얼마를 주문 조회에 썼는지 알 길이 없습니다.
+먼저 도착한 스팬은 120ms라서 기준에 못 미칩니다. 이때 버리면 800ms 중 얼마를 주문 조회에 썼는지 알 수 없습니다.
 
 그래서 Collector는 `trace_id`가 같은 스팬을 모아 뒀다가 트레이스 단위로 고릅니다. 이 방식을 **테일 샘플링(tail sampling)**이라고 합니다.
 
 > [!WARNING]
-> 결제 서버에서 여전히 10%만 뽑아 보낸다면 Collector는 나머지 90%를 살펴볼 수 없습니다. 여기서는 모든 요청의 스팬을 Collector까지 보냅니다. 전송량이 줄어드는 구간은 Collector에서 저장소까지입니다.
+> 결제 서버에서 10%만 뽑아 보내면 Collector는 나머지 90%를 살펴볼 수 없습니다. 여기서는 각 서버가 모든 요청의 스팬을 Collector까지 보냅니다. 전송량이 줄어드는 구간은 Collector에서 저장소까지입니다.
 
-## 오류가 났거나 500ms를 넘긴 결제는 남깁니다
+## 오류가 있거나 501ms 이상 걸린 결제를 남깁니다
 
-프로세서(processor)는 Collector에서 데이터를 가공합니다. 여기서는 OpenTelemetry Collector Contrib v0.167.0을 씁니다. `tail_sampling` 프로세서에 트레이스를 고를 조건 세 가지를 설정합니다.
+`otlp` 수신기가 스팬을 받으면 `tail_sampling` 프로세서가 트레이스를 고릅니다. 익스포터는 고른 트레이스를 내보냅니다. 시험에서는 `debug` 익스포터로 터미널에 출력합니다.
 
-```yaml
+`curl`이 설치된 내 리눅스 PC에서 [Collector Contrib v0.167.0](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0)의 압축을 풉니다. `otelcol-contrib` 실행 파일이 있는 폴더를 `PATH`에 넣습니다. 스팬을 받을 4318번과 내부 지표를 내보낼 8888번 포트가 비어 있어야 합니다.
+
+내 PC의 새 Bash 터미널에서 빈 폴더를 만들고 설정을 저장합니다. 시간 조건으로 뽑혔는지 확인하려고 세 번째 조건은 주석으로 남겨 둡니다.
+
+```bash
+work=$(mktemp -d) || exit 1
+cd "$work" || exit 1
+cat > collector.yaml <<'YAML' || exit 1
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: localhost:4318
 processors:
   tail_sampling:
     decision_wait: 30s
@@ -79,52 +94,118 @@ processors:
       - name: slow
         type: latency
         latency: {threshold_ms: 500}
-      - name: sample
-        type: probabilistic
-        probabilistic: {sampling_percentage: 10}
+      # - name: sample
+      #   type: probabilistic
+      #   probabilistic: {sampling_percentage: 10}
+exporters:
+  debug:
+    verbosity: detailed
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [tail_sampling]
+      exporters: [debug]
+YAML
 ```
 
-위 설정은 프로세서를 정의한 부분입니다. 실제로 쓰려면 `service.pipelines.traces` 아래 `processors` 목록에도 `tail_sampling`을 넣습니다.
-
-이 예에서는 세 조건 중 하나만 맞아도 트레이스를 남깁니다. `status_code`가 보는 값은 스팬에 적힌 작업 상태입니다. 주문 조회에 한 번 실패했다가 다시 시도해 결제에 성공했다고 해 봅니다. 첫 조회 스팬에 `ERROR`가 남아 있으면 결제 전체를 저장합니다.
+두 조건 중 하나만 맞아도 트레이스를 남깁니다. `status_code`는 스팬에 적힌 작업 상태를 봅니다. 주문 조회에 한 번 실패했다가 다시 시도해 결제에 성공했다고 해 봅니다. 첫 조회 스팬에 `ERROR`가 남아 있으면 결제 전체를 고릅니다.
 
 `latency`는 모인 스팬 중 가장 이른 시작 시각과 가장 늦은 종료 시각의 차이를 봅니다. 위 결제는 800ms이니 주문 조회에 오류가 없어도 남습니다.
 
-정확히 500ms가 걸렸다면 어떨까요? 위처럼 상한을 두지 않으면 v0.156.0에서는 500ms도 골랐습니다. v0.157.0부터는 500보다 커야 합니다. 이때 밀리초로 환산한 뒤 소수점 아래를 버리고 비교합니다. 그래서 500.9ms도 시간 조건에는 못 미칩니다. 501ms부터 통과합니다.
+위 설정에서는 **501ms부터** 시간 조건을 통과합니다. 상한을 두지 않으면 v0.156.0에서는 500ms도 골랐습니다. [v0.157.0부터](https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/v0.157.0/processor/tailsamplingprocessor/internal/sampling/latency.go)는 밀리초로 환산해 소수점 아래를 버린 값이 500보다 커야 합니다. 500.9ms도 500으로 계산해 시간 조건에 못 미칩니다.
 
-세 번째 조건인 `probabilistic`은 나머지 결제를 10% 확률로 뽑습니다. 평소에 빨리 끝난 결제와 비교할 때 쓸 표본입니다.
+세 번째 조건의 주석을 풀면 `probabilistic`이 `trace_id`를 기준으로 약 10%를 뽑습니다. 평소에 빨리 끝난 결제와 비교할 때 쓸 표본입니다.
 
-그럼 전체 결제 중 몇 퍼센트를 저장할까요? 절반은 1초가 걸리고 나머지 절반은 오류 없이 금방 끝났다고 해 봅니다. 느린 절반은 모두 남기고 빠른 절반에서도 10%를 뽑습니다. 평균을 내면 전체의 55%입니다.
+세 조건을 모두 쓰면 평균 **55%**를 남기는 경우도 있습니다. 결제의 절반만 시간 조건을 통과하고 나머지는 오류 없이 끝났다고 해 봅니다. 느린 절반은 다 남기고 빠른 절반에서도 약 10%를 뽑습니다. 50% + 50% × 0.1 = 55%입니다.
+
+## 120ms짜리 주문 조회도 남았는지 확인합니다
+
+내 PC의 같은 터미널에서 세 번째 조건을 주석으로 둔 채 설정을 검사합니다. 검사를 통과하면 Collector를 실행합니다.
+
+```bash
+otelcol-contrib validate --config=collector.yaml || exit 1
+otelcol-contrib --config=collector.yaml
+```
+
+ID와 시작 시각은 [OpenTelemetry 전송 규약(OTLP) 예제](https://raw.githubusercontent.com/open-telemetry/opentelemetry-proto/v1.12.0/examples/trace.json)에서 가져왔습니다. 두 작업이 동시에 시작했다고 가정합니다. 1ms는 100만 나노초(ns)입니다. 종료 시각은 시작 시각에 각각 120 × 100만 ns와 800 × 100만 ns를 더해 구합니다.
+
+Collector가 오류 없이 시작하면 내 PC의 다른 Bash 터미널에서 두 스팬을 한 번에 보냅니다.
+
+```bash
+start=1544712660000000000
+curl -fsS --noproxy '*' -o /dev/null -H 'Content-Type: application/json' \
+  --data-binary @- http://localhost:4318/v1/traces <<JSON
+{"resourceSpans":[{"scopeSpans":[{"spans":[
+  {
+    "traceId":"5b8efff798038103d269b633813fc60c",
+    "spanId":"eee19b7ec3c1b174", "parentSpanId":"eee19b7ec3c1b173",
+    "name":"order-lookup",
+    "startTimeUnixNano":"$start", "endTimeUnixNano":"$((start + 120000000))"
+  },
+  {
+    "traceId":"5b8efff798038103d269b633813fc60c",
+    "spanId":"eee19b7ec3c1b173", "name":"payment",
+    "startTimeUnixNano":"$start", "endTimeUnixNano":"$((start + 800000000))"
+  }
+]}]}]}
+JSON
+```
+
+약 30초 뒤 내 PC의 첫 터미널을 봅니다. 아래는 v0.167.0의 `debug` 익스포터 문서에 나온 형식을 따른 출력 예시입니다.
+
+```text
+...
+    Trace ID       : 5b8efff798038103d269b633813fc60c
+    Parent ID      : eee19b7ec3c1b173
+    ID             : eee19b7ec3c1b174
+    Name           : order-lookup
+...
+    Trace ID       : 5b8efff798038103d269b633813fc60c
+    Parent ID      :
+    ID             : eee19b7ec3c1b173
+    Name           : payment
+...
+```
+
+결제(`payment`)와 주문 조회(`order-lookup`)의 `Trace ID`가 같습니다. 결제의 `ID`가 주문 조회의 `Parent ID`에도 보입니다. 800ms짜리 결제를 고르면서 120ms짜리 주문 조회까지 남겼습니다. 내 PC의 첫 터미널에서 Ctrl+C로 Collector를 종료합니다.
 
 ## 800ms 만에 끝났는데 왜 30초를 기다릴까
 
-스팬에는 작업이 시작되고 끝난 시각이 적혀 있습니다. 하지만 Collector는 앞으로 스팬이 몇 개 더 올지 모릅니다. 그래서 **첫 스팬을 받은 때부터** 일정 시간을 기다립니다. 이 대기 시간이 `decision_wait`이고 기본값은 30초입니다. 시간이 되면 그때까지 모인 기록으로 결정합니다.
+Collector는 앞으로 스팬이 몇 개 더 올지 모릅니다. 그래서 기본 설정에서는 **첫 스팬을 받은 때부터** 약 30초를 기다립니다. 이 대기 시간이 `decision_wait`입니다. 시간이 되면 그때까지 모인 기록으로 결정합니다.
 
-가령 주문 조회 스팬이 도착한 뒤 결제 서버의 전송이 한동안 밀렸다고 해 봅니다. Collector가 결정할 때까지 주문 조회만 와 있다면 보이는 시간은 120ms뿐입니다. 10% 표본에서도 빠졌다면 이 트레이스는 버립니다. 그 결정이 메모리에 남아 있는 동안에는 800ms짜리 결제 스팬이 뒤늦게 와도 다시 고르지 않습니다.
+이번에는 결제 서버의 전송이 밀려 주문 조회 스팬만 제때 도착했다고 해 봅니다. 오류도 없고 120ms밖에 안 걸려서 시험 설정에서는 이 트레이스를 버립니다. 그 결정이 메모리에 남아 있는 동안에는 뒤늦게 온 800ms짜리 결제 스팬도 버립니다.
 
-그렇다면 넉넉히 기다리면 될까요? 오래 기다릴수록 더 많은 스팬을 메모리에 쌓아 둬야 합니다. Collector 한 대에 매초 새로운 `trace_id`가 2,000개씩 들어오는 경우를 봅니다.
+기본 설정에서는 그 결정마저 밀려나면 늦게 온 스팬을 처음 본 것처럼 다시 모읍니다. 30초 동안 결제 스팬만 모이면 시간 조건을 통과해 결제만 남습니다.
+
+`decision_cache`에 결정을 따로 보관하면 해당 ID가 캐시에 있는 동안 늦은 스팬도 앞선 결정을 따릅니다. `sampled_cache_size`는 남긴 ID 수, `non_sampled_cache_size`는 버린 ID 수의 상한입니다. 기본값은 둘 다 0이라 캐시를 쓰지 않습니다.
+
+오래 기다릴수록 더 많은 스팬을 메모리에 쌓아 둬야 합니다. Collector 한 대에 매초 새로운 `trace_id`가 2,000개씩 들어오는 경우를 봅니다.
 
 ```bars
-title: 초당 2,000건씩 들어올 때 대기 시간별 트레이스 수
+title: 초당 새 트레이스 2,000건을 받을 때 대기 시간별 필요량
+desc: 초당 들어오는 건수에 대기 시간(초)을 곱한 값입니다.
 rows:
   - { t: 10초, v: 20000, label: "2만 건", tone: blue }
   - { t: 20초, v: 40000, label: "4만 건", tone: blue }
   - { t: 30초, v: 60000, label: "6만 건", tone: red }
-foot: 기본 설정으로 한 대가 메모리에 둘 수 있는 트레이스는 5만 건입니다.
+foot: 한 대의 기본 상한은 5만 건이라 30초 동안 들어오는 6만 건을 다 담지 못합니다.
 ```
 
-`num_traces`는 메모리에 둘 트레이스 수의 상한입니다. 기본값은 50,000입니다. 위 예에서는 25초면 5만 건이 찹니다. 기본 설정대로라면 새 트레이스가 들어올 때 가장 오래된 트레이스부터 밀려납니다. 처음 들어온 결제는 30초를 채우기도 전에 사라집니다.
+`num_traces`는 메모리에 둘 트레이스 수의 상한입니다. 기본값인 5만 건은 25초면 찹니다. 기본 설정에서는 새 트레이스가 들어올 때 가장 오래된 트레이스부터 밀려납니다. 처음 들어온 결제는 30초를 채우기도 전에 사라집니다.
 
 Collector는 결정을 내리기도 전에 버린 트레이스 수를 셉니다. 이 지표가 `otelcol_processor_tail_sampling_sampling_trace_dropped_too_early`입니다.
 
-이 수가 계속 늘면 메모리에 여유가 있는지 보고 `num_traces`를 올립니다. 같은 5만 건이라도 한 건에 스팬이 많고 각 스팬에 적힌 값이 길면 메모리를 더 씁니다. `decision_wait`를 줄이면 결정을 앞당길 수 있습니다. 다만 그만큼 늦게 오는 스팬을 놓치기 쉽습니다.
+이 수가 계속 늘면 메모리 여유를 보고 시험 환경에서 `num_traces`를 늘립니다. 같은 5만 건이라도 스팬이 많고 각 스팬에 적힌 값이 길면 메모리를 더 씁니다.
+
+대신 `decision_wait`를 20초로 줄이면 기다리는 동안 들어오는 트레이스가 4만 건으로 줄어듭니다. 다만 늦게 오는 스팬을 놓치기 쉽습니다. 조정한 뒤에는 같은 부하에서 이 지표가 더 늘지 않는지 봅니다.
 
 ## Collector를 두 대로 늘리면 어디로 보낼까
 
-한 대로 감당하기 어려워 두 대로 나눠 받기로 했습니다. 결제 스팬은 A에, 주문 조회 스팬은 B에 보냈다고 해 봅니다. A는 800ms를 보고 결제를 남깁니다. B에 도착한 120ms짜리 조회는 10% 표본에 들지 못하면 사라집니다. 결제는 찾았는데 정작 살펴보려던 주문 조회가 비어 있습니다.
+결제 스팬은 A에, 주문 조회 스팬은 B에 보냈다고 해 봅니다. 시험 설정에서 A는 800ms를 보고 결제를 남깁니다. B는 오류 없이 120ms 만에 끝난 조회를 버립니다. 결제는 찾았는데 정작 살펴보려던 주문 조회가 비어 있습니다.
 
-이럴 때는 A와 B 앞에 스팬을 나눠 보내는 Collector를 둡니다. Collector에서 데이터를 내보내는 부분을 익스포터(exporter)라고 합니다. 앞단의 `load_balancing` 익스포터에 `routing_key: traceID`를 지정합니다. v0.153.0부터 이름이 `loadbalancing`에서 `load_balancing`으로 바뀌었습니다.
+이럴 때는 A와 B 앞에 스팬을 나눠 보내는 Collector를 둡니다. 앞단의 `load_balancing` 익스포터에 `routing_key: traceID`를 지정합니다. [v0.153.0부터](https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/v0.167.0/CHANGELOG.md) 이름이 `loadbalancing`에서 `load_balancing`으로 바뀌었습니다.
 
-이제 앞단에서 주문 조회 스팬을 A로 보냈다면 같은 `trace_id`의 결제 스팬도 A로 보냅니다.
+주문 조회 스팬을 A로 보낸 뒤 **전송 대상 목록이 그대로라면** 같은 `trace_id`의 결제 스팬도 A로 보냅니다. 두 스팬이 도착하는 사이에 증설이나 재배포로 목록이 바뀌면 전송 대상이 달라질 수 있습니다.
 
-시험 환경에서는 확률로 뽑는 세 번째 조건을 잠시 빼고 확인합니다. 두 스팬이 갈라졌는데도 B가 우연히 조회 기록을 남기면 문제를 놓칠 수 있기 때문입니다. 800ms 걸린 결제의 트레이스를 열어 120ms짜리 주문 조회도 있는지 봅니다.
+시험 환경에서는 10% 표본 추출을 끕니다. B가 조회 스팬을 표본으로 남기면 두 스팬이 갈라진 줄 모를 수 있습니다. 이번에는 두 서버에서 같은 결제의 스팬을 따로 보냅니다. 두 스팬이 결정 전에 한곳에 모였다면 A와 B 중 한쪽에만 앞서 본 두 이름이 함께 나옵니다.

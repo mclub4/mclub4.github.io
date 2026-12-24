@@ -1,6 +1,6 @@
 ---
 title: "랜선 속에는 왜 구리선이 여덟 가닥일까"
-description: "랜선에서 갈색 선 한 가닥이 끊어지면 왜 1Gbps는 안 되고 100Mbps는 될까요?"
+description: "랜선에서 갈색 선 한 가닥만 끊어지면 왜 1Gbps는 안 돼도 100Mbps로는 연결될 수 있을까요?"
 category: hardware
 level: 1
 date: 2026-12-24
@@ -8,21 +8,21 @@ checked: 2026-12-24
 tldr:
   - "받는 쪽은 두 가닥의 전압 차이로 신호를 읽어 양쪽에 똑같이 섞인 잡음을 지웁니다."
   - "1Gbps로 통신하는 1000BASE-T는 이런 쌍을 네 개 쓰니 구리선이 여덟 가닥 필요합니다."
-  - "한 가닥만 끊어져도 두 쌍만 쓰는 100Mbps로 속도가 떨어지거나 아예 연결이 안 될 수 있습니다."
-tags: [랜선, T568B, 차동 신호, 1000BASE-T, ethtool, PoE]
+  - "8번 선만 끊어지면 1000BASE-T는 쓸 수 없지만, 장비에 따라 두 쌍만 쓰는 100BASE-TX로 100Mbps 연결은 가능합니다."
+tags: [랜선, T568B, 차동 신호, 1000BASE-T, ethtool]
 needs: []
 next: [server-anatomy, nic-rx-path]
 sources:
   - { t: "Leviton 커넥터 배선표, T568B와 T568A", u: "https://leviton.com/content/dam/leviton/network-solutions/product_documents/instruction_sheet/Leviton_IST_47613-EZx_EZRJ45_Connectors.pdf#page=2" }
   - { t: "Fluke Networks, 구리선을 두 가닥씩 꼬는 이유", u: "https://www.flukenetworks.com/blog/cabling-chronicles/physics-twisted-pair-cabling" }
-  - { t: "Microchip KSZ9131, 1000BASE-T의 송수신 방식", u: "https://ww1.microchip.com/downloads/en/DeviceDoc/00002841D.pdf#page=20" }
-  - { t: "리눅스 커널 문서, 랜선과 연결 상태 점검", u: "https://docs.kernel.org/next/networking/diagnostic/twisted_pair_layer1_diagnostics.html" }
+  - { t: "Microchip KSZ9131MNX, 1000BASE-T의 송수신과 에코 제거", u: "https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DataSheets/00002840C.pdf#page=21" }
+  - { t: "리눅스 커널 문서, 랜선과 연결 상태 점검", u: "https://docs.kernel.org/6.13/networking/diagnostic/twisted_pair_layer1_diagnostics.html" }
   - { t: "Fluke Networks, 10GBASE-T 배선 거리와 시험 조건", u: "https://www.flukenetworks.com/knowledge-base/applicationstandards-articles-copper/10gbase-t-field-testing-requirements" }
 ---
 
 랜선 끝에 달린 투명한 커넥터를 들여다봅니다. 금색 접점 아래로 가느다란 선이 여덟 가닥 나란히 보입니다.
 
-왼쪽부터 흰 바탕에 주황색 줄이 있는 선, 그 옆에 주황색 선이 보입니다. 세 번째는 흰 바탕에 초록색 줄이 있으니 다음은 초록색이겠죠. 그런데 네 번째는 파란색입니다. 초록색 선은 어디에 있을까요?
+맨 왼쪽은 흰 바탕에 주황색 줄이 있는 선이고 그 옆은 주황색입니다. 세 번째는 흰 바탕에 초록색 줄이 있습니다. 그런데 네 번째는 파란색입니다. 초록색 선은 어디에 있을까요?
 
 ![겉껍질을 벗긴 랜선에서 흰주황, 주황, 흰초록, 파랑, 흰파랑, 초록, 흰갈색, 갈색 선을 차례로 펼친 모습](/img/lan-cable-wires.webp)
 *겉껍질을 벗기고 커넥터에 꽂을 순서대로 펼친 선입니다. 사진: [Giacomo Alessandroni](https://commons.wikimedia.org/wiki/File:Assemblaggio_cavo_RJ45_passo_9.jpg), CC BY-SA 4.0, 일부를 잘라 썼습니다.*
@@ -58,15 +58,15 @@ rows:
       - { n: 1, t: 갈색, tone: brown }
 ```
 
-두 줄을 견주면 주황색 쌍과 초록색 쌍만 자리를 바꿉니다. 어느 쪽이든 가운데 4번과 5번은 파란색 쌍이 차지합니다. 그 양옆인 3번과 6번이 한 쌍입니다.
+주황색 쌍과 초록색 쌍만 자리를 바꿉니다. 어느 쪽이든 가운데 4번과 5번은 파란색 쌍입니다. 그 양옆인 3번과 6번이 한 쌍입니다.
 
-T568B의 3번과 6번을 랜선 안쪽으로 따라가 봅니다. 커넥터 안에서 파란색 쌍을 사이에 두고 있던 흰초록과 초록이 서로 꼬여 있습니다. 나머지 여섯 가닥도 같은 색끼리 두 가닥씩 꼬여 있습니다.
+T568B의 3번과 6번을 랜선 안쪽으로 따라가 봅니다. 흰초록과 초록이 서로 꼬여 있습니다. 나머지 여섯 가닥도 같은 색끼리 두 가닥씩 꼬여 있습니다.
 
 ## 신호 하나에 왜 두 가닥을 쓸까
 
 보내는 쪽에서 한 가닥의 전압을 올릴 때 다른 가닥은 그만큼 내립니다. 받는 쪽은 **두 가닥의 전압 차이**를 읽습니다. 이런 신호를 차동 신호라고 합니다.
 
-옆 전선의 영향으로 전압이 달라지면 원래 신호에 잡음이 섞입니다. 두 가닥의 전압이 똑같이 3씩 올라간 예를 숫자로 살펴봅니다.
+옆 전선의 영향으로 전압이 달라지면 원래 신호에 잡음이 섞입니다. 계산하기 쉽게 전압을 상대적인 크기로만 표시해 봅니다.
 
 ```compare
 title: 두 가닥에 잡음이 3씩 더해지면
@@ -85,7 +85,7 @@ panels:
     note: "차이　5 − 1 = 4"
 ```
 
-두 값은 다 바뀌었는데 차이는 그대로 4입니다. 두 전압을 빼는 순간 양쪽에 똑같이 섞인 잡음이 사라집니다.
+두 전압을 빼면 양쪽에 똑같이 섞인 잡음이 사라져 차이는 그대로 4입니다.
 
 문제는 한 가닥이 옆 전선에 더 가까울 때입니다. 그쪽에 잡음이 더 크게 섞이면 뺄셈을 해도 일부가 남습니다. 두 가닥을 꼬면 옆 전선에 가까운 쪽이 번갈아 바뀝니다. 랜선 전체로 보면 두 가닥에 비슷한 크기의 잡음이 섞입니다.
 
@@ -93,19 +93,39 @@ panels:
 
 ## 8번 선이 끊어져도 인터넷이 될까
 
-0이나 1 하나를 1비트라고 합니다. 100Mbps는 1초에 1억 비트를 보내는 속도입니다. 이 속도로 통신하는 규격인 100BASE-TX는 1번과 2번, 3번과 6번만 씁니다. 한 쌍으로 보내고 다른 한 쌍으로 받습니다. 8번 선이 끊어져도 이 두 쌍은 멀쩡합니다.
+8번 선만 끊어졌다면 100Mbps로는 연결될 수 있습니다. 100Mbps는 1초에 1억 비트를 보내는 속도입니다. 비트는 0이나 1을 나타내는 정보의 단위입니다.
 
-그보다 열 배 빠른 1Gbps에서는 어떨까요? 1Gbps 규격인 1000BASE-T는 데이터를 네 쌍에 나눠 보냅니다. 게다가 **각 쌍에서 동시에 보내고 받습니다.** 8번 선이 끊어지면 갈색 쌍을 쓸 수 없어 1Gbps로 연결하지 못합니다.
+100Mbps 규격인 100BASE-TX는 1번과 2번, 3번과 6번만 씁니다. 한 쌍으로 보내고 다른 한 쌍으로 받습니다. 8번은 이 두 쌍에 들어가지 않습니다.
 
-이때 장비에 따라 100Mbps로 다시 연결을 시도하기도 합니다. 아예 연결이 안 될 수도 있습니다.
+그보다 열 배 빠른 1Gbps 규격인 1000BASE-T는 데이터를 네 쌍에 나눠 보냅니다. 게다가 **각 쌍에서 동시에 보내고 받습니다.** 랜카드는 자신이 보낸 신호가 수신 신호에 섞인 만큼을 빼서 상대편 신호를 읽습니다.
+
+8번 선이 끊어지면 갈색 쌍을 쓸 수 없어 1Gbps로 연결하지 못합니다. 이때 장비에 따라 100Mbps로 다시 연결을 시도하기도 합니다. 아예 연결이 안 될 수도 있습니다.
 
 ## 지금 몇 Mbps로 연결됐을까
 
-리눅스에서는 `ethtool`로 랜카드와 반대편 장비 사이의 연결 상태를 봅니다. 이 연결을 링크라고 합니다. 아래는 리눅스 커널 문서에 나온 예시입니다. `eth1` 자리에는 확인할 랜카드 이름을 넣습니다.
+랜카드와 반대편 장비 사이의 연결을 링크라고 합니다. 링크 속도를 보려면 리눅스 PC에 `iproute2`와 `ethtool`이 필요합니다.
+
+내 PC에서 랜카드 이름을 찾습니다. 아래 예시는 [iproute2](https://github.com/iproute2/iproute2/blob/v6.12.0/ip/ipaddress.c#L909-L939)의 출력 형식에 맞춰 작성했습니다.
+
+```console
+$ ip -br link
+lo               UNKNOWN        ...
+eth1             UP             ...
+```
+
+`lo`는 PC 내부 통신용이고 이 예의 유선 랜카드는 `eth1`입니다. 헷갈리면 PC의 유선 네트워크 설정에서 이름을 확인합니다.
+
+내 PC에서 `eth1` 자리에 찾은 이름을 넣습니다. 아래는 리눅스 커널 문서의 출력입니다.
 
 ```console
 $ ethtool -I eth1
 Settings for eth1:
+...
+        Supported link modes:   10baseT/Half 10baseT/Full
+                                100baseT/Half 100baseT/Full
+...
+        Link partner advertised link modes:  10baseT/Half 10baseT/Full
+                                             100baseT/Half 100baseT/Full
 ...
         Speed: 100Mb/s
 ...
@@ -113,9 +133,22 @@ Settings for eth1:
 ...
 ```
 
-`Link detected: yes`를 보면 연결은 됐습니다. `Speed: 100Mb/s`는 두 장비가 100Mbps로 연결됐다는 뜻입니다. 인터넷에서 파일을 내려받아 잰 속도와는 다릅니다.
+`Link detected: yes`는 연결됐다는 뜻입니다. `Speed: 100Mb/s`는 링크 속도가 100Mbps라는 뜻입니다. 인터넷 다운로드 속도와는 다릅니다.
 
-100Mbps라는 숫자만으로는 랜선이 끊어졌는지 알 수 없습니다. 먼저 양쪽 단자가 모두 1Gbps를 지원하는지 확인합니다. 둘 다 지원하면 같은 단자에 다른 랜선을 꽂고 다시 확인합니다. `Speed`가 `1000Mb/s`로 바뀌면 원래 쓰던 랜선과 양쪽 커넥터부터 살펴봅니다.
+속도만으로는 선이 끊어졌는지 알 수 없습니다. `Supported link modes`는 내 랜카드가 지원하는 방식입니다. `Link partner advertised link modes`는 상대 장비가 쓸 수 있다고 알린 방식입니다. 둘 다 100Mbps까지만 나옵니다. 내 랜카드가 1Gbps를 지원하지 않으니 랜선만 바꿔서는 속도가 오르지 않습니다.
+
+양쪽 모두 1Gbps를 지원하는데도 100Mbps로 연결됐다면 같은 단자에 정상인 랜선을 꽂습니다. 내 PC에서 다시 확인합니다. 아래는 커널 문서에 나온 또 다른 출력 예시입니다.
+
+```console
+$ ethtool eth1
+...
+        Speed: 1000Mb/s
+...
+        Link detected: yes
+...
+```
+
+이렇게 `Speed`가 `1000Mb/s`로 바뀌면 원래 쓰던 랜선과 양쪽 커넥터부터 살펴봅니다.
 
 ## 새로 살 때는 겉껍질을 봅니다
 
@@ -124,9 +157,7 @@ Settings for eth1:
 | 등급 | 1Gbps | 10Gbps |
 | --- | --- | --- |
 | Cat5e | 100m | 표준에서 보장하지 않음 |
-| Cat6 | 100m | 37m까지, 간섭이 적으면 55m까지 |
+| Cat6 | 100m | 간섭에 따라 최대 거리 37~55m 예상, 시험 필요 |
 | Cat6A | 100m | 100m |
 
-거리는 벽 속 배선과 양쪽 장비에 꽂는 짧은 랜선을 모두 더한 길이입니다. Cat6로 10Gbps를 쓸 때는 나란히 묶인 다른 랜선의 신호가 얼마나 섞이는지도 따져야 합니다. 100m 구간에 10Gbps 배선을 새로 깐다면 Cat6A를 고릅니다.
-
-천장에 카메라를 달 때는 전원도 생각해야 합니다. 랜선 한 줄로 데이터와 전기를 함께 보내는 방식이 PoE입니다. PoE 카메라를 고르고 반대편 장비가 필요한 만큼 전력을 보낼 수 있는지 확인합니다. 두 조건이 맞으면 천장까지 전원선을 따로 끌어올 필요가 없습니다.
+거리는 벽 속 배선과 양쪽 장비에 꽂는 랜선을 더한 길이입니다. Fluke Networks의 시험에서는 30m에서도 간섭 기준을 넘은 사례가 있습니다. 기존 Cat6로 10Gbps를 쓰려면 배선 성능과 옆 랜선의 간섭을 함께 시험합니다. 100m 구간에 10Gbps 배선을 새로 깐다면 Cat6A를 고릅니다.

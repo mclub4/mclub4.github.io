@@ -1,32 +1,34 @@
 ---
 title: "내 프로그램을 서버가 켜질 때마다 띄우는 법"
-description: "메일을 보내는 프로그램을 systemd 서비스로 등록하고, 부팅 때 뜨는지와 오류로 끝났을 때 다시 뜨는지 확인합니다."
+description: "메일 프로그램 대신 짧은 시험 프로그램을 systemd 서비스로 등록하고, 부팅 때 뜨는지와 오류로 끝났을 때 다시 뜨는지 확인합니다."
 category: linux
 level: 2
 date: 2026-12-24
 checked: 2026-12-24
 tldr:
-  - "실행할 계정과 명령을 `worker.service`에 적고 `sudo systemctl daemon-reload`를 실행합니다."
-  - "`sudo systemctl enable --now worker.service`를 실행하면 지금 한 번 뜨고 다음 부팅부터는 자동으로 뜹니다."
-  - "`Restart=on-failure`를 넣으면 프로그램이 오류로 끝났을 때 systemd가 다시 띄웁니다."
+  - "서버에서 `worker.service`에 실행 명령과 `WantedBy=multi-user.target`을 적습니다."
+  - "`sudo systemctl enable --now worker.service`로 지금 시작하고 부팅 때 `multi-user.target`과 함께 시작하도록 등록합니다."
+  - "`Restart=on-failure`를 쓰면 오류로 끝났을 때 시작 횟수 제한 안에서 다시 띄웁니다."
 tags: [systemd, systemctl, 자동 시작, 서비스, journalctl]
 needs: [signals]
 next: [airflow]
 sources:
-  - { t: "systemctl(1) 서비스 시작과 등록", u: "https://man7.org/linux/man-pages/man1/systemctl.1.html" }
+  - { t: "systemctl(1) 자동 시작 등록과 실행 상태 확인", u: "https://man7.org/linux/man-pages/man1/systemctl.1.html" }
   - { t: "systemd.unit(5) 유닛 사이의 관계와 시작 횟수 제한", u: "https://man7.org/linux/man-pages/man5/systemd.unit.5.html" }
-  - { t: "systemd.service(5) 실행 명령과 재시작 조건", u: "https://man7.org/linux/man-pages/man5/systemd.service.5.html" }
-  - { t: "systemd.exec(5) 실행 환경과 권한", u: "https://man7.org/linux/man-pages/man5/systemd.exec.5.html" }
-  - { t: "systemd 공식 문서, Running Services After the Network Is Up", u: "https://systemd.io/NETWORK_ONLINE/" }
+  - { t: "systemd.service(5) 시작 완료 시점과 재시작 조건", u: "https://man7.org/linux/man-pages/man5/systemd.service.5.html" }
+  - { t: "systemd.exec(5) 실행 계정과 환경 변수, 권한", u: "https://man7.org/linux/man-pages/man5/systemd.exec.5.html" }
+  - { t: "journalctl(1) 부팅별 서비스 로그 확인", u: "https://man7.org/linux/man-pages/man1/journalctl.1.html" }
 ---
 
 서버에 접속해서 가입 안내 메일을 보내는 프로그램을 켰습니다. 시험 삼아 가입해 보니 메일이 잘 옵니다. 그런데 터미널을 닫고 나니 그다음에 가입한 사람부터 메일을 받지 못합니다.
 
-터미널을 닫으면 셸이 실행 중인 프로그램에 연결이 끊겼다는 신호(`SIGHUP`)를 보낼 수 있습니다. 이 신호를 받고 프로그램도 끝난 겁니다. 신호를 무시하게 해 둬도 서버를 껐다 켜면 누군가 다시 접속해서 프로그램을 띄워야 합니다.
+터미널 연결이 끊기면 셸이 실행 중인 프로그램에 신호(`SIGHUP`)를 보낼 수 있습니다. 이 신호를 받고 프로그램이 끝나면 메일 발송도 멈춥니다. 신호를 무시하게 해 둬도 서버를 껐다 켜면 누군가 다시 프로그램을 띄워야 합니다.
 
 ## 자동 시작 목록은 어디에 있을까
 
-systemd는 리눅스가 부팅할 때 프로그램을 띄우고 관리합니다. 메일 프로그램을 `worker.service`라는 이름으로 자동 시작 목록에 넣어 두면 아래처럼 링크가 하나 생깁니다.
+systemd는 리눅스가 부팅할 때 프로그램을 띄우고 관리합니다. `multi-user.target`은 서버가 평소처럼 부팅할 때 함께 띄울 서비스들을 묶어 둔 이름입니다. 이 묶음에 메일 프로그램을 `worker.service`로 등록하면 `.wants` 폴더에 링크가 생깁니다.
+
+서비스를 등록한 서버에서 `readlink`로 링크가 어느 파일을 가리키는지 확인합니다.
 
 ```console
 $ cd /etc/systemd/system
@@ -34,21 +36,45 @@ $ readlink multi-user.target.wants/worker.service
 /etc/systemd/system/worker.service
 ```
 
-`readlink`는 링크가 가리키는 곳을 보여 줍니다. `multi-user.target`은 서버가 평소처럼 부팅할 때 함께 띄울 서비스들을 묶어 둔 이름입니다. systemd는 이 묶음을 시작할 때 `.wants` 폴더에 링크가 있는 서비스도 불러옵니다.
-
-출력에 나온 파일에 실행 방법을 적습니다. 링크는 나중에 `systemctl enable`이 만들어 줍니다.
+이 파일에 실행 방법을 적습니다. 링크는 나중에 `systemctl enable`이 만들어 줍니다.
 
 ## 터미널에서 치던 명령을 파일에 옮깁니다
 
-예시로 쓸 프로그램은 발송 요청이 쌓이는 대기열에서 한 건씩 꺼내 메일을 보냅니다. 실행 파일은 `/opt/queue/worker`이고, 서버에 있는 `app` 계정으로 실행합니다. 어느 대기열을 읽을지는 `QUEUE`라는 환경 변수로 알려 줍니다.
+메일 프로그램은 발송 요청이 쌓이는 대기열에서 한 건씩 꺼내 메일을 보냅니다. 실습에서는 메일을 보내는 대신 대기열 이름을 출력하고 기다리는 프로그램을 씁니다.
 
-먼저 `/etc/worker.env`에 대기열 이름을 한 줄 적습니다.
+systemd와 GNU `sleep`을 쓰는 시험 서버에서 실습합니다. 재부팅해도 되는 서버를 고릅니다. 다음 명령으로 `worker.service`나 `app` 계정 또는 그룹이 있는지 봅니다. 하나라도 있으면 멈춥니다.
 
-```ini
+```bash
+systemctl list-unit-files worker.service
+getent passwd app
+getent group app
+```
+
+시험 서버에서 빈 폴더를 만들고 프로그램과 환경 변수 파일을 준비합니다. `/opt/queue`가 이미 있으면 설치를 중단합니다.
+
+```bash
+work=$(mktemp -d) || exit 1
+cd "$work" || exit 1
+cat > worker <<'EOF'
+#!/bin/sh
+printf 'QUEUE=%s\n' "$QUEUE"
+[ "$QUEUE" = mail ] || exit 1
+exec /usr/bin/sleep infinity
+EOF
+printf 'QUEUE=mail\n' > worker.env
+sudo mkdir -m 755 /opt/queue || exit 1
+sudo install -m 755 worker /opt/queue/worker
+sudo install -m 644 worker.env /opt/queue/worker.env
+```
+
+서버의 작업 폴더에서 프로그램을 직접 실행합니다. 대기열 이름이 나오면 `Ctrl+C`로 멈춥니다.
+
+```console
+$ QUEUE=mail sh ./worker
 QUEUE=mail
 ```
 
-systemd가 관리하는 대상 하나를 유닛(unit)이라고 합니다. 이제 `/etc/systemd/system/worker.service`라는 유닛 파일을 만듭니다.
+systemd가 관리하는 대상 하나를 유닛(unit)이라고 합니다. 시험 서버에서 `sudoedit /etc/systemd/system/worker.service`로 새 유닛 파일을 만듭니다.
 
 ```ini
 [Unit]
@@ -58,10 +84,12 @@ StartLimitBurst=3
 
 [Service]
 User=app
-EnvironmentFile=/etc/worker.env
+DynamicUser=yes
+EnvironmentFile=/opt/queue/worker.env
 ExecStart=/opt/queue/worker
 Restart=on-failure
 RestartSec=5s
+StandardOutput=journal
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
@@ -70,9 +98,9 @@ ProtectSystem=strict
 WantedBy=multi-user.target
 ```
 
-가운데 `[Service]`부터 읽어 보세요. `User`가 실행할 계정이고 `EnvironmentFile`이 아까 만든 파일입니다. 터미널에서 `export QUEUE=mail`을 해 둬도 부팅할 때는 그 셸이 없습니다. 그래서 systemd가 프로그램을 띄울 때마다 파일에서 값을 읽어 넘깁니다.
+`[Service]`의 `DynamicUser=yes`는 서비스가 실행되는 동안 쓸 `app` 계정을 마련합니다. 부팅할 때는 터미널에서 지정한 `QUEUE` 값이 없습니다. 그래서 systemd가 프로그램을 띄울 때마다 `EnvironmentFile`에서 값을 읽어 넘깁니다.
 
-`ExecStart`에는 실행 파일의 절대 경로를 적었습니다. 이 설정에서 systemd는 직접 띄운 프로세스가 끝나면 서비스도 끝났다고 봅니다. 그래서 터미널에서 실행하면 끝날 때까지 프롬프트가 돌아오지 않는 방식으로 띄웁니다.
+`ExecStart`에는 실행 파일의 절대 경로를 적었습니다. 이 설정에서는 systemd가 직접 띄운 프로세스가 끝나면 서비스도 끝납니다. 그래서 프로그램이 스스로 백그라운드로 빠지지 않게 합니다.
 
 `[Service]`의 마지막 세 줄은 프로그램의 권한을 제한합니다.
 
@@ -82,78 +110,112 @@ WantedBy=multi-user.target
 | `PrivateTmp=yes` | 이 서비스만 쓰는 `/tmp`와 `/var/tmp`가 생깁니다. |
 | `ProtectSystem=strict` | 파일 시스템 대부분이 읽기 전용으로 보입니다. |
 
-이렇게 설정해도 전용 임시 폴더에는 파일을 쓸 수 있습니다. 반면 프로그램이 실행 파일 옆에 로그를 쓰려고 하면 실패합니다. 이 예에서는 로그를 표준 출력에 씁니다.
+전용 임시 폴더에는 파일을 쓸 수 있습니다. 이 예에서는 `StandardOutput=journal`로 프로그램이 출력한 줄을 시스템 로그에 남깁니다.
 
 ## 지금도 띄우고 다음 부팅 때도 띄웁니다
 
+시험 서버에서 유닛 파일을 검사합니다. 오류가 없으면 `daemon-reload`로 설정을 다시 읽고 서비스를 등록합니다.
+
 ```bash
-sudo systemctl daemon-reload
+sudo systemd-analyze verify /etc/systemd/system/worker.service || exit 1
+sudo systemctl daemon-reload || exit 1
 sudo systemctl enable --now worker.service
 ```
 
-첫 줄은 systemd에 유닛 파일을 다시 읽으라고 알립니다. 두 번째 줄에서 `enable`이 맨 아래 `WantedBy`를 보고 앞서 본 링크를 만듭니다. 여기에 `--now`를 붙이면 **지금 바로 시작**합니다. `start`만 쓰면 지금 실행은 해도 링크는 생기지 않습니다.
+`enable`은 `[Install]`의 `WantedBy`를 보고 앞서 본 링크를 만듭니다. 여기에 `--now`를 붙이면 **지금 바로 시작**합니다.
 
 ```compare
-title: 처음 등록하는 서비스에 명령 하나만 쓴다면
+title: 처음 만든 worker.service에 명령 하나만 쓴다면
+desc: 다른 서비스가 이 프로그램을 띄우지 않는 경우입니다.
 panels:
   - t: start
     tone: blue
     steps:
-      - 지금 | 실행 중
-      - 재부팅 뒤 | 꺼져 있음
+      - 지금 | 시작 요청
+      - 부팅 때 | 자동 시작 안 함
   - t: enable
     tone: orange
     steps:
-      - 지금 | 꺼져 있음
-      - 재부팅 뒤 | 실행 중
+      - 지금 | 등록만 함
+      - 부팅 때 | 시작 요청
   - t: enable --now
     tone: green
     steps:
-      - 지금 | 실행 중
-      - 재부팅 뒤 | 실행 중
+      - 지금 | 등록하고 시작 요청
+      - 부팅 때 | 시작 요청
+foot: 부팅 때 multi-user.target을 시작하는 경우입니다.
 ```
+
+시험 서버에서 자동 시작 등록과 현재 실행 상태를 따로 확인합니다.
 
 ```bash
-systemctl status worker.service
-sudo journalctl -u worker.service -f
+systemctl is-enabled worker.service
+systemctl is-active worker.service
 ```
 
-`status`의 `Loaded` 줄에 `enabled`가 있으면 자동 시작 등록을 마친 상태입니다. `Active` 줄에 `active (running)`이 보이면 지금 실행 중입니다. 두 곳이 다 맞아도 메일이 갔는지는 아직 모릅니다.
+첫 명령의 결과가 `enabled`면 등록됐고, 두 번째가 `active`면 지금 실행 중입니다. `systemctl status`의 `Loaded` 줄에서 `preset: enabled`는 기본 정책입니다. 등록 상태가 `disabled`여도 이렇게 보일 수 있습니다.
 
-두 번째 명령은 `-u`로 이 서비스의 로그만 고르고 `-f`로 새로 생기는 줄을 계속 보여 줍니다. 시험 메일을 한 통 요청하고 로그에 발송 기록이 남는지, 받은편지함에 메일이 오는지 봅니다. 여기서 `Ctrl+C`를 누르면 로그 보기만 끝납니다.
+시험 서버를 재부팅하고 다시 접속합니다. 서비스를 직접 띄우기 전에 실행 상태와 이번 부팅(`-b`)의 로그를 봅니다.
+
+```bash
+systemctl is-active worker.service
+sudo journalctl -b -u worker.service
+```
+
+`active`가 나오고 부팅 직후 로그에 `QUEUE=mail`이 있으면 시험 프로그램이 뜬 겁니다. 실제 메일 프로그램이라면 시험 메일을 한 통 요청합니다. 발송 기록이 남는지, 받은편지함에 메일이 오는지까지 봅니다.
 
 ## 대기열을 먼저 띄워야 한다면
 
-같은 서버에 대기열을 관리하는 `queue.service`가 있습니다. `worker.service`의 `[Unit]`에 `After=queue.service`만 적으면 대기열도 알아서 뜰까요?
+같은 서버에서 `queue.service`가 대기열을 관리한다면 `worker.service`의 `[Unit]`에 시작 순서를 적습니다.
 
-`After`는 둘 다 시작할 때 **순서만** 정합니다. 이 예에서는 대기열 서비스의 시작 작업이 끝난 뒤에 메일 프로그램을 띄웁니다. 대기열도 함께 띄우려면 `Wants=queue.service`나 `Requires=queue.service`를 더 적습니다.
+| 설정 | 메일 프로그램을 시작할 때 |
+| --- | --- |
+| `After=queue.service`만 사용 | 대기열을 따로 띄우지 않습니다. 둘 다 시작할 때만 대기열의 시작 작업이 끝나길 기다립니다. |
+| `After`에 `Wants=queue.service` 추가 | 대기열 시작도 요청합니다. 실패해도 메일 프로그램을 띄웁니다. |
+| `After`에 `Requires=queue.service` 추가 | 대기열 시작도 요청합니다. 실패하면 메일 프로그램을 띄우지 않습니다. |
 
-대기열 서비스가 시작에 실패하면 어떻게 될까요? `After`와 `Wants`를 함께 쓰면 메일 프로그램은 일단 뜹니다. 스스로 연결을 재시도할 수 있다면 이쪽이 맞습니다. `After`와 `Requires`를 함께 쓰면 systemd는 메일 프로그램도 띄우지 않습니다.
+대기열이 `Type=simple`이면 요청을 받을 준비가 되기 전에 메일 프로그램이 뜰 수 있습니다. 같은 서버에서도 연결에 실패하면 다시 시도해야 합니다. 대기열 프로그램이 준비를 마치고 `READY=1`을 보낼 수 있다면 `queue.service`에 `Type=notify`를 씁니다. 그러면 systemd는 그 알림을 기다립니다.
 
-대기열이 다른 서버에 있다면 어떨까요? `network-online.target`을 `Wants`와 `After`에 적어도 기다리는 범위는 이 서버의 네트워크 설정까지입니다. 무엇을 준비 완료로 볼지는 네트워크 관리 프로그램에 따라 다릅니다. 상대 서버가 연결을 받아 주는지는 메일 프로그램이 직접 확인하고 다시 시도해야 합니다.
+대기열이 다른 서버에 있다면 `network-online.target`을 기다려도 이 서버의 네트워크 설정까지만 확인합니다. 상대 서버가 연결을 받아 주는지는 메일 프로그램이 직접 확인해야 합니다.
 
 ## 몇 번 다시 뜨더니 멈췄습니다
 
-대기열 이름을 잘못 적은 경우를 예로 들어 보겠습니다. 이 프로그램은 대기열을 찾지 못하면 곧바로 종료 코드 1로 끝납니다. `Restart=on-failure`라서 systemd는 `RestartSec`에 적은 5초를 기다렸다가 다시 띄웁니다. 정상적으로 코드 0을 돌려주거나 관리자가 `systemctl stop`으로 멈추면 다시 띄우지 않습니다.
+시험 프로그램은 대기열 이름이 `mail`과 다르면 종료 코드 1로 끝납니다. `Restart=on-failure`라서 systemd는 `RestartSec`에 적은 5초를 기다렸다가 다시 띄웁니다. 정상적으로 코드 0을 돌려주거나 관리자가 `systemctl stop`으로 멈추면 다시 띄우지 않습니다.
 
-```timeline
-title: 30초 동안 시작을 3번까지 허용한 경우
-events:
-  - { at: 0초, t: 첫 실행, d: 곧바로 오류로 끝남 }
-  - { at: 약 5초, t: 첫 재시작, d: 두 번째 실행도 실패, tone: orange }
-  - { at: 약 10초, t: 두 번째 재시작, d: 세 번째 실행도 실패, tone: orange }
-  - { at: 약 15초, t: 시작 거부, d: 네 번째는 실행조차 못 함, tone: red }
+시험 서버에서 `systemctl status worker.service`로 실행 시간을 확인합니다. 앞선 실행이 횟수에 들지 않도록 30초가 지날 때까지 기다립니다. 같은 서버에서 `QUEUE=mail`을 `QUEUE=mall`로 바꿔 저장하고 서비스를 재시작합니다.
+
+```bash
+sudoedit /opt/queue/worker.env
+sudo systemctl restart worker.service
 ```
 
-앞에서 `StartLimitIntervalSec`을 30초로, `StartLimitBurst`를 3회로 정했습니다. 이 3회에는 **첫 실행도 들어갑니다**.
+```timeline
+title: 30초 동안 시작을 3번까지 허용하고 매번 곧바로 실패할 때
+events:
+  - { at: 0초, t: 첫 실행, d: 종료 코드 1 }
+  - { at: 약 5초, t: 첫 재시작, d: 두 번째 실행도 실패, tone: orange }
+  - { at: 약 10초, t: 두 번째 재시작, d: 세 번째 실행도 실패, tone: orange }
+  - { at: 약 15초, t: 시작 거부, d: 네 번째는 실행하지 않음, tone: red }
+```
 
-`sudo journalctl -u worker.service -b`로 이번 부팅 이후의 로그를 엽니다. `Start request repeated too quickly`라는 문구가 보입니다. 그 줄 위에서 처음 실행했을 때 어떤 오류가 났는지 확인합니다. `status`의 `Result` 값은 systemd 버전에 따라 `exit-code`나 `start-limit-hit`으로 나옵니다.
+`StartLimitIntervalSec`을 30초로, `StartLimitBurst`를 3회로 정했습니다. 이 3회에는 **첫 실행도 들어갑니다**.
 
-`/etc/worker.env`의 대기열 이름을 고쳤다면 다음 두 줄로 바로 다시 띄울 수 있습니다.
+시험 서버에서 재시작이 멈춘 뒤 상태와 로그를 확인합니다.
+
+```bash
+systemctl is-active worker.service
+sudo journalctl -b -u worker.service
+```
+
+상태가 `failed`라면 로그에서 `Start request repeated too quickly` 위쪽을 봅니다. 처음 실패했을 때 찍힌 `QUEUE=mall`에서 오타를 찾을 수 있습니다.
+
+시험 서버에서 `sudoedit /opt/queue/worker.env`로 `QUEUE=mail`을 복원합니다. 같은 서버에서 실패 표시와 시작 횟수를 지우고 다시 띄웁니다.
 
 ```bash
 sudo systemctl reset-failed worker.service
 sudo systemctl start worker.service
+systemctl is-active worker.service
+sudo journalctl -b -u worker.service
 ```
 
-`reset-failed`는 실패 표시와 함께 시작 횟수도 지웁니다. 환경 변수 파일은 시작할 때 새로 읽습니다. 유닛 파일 자체를 고쳤다면 `start` 전에 `sudo systemctl daemon-reload`도 실행합니다.
+상태가 `active`로 돌아오고 새 로그에 `QUEUE=mail`이 찍히는지 확인합니다.

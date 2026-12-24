@@ -1,41 +1,44 @@
 ---
 title: "커널을 고치지 않고 커널 안을 들여다보는 법"
-description: "ps로는 놓치기 쉬운 짧은 프로세스가 어떤 파일을 지웠는지 eBPF로 추적합니다."
+description: "ps로는 놓치기 쉬운 파일 삭제 요청을 eBPF로 추적하고 성공 여부를 확인합니다."
 category: linux
 level: 3
 date: 2026-12-24
 checked: 2026-12-24
 tldr:
-  - "eBPF로 커널 안에 작은 프로그램을 붙여 두면 파일 삭제 요청이 들어올 때마다 누가 요청했는지 기록할 수 있습니다."
-  - "삭제 요청과 그 결과는 스레드 번호로 짝을 맞춥니다. unlink와 unlinkat의 반환값이 0이면 삭제에 성공한 겁니다."
+  - "eBPF로 커널에서 unlink와 unlinkat의 시작과 끝을 추적하면 짧게 실행된 프로세스의 삭제 요청도 볼 수 있습니다."
+  - "스레드 번호로 요청과 결과를 짝지으면 삭제에 성공한 요청(반환값 0)만 골라낼 수 있습니다."
+  - "스레드 이름은 바꿀 수 있고 경로는 잘리거나 상대 경로일 수 있어 실행 기록과 대조해야 합니다."
 tags: [eBPF, bpftrace, tracepoint, 시스템 콜, unlinkat]
 needs: [everything-is-a-file]
 next: [ebpf-hooks, cluster-ip, nic-rx-path]
 sources:
   - { t: "eBPF 재단의 eBPF 동작 원리", u: "https://ebpf.io/what-is-ebpf/" }
   - { t: "bpftrace 0.22 매뉴얼", u: "https://bpftrace.org/docs/0.22" }
-  - { t: "POSIX 매뉴얼의 unlink와 unlinkat", u: "https://man7.org/linux/man-pages/man3/unlink.3p.html" }
-  - { t: "리눅스 커널 소스의 BPF 추적 권한", u: "https://github.com/torvalds/linux/blob/master/include/uapi/linux/capability.h" }
-  - { t: "Synacktiv의 LinkPro 루트킷 침해 사고 분석", u: "https://www.synacktiv.com/en/publications/linkpro-ebpf-rootkit-analysis.html" }
+  - { t: "리눅스 매뉴얼의 스레드 이름 proc_pid_comm(5)", u: "https://man7.org/linux/man-pages/man5/proc_pid_comm.5.html" }
+  - { t: "리눅스 매뉴얼의 unlink(2)와 unlinkat(2)", u: "https://man7.org/linux/man-pages/man2/unlink.2.html" }
+  - { t: "libbpf-bootstrap의 파일 삭제 추적 예제", u: "https://github.com/libbpf/libbpf-bootstrap/blob/master/README.md#fentry" }
 ---
 
 밤마다 보고서 파일이 사라집니다. 오늘은 폴더를 열어 놓고 기다리다가 파일이 사라지는 순간을 봤습니다. 곧바로 실행 중인 프로그램 목록을 열었는데, 파일을 지울 만한 프로그램은 보이지 않습니다.
 
 ## 파일을 지우기 전과 후에 한 번씩 보면 어떨까
 
-빈 임시 폴더에서 파일을 하나 만들고 지워 봅니다. 실행 중인 프로그램을 프로세스라고 합니다. `ps`로 프로세스 번호(PID)와 이름을 확인할 수 있습니다.
+실행 중인 프로그램을 프로세스라고 합니다. `ps`로 프로세스 번호(PID)와 이름을 확인할 수 있습니다. 리눅스 시험 서버의 첫 번째 터미널에서 빈 폴더를 만듭니다. 그 안에 보고서 파일을 하나 만들고 지워 봅니다.
 
 ```console
+$ work=$(mktemp -d /tmp/ebpf.XXXXXXXXXX) || exit 1
+$ cd "$work" || exit 1
 $ touch report.csv
-$ sh -c 'ps -p $$ -o pid,comm; exec /usr/bin/rm -v report.csv'
+$ LC_ALL=C sh -c 'ps -p $$ -o pid,comm; exec /usr/bin/rm -v report.csv'
     PID COMMAND
-      4 sh
+      5 sh
 removed 'report.csv'
-$ ps -p 4 -o pid,comm
+$ ps -p 5 -o pid,comm
     PID COMMAND
 ```
 
-`$$`는 셸 자신의 프로세스 번호입니다. 여기서는 4가 나왔습니다. 따라 할 때는 마지막 명령의 4 자리에 앞에서 나온 번호를 넣습니다.
+`$$`는 셸 자신의 프로세스 번호입니다. 마지막 명령의 `5` 대신 앞에서 나온 번호를 넣습니다.
 
 첫 번째 `ps`에는 셸인 `sh`가 보입니다. 이어서 `exec`로 셸 자리에 `rm`을 실행합니다. 프로세스 번호는 그대로입니다. `removed`까지 찍혔는데 두 번째 `ps`에는 제목 줄만 남았습니다. **두 번 조회하는 사이에 `rm`이 실행되고 끝났습니다.**
 
@@ -47,10 +50,10 @@ $ ps -p 4 -o pid,comm
 
 eBPF를 쓰면 여기에 작은 프로그램을 붙일 수 있습니다. 어느 프로세스든 이 지점을 지날 때마다 커널이 그 프로그램을 실행합니다. 커널 소스를 고치거나 추적용 커널 모듈을 따로 만들 필요가 없습니다.
 
-앞의 예에서 셸은 `execve`로 실행할 프로그램을 바꿉니다. 이어서 GNU `rm`은 `unlinkat`으로 파일을 지웁니다. 두 시스템 콜에 들어가는 순간의 이름을 보세요.
+앞의 예에서 셸은 `execve`로 실행할 프로그램을 바꿉니다. 이어서 GNU `rm`은 `unlinkat`으로 파일 삭제를 요청합니다. 두 시스템 콜에 들어가는 순간의 이름을 보세요.
 
 ```timeline
-title: PID 4가 보고서를 지우기까지
+title: PID 5가 보고서를 지우기까지
 events:
   - at: 첫 번째 ps
     t: sh
@@ -68,21 +71,23 @@ events:
     d: 프로세스가 끝났습니다
 ```
 
-`bpftrace`는 짧은 추적 코드를 eBPF 프로그램으로 만들어 커널에 붙여 주는 도구입니다. 다음 한 줄로 `execve` 요청을 볼 수 있습니다.
+`bpftrace`는 짧은 추적 코드를 eBPF 프로그램으로 만들어 커널에 붙여 주는 도구입니다. 여기서는 bpftrace 0.22가 설치된 서버를 씁니다. 같은 서버의 두 번째 터미널에서 `execve` 요청을 추적합니다.
 
 ```bash
-sudo bpftrace -e 't:syscalls:sys_enter_execve { print((pid, comm, str(args.filename))); }'
+sudo bpftrace -e 't:syscalls:sys_enter_execve {
+  print((pid, comm, str(args.filename)));
+}'
 ```
 
 `t`는 tracepoint의 줄임말입니다. `sys_enter_execve`는 커널이 실행 요청을 막 받은 시점입니다. 이때 프로세스 번호와 요청한 쪽의 이름(`comm`), 실행할 파일 경로를 차례로 찍습니다.
 
-이 명령을 켜 두고 다른 터미널에서 앞의 실험을 반복해 봅니다. `/usr/bin/rm`을 요청한 쪽의 이름은 아직 `sh`입니다. 이때는 `rm`이 실제로 실행될지조차 모릅니다. 그 파일에 실행 권한이 없어도 요청은 들어오니까요.
+추적을 켜 두고 첫 번째 터미널에서 앞의 `touch`와 `sh` 명령을 다시 실행합니다. 두 번째 터미널에서 `/usr/bin/rm`을 요청한 쪽의 이름을 봅니다. 이때는 아직 `sh`입니다. 실행 권한이 없어도 요청은 들어오므로 이 기록만으로는 실행에 성공했는지 모릅니다.
 
 ## 삭제에 성공했는지는 어디서 볼까
 
 `rm`을 한 번도 실행하지 않고 파일을 지울 수도 있습니다. 가령 파이썬 프로그램에서 `os.unlink()`를 부르면 됩니다. 그래서 파일을 지울 때 쓰는 시스템 콜인 `unlink`와 `unlinkat`을 봅니다.
 
-시스템 콜에 들어갈 때는 지울 파일의 경로를 알 수 있습니다. 나올 때는 성공했는지 알 수 있습니다. 문제는 두 시점 사이에 다른 삭제 요청이 끼어들 수 있다는 점입니다.
+시스템 콜에 들어갈 때는 프로그램이 넘긴 경로를 봅니다. 나올 때는 반환값으로 성공 여부를 확인합니다. 문제는 두 시점 사이에 다른 삭제 요청이 끼어들 수 있다는 점입니다.
 
 한 프로세스 안에서도 여러 갈래로 일을 나눠서 할 수 있습니다. 각 갈래를 스레드라고 합니다. 프로세스 번호는 같아도 스레드 번호(`tid`)는 다릅니다. 그래서 스레드 번호별로 경로를 따로 적어 둡니다. eBPF 프로그램이 이렇게 값을 저장하고 다시 꺼내 쓰는 자료 구조를 `map`이라고 합니다.
 
@@ -98,7 +103,13 @@ msgs:
   - { from: 스레드 A, to: map, t: A 기록도 지움, dash: true }
 ```
 
-앞의 추적을 `Ctrl+C`로 끝내고 이번에는 아래 명령을 실행합니다. bpftrace 0.22 문법으로 썼습니다. `has_key` 함수는 bpftrace 0.22부터 쓸 수 있습니다. Ubuntu 24.04에 포함된 bpftrace 0.20에서는 이 함수를 쓰면 오류가 납니다. `unlink*`에서 `*`는 뒤에 어떤 글자가 와도 된다는 뜻입니다. `unlink`와 `unlinkat`을 한꺼번에 고릅니다.
+두 번째 터미널에서 `Ctrl+C`로 앞의 추적을 끝냅니다. 같은 터미널에서 커널이 제공하는 추적 지점과 인자를 확인합니다.
+
+```bash
+sudo bpftrace -lv 'tracepoint:syscalls:sys_*_unlink*'
+```
+
+`unlink*`는 `unlink`와 `unlinkat`을 함께 고릅니다. 목록에서 진입 지점(`sys_enter`)에 `pathname`이 있는지 봅니다. 반환 지점(`sys_exit`)에는 `ret`이 있어야 합니다. 두 번째 터미널에서 다음 명령으로 추적을 시작합니다.
 
 ```bash
 sudo bpftrace -e '
@@ -108,44 +119,75 @@ t:syscalls:sys_enter_unlink* {
 t:syscalls:sys_exit_unlink*
 /has_key(@path, tid)/ {
   if (args.ret == 0) {
-    printf("%s %d %s %s\n", strftime("%H:%M:%S", nsecs), pid, comm, @path[tid]);
+    printf("%s %s pid = %d, filename = %s, ret = %d\n",
+           strftime("%H:%M:%S", nsecs), comm, pid, @path[tid], args.ret);
   }
   delete(@path, tid);
 }
 END { clear(@path); }'
 ```
 
-`@path`가 방금 본 map입니다. 들어올 때 `str()`로 경로를 읽어 둡니다. 나갈 때는 `has_key`로 그 스레드가 저장한 경로가 있는지 확인합니다. 추적을 켜기 전에 들어온 요청은 이렇게 건너뜁니다.
+`@path`가 방금 본 map입니다. 들어올 때 `str()`로 요청에 적힌 경로를 읽어 둡니다. 나갈 때는 bpftrace 0.22부터 지원하는 `has_key`로 그 스레드의 기록을 찾습니다. 추적을 켜기 전에 들어온 요청은 이렇게 건너뜁니다.
 
-**`args.ret`이 0이면 삭제에 성공했습니다.** 이때만 삭제 시각과 프로세스 번호, 스레드 이름, 경로를 찍습니다. 실패해도 `delete`로 map에서 이번 기록을 지웁니다. `Ctrl+C`로 추적을 끝내면 `END`에서 남은 기록을 비웁니다.
+`args.ret`이 0이면 해당 폴더에서 파일 이름을 지우는 데 성공했습니다. 이때만 반환 시각과 스레드 이름, PID, 경로, 반환값을 찍습니다. 실패해도 `delete`로 map에서 이번 기록을 지웁니다. `Ctrl+C`로 추적을 끝내면 `END`에서 남은 기록을 비웁니다.
 
-경로가 `report.csv`인 줄에서 `rm`을 찾았다면 파일을 직접 지운 프로그램을 알아낸 겁니다. 이제 맨 앞에 찍힌 시각에 어떤 예약 작업이 돌았는지 로그에서 찾아봅니다.
+추적이 시작되면 첫 번째 터미널의 같은 임시 폴더에서 다시 파일을 지웁니다.
 
-파일은 사라졌는데 찍힌 줄이 없을 수도 있습니다. `mv`로 다른 파일을 옮겨 기존 파일을 덮어쓰면 삭제 요청이 따로 들어오지 않습니다. `unlink`나 `unlinkat` 대신 `io_uring`으로 파일을 지워도 이 명령에는 기록이 남지 않습니다.
+```console
+$ touch report.csv
+$ LC_ALL=C sh -c 'ps -p $$ -o pid,comm; exec /usr/bin/rm -v report.csv'
+    PID COMMAND
+     12 sh
+removed 'report.csv'
+```
 
-다만 파일 이름만으로는 어느 폴더에 있던 보고서인지 알 수 없습니다. `unlink`는 현재 작업 폴더를 기준으로 상대 경로를 풉니다. `unlinkat`은 프로그램이 따로 열어 둔 폴더를 기준으로 삼을 수도 있습니다. 같은 이름의 파일이 여럿이라면 예약 작업이 어느 폴더에서 실행됐는지도 확인합니다.
+두 번째 터미널에서 방금 `ps`에 나온 PID를 찾습니다. 같은 줄에 `rm`과 `report.csv`, `ret = 0`이 보이면 `ps`가 놓친 삭제 요청을 잡은 겁니다.
+
+다른 예제에서는 커널 함수 `do_unlinkat`이 끝날 때 같은 항목을 기록합니다. 아래는 libbpf-bootstrap 공식 문서에 나온 출력의 일부입니다.
+
+```text
+rm-9290 ... fexit: pid = 9290, filename = test_file, ret = 0
+```
+
+이 예에서 PID 9290이 지운 이름은 `test_file`입니다. 스레드 이름은 `rm`입니다. 다만 **`comm`만으로 실행 파일을 확정할 수는 없습니다**. 스레드가 이름을 바꿀 수 있고, 이름이 15바이트를 넘으면 뒷부분이 잘립니다. 실행 기록에서 삭제 시각과 PID가 일치하는 항목을 찾습니다. 그때 어떤 예약 작업이 돌았는지도 로그에서 확인합니다.
+
+## 어느 폴더의 보고서일까
+
+`report.csv`는 상대 경로라서 어느 폴더가 기준인지 알아야 합니다. `unlink`는 현재 작업 폴더를 기준으로 상대 경로를 풉니다. `unlinkat`도 첫 인자가 `AT_FDCWD`이면 현재 작업 폴더를 씁니다. 폴더를 열어 얻은 파일 디스크립터를 넘기면 그 폴더가 기준입니다. 위 코드는 `unlinkat`의 첫 인자를 기록하지 않습니다. 그래서 작업 폴더를 알아도 어느 보고서였는지 단정할 수 없습니다.
+
+경로가 길면 파일 이름이 아예 안 보일 수도 있습니다. bpftrace 0.22에서 `str()`의 기본 크기는 64바이트입니다. 여기에는 문자열의 끝을 표시하는 널 바이트도 포함됩니다. 0.23부터는 기본값이 1,024바이트로 늘어 아래 예시의 경로가 잘리지 않습니다. 서버의 첫 번째 터미널에서 `printf`로 같은 경로를 두 번 출력해 봅니다. 처음에는 최대 63바이트까지, 다음에는 최대 127바이트까지 출력합니다.
+
+```console
+$ part=reports/reports/reports/reports
+$ file="$part/$part/report.csv"
+$ printf '%.63s\n%.127s\n' "$file" "$file"
+reports/reports/reports/reports/reports/reports/reports/reports
+reports/reports/reports/reports/reports/reports/reports/reports/report.csv
+```
+
+첫 줄에는 폴더 이름만 남습니다. 삭제 추적을 켜 둔 채 첫 번째 터미널의 임시 폴더에서 이 경로로 파일을 만들고 지웁니다.
+
+```bash
+mkdir -p "$part/$part" && touch "$file" && /usr/bin/rm "$file"
+```
+
+두 번째 터미널에서 `filename`이 어디까지 찍혔는지 보고 `Ctrl+C`를 누릅니다. `sudo`와 `bpftrace` 사이에 `BPFTRACE_MAX_STRLEN=128`을 넣어 추적을 다시 시작합니다. 첫 번째 터미널에서 `mkdir`로 시작하는 줄을 한 번 더 실행합니다. 이제 127바이트까지 읽을 수 있어 위의 두 번째 줄처럼 `report.csv`까지 들어갑니다.
+
+파일은 사라졌는데 찍힌 줄이 없을 수도 있습니다. `rename`으로 기존 파일을 덮어쓰면 삭제 요청이 따로 들어오지 않습니다. 비동기 입출력 인터페이스인 `io_uring`으로 파일을 지워도 두 시스템 콜의 추적 지점을 거치지 않습니다.
 
 ## 커널 안에서 무한 반복에 빠지면 어쩔까
 
 커널은 프로그램을 받아들일 때 검증기(verifier)로 먼저 검사합니다. 반복이 끝난다고 확인할 수 없거나 허용된 메모리 범위를 벗어날 수 있으면 거절합니다. JIT 컴파일러를 켠 커널에서는 검사를 통과한 eBPF 명령을 그 CPU가 실행할 기계어로 바꿉니다.
 
-검사를 통과해도 실행 시간은 듭니다. 삭제 요청이 많으면 매번 경로를 복사해서 출력하는 일도 부담입니다. 어느 프로그램이 삭제를 많이 시도하는지만 궁금하다면 어떻게 할까요?
+검사를 통과해도 실행 시간은 듭니다. 삭제 요청이 많으면 매번 경로를 복사하고 출력하는 일도 부담입니다.
 
-커널 밖에서 일반 프로그램이 도는 곳을 사용자 공간이라고 합니다. 사용자 공간의 프로그램도 map을 읽고 쓸 수 있습니다. 그래서 커널에서 횟수만 세고 나중에 bpftrace로 합계를 한 번에 읽어 올 수 있습니다.
+커널 밖에서 일반 프로그램이 도는 곳을 사용자 공간이라고 합니다. 사용자 공간의 프로그램도 map을 읽을 수 있습니다. 횟수만 궁금하다면 커널에서 세고 나중에 bpftrace로 합계를 한 번에 읽어 옵니다. 서버의 두 번째 터미널에서 앞의 추적을 `Ctrl+C`로 끝내고 실행합니다.
 
 ```bash
 sudo bpftrace -e 't:syscalls:sys_enter_unlink* { @[comm] = count(); }'
 ```
 
-이번에는 `Ctrl+C`를 누르면 스레드 이름별로 모은 횟수가 나옵니다. 요청이 들어올 때 세므로 실패한 요청도 포함합니다.
-
-## 파일을 지우지 못하게 막을 수도 있을까
-
-앞에서 본 tracepoint는 삭제 요청을 관찰하는 자리입니다. 커널 안의 특정 함수가 불리는 순간을 보고 싶으면 그 함수에 `kprobe`를 붙입니다. 삭제를 허용할지 결정하려면 커널이 보안 정책을 검사하는 자리인 LSM에 eBPF 프로그램을 붙일 수 있습니다.
-
-예를 들어 Falco는 시스템 콜을 살펴 수상한 행동을 알립니다. Tetragon은 LSM에서 정책에 어긋나는 파일 접근을 막을 수도 있습니다.
-
-네트워크에서는 랜카드 드라이버가 패킷을 받자마자 eBPF 프로그램을 실행할 수 있습니다. 이 지점을 XDP라고 합니다. Cilium은 여기서 패킷을 어느 서버로 보낼지 결정할 수 있습니다.
+이번에는 `Ctrl+C`를 누르면 스레드 이름별로 모은 횟수가 나옵니다. 이름이 같으면 한데 묶입니다. 요청이 들어올 때 세므로 실패한 요청도 포함합니다.
 
 > [!WARNING]
-> 리눅스 5.8에서 BPF 관리 권한(`CAP_BPF`)과 성능 감시 권한(`CAP_PERFMON`)이 생겼습니다. 위와 같은 추적 프로그램을 올리려면 두 권한이 모두 있거나 더 넓은 시스템 관리 권한(`CAP_SYS_ADMIN`)이 있어야 합니다. 검증기는 작성자의 의도까지 검사하지 않습니다. 침입 흔적을 숨기는 악성 프로그램인 LinkPro 루트킷도 eBPF로 파일 목록에서 자기 파일을 감췄습니다.
+> 앞의 tracepoint로는 삭제 요청을 관찰할 수만 있습니다. 삭제를 막으려면 커널이 보안 정책을 검사하는 지점에서 요청을 거부해야 합니다. BPF LSM을 켠 커널에서는 이 지점에 eBPF 프로그램을 붙일 수 있습니다.

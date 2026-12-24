@@ -6,40 +6,56 @@ level: 1
 date: 2026-12-24
 checked: 2026-12-24
 tldr:
-  - "OpenSSH 개인 키를 저장할 때 줄바꿈이 LF에서 CRLF로 바뀌면 첫 줄부터 읽지 못할 수 있습니다."
-  - "첫 줄을 `cat -A`로 봤을 때 끝에 `^M$`가 보이면 `dos2unix`로 고칩니다."
-  - "같은 오류가 나도 마지막 줄바꿈이 빠졌다면 맨 끝에 LF를 하나 넣어야 합니다."
-tags: [SSH, 개인 키, CRLF, dos2unix, Git]
+  - "OpenSSH 형식의 개인 키를 저장할 때 첫 줄의 줄바꿈이 LF에서 CRLF로 바뀌면 키를 읽지 못할 수 있습니다."
+  - "실제 키는 `od`로 시작 문구 뒤의 줄바꿈만 확인하고, CRLF라면 복사본에서 줄 끝의 CR을 지웁니다."
+  - "끝 문구가 온전하고 그 뒤의 LF만 빠졌다면 복사본 끝에 LF를 하나 붙입니다."
+tags: [SSH, 개인 키, CRLF, ssh-keygen, od]
 needs: []
 next: [permissions]
 sources:
-  - { t: "OpenSSH 9.6p1 소스 코드, 개인 키의 시작과 끝을 읽는 부분", u: "https://github.com/openssh/openssh-portable/blob/V_9_6_P1/sshkey.c#L2869-L2897" }
-  - { t: "RFC 5234 부록 B.1, CR과 LF의 값", u: "https://www.rfc-editor.org/rfc/rfc5234#appendix-B.1" }
-  - { t: "GitLab 문서, SSH 개인 키의 마지막 줄바꿈과 libcrypto 오류", u: "https://docs.gitlab.com/ci/jobs/ssh_keys/#error-error-in-libcrypto" }
-  - { t: "Git 설정 매뉴얼, core.autocrlf", u: "https://git-scm.com/docs/git-config#Documentation/git-config.adoc-coreautocrlf" }
-  - { t: "Git 속성 매뉴얼, text와 eol", u: "https://git-scm.com/docs/gitattributes" }
+  - { t: "OpenSSH 9.6p1 소스, 개인 키의 시작과 끝을 읽는 부분", u: "https://github.com/openssh/openssh-portable/blob/V_9_6_P1/sshkey.c#L2869-L2922" }
+  - { t: "OpenSSH 10.6p2 소스, OpenSSL 오류를 바꿔 알리는 부분", u: "https://github.com/openssh/openssh-portable/blob/V_10_6_P2/sshkey.c#L3454-L3497" }
+  - { t: "OpenBSD 매뉴얼, ssh-keygen(1)의 -y 옵션", u: "https://man.openbsd.org/ssh-keygen.1" }
+  - { t: "GNU Coreutils 매뉴얼, head(1)의 줄 수와 바이트 수 제한", u: "https://man7.org/linux/man-pages/man1/head.1.html" }
+  - { t: "GNU Coreutils 매뉴얼, od(1)의 읽는 범위와 출력 형식", u: "https://man7.org/linux/man-pages/man1/od.1.html" }
 ---
 
 서버에 접속할 때 쓰던 SSH 개인 키를 메모장에 붙여 넣고 저장했습니다. 원본으로는 접속이 되는데 새로 저장한 파일로는 안 됩니다. 두 파일을 나란히 열어 보니 글자 하나, 줄 하나 다른 데가 없습니다.
 
 ## 서버에 접속하지 않고 키만 읽어 봅니다
 
-`ssh-keygen -y`는 개인 키를 읽고 짝이 되는 공개 키를 보여 줍니다. 여기서는 키를 읽을 수 있는지만 확인합니다. 공개 키는 `/dev/null`로 보내고 성공했을 때만 `OK`를 찍습니다.
+`ssh-keygen -y`는 개인 키를 읽고 짝이 되는 공개 키를 보여 줍니다. 여기서는 키를 읽을 수 있는지만 확인합니다. 공개 키는 `/dev/null`로 보내고 성공했을 때만 `echo`로 `OK`를 찍습니다.
 
-OpenSSH 9.6p1에서 시험용 키를 만들고 줄 끝만 바꿔 봤습니다. 따라 해 보려면 빈 폴더에서 시작하세요.
+내 리눅스 PC에서 OpenSSH와 GNU 명령을 씁니다. 새 Bash 창을 열고 빈 작업 폴더를 만듭니다. `umask 077`로 새 파일을 나만 읽고 쓰게 합니다. `set -C`는 `>`로 기존 일반 파일을 덮어쓰지 못하게 합니다.
+
+```bash
+work=$(mktemp -d) || exit 1
+cd "$work" || exit 1
+umask 077
+set -C
+```
+
+내 PC의 작업 폴더에서 암호 없는 시험용 키를 만듭니다. `sed`로 줄 끝마다 문자 하나(`\r`)를 더한 복사본도 만듭니다. 오류는 OpenSSH 소스의 [키 읽기](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/ssh-keygen.c)와 [오류 문구](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/ssherr.c)를 따른 예시입니다.
 
 ```console
-$ ssh-keygen -q -t ed25519 -N '' -C test -f key
-$ ssh-keygen -y -f key > /dev/null && echo OK
+$ ssh-keygen -q -t ed25519 -N '' -C test -f original
+$ ssh-keygen -y -f original > /dev/null && echo OK
 OK
-$ sed -i 's/$/\r/' key
+$ sed 's/$/\r/' original > key
 $ ssh-keygen -y -f key > /dev/null && echo OK
 Load key "key": error in libcrypto
 ```
 
-처음에는 키를 읽어서 `OK`가 찍혔습니다. 그런데 `sed`로 각 줄 끝에 `\r`을 하나씩 넣자 키를 읽지 못합니다. 오류 문구에는 줄바꿈 얘기가 한마디도 없습니다. 문구는 버전마다 달라서 OpenSSH 10.6p1에서는 `invalid format`이라고 나옵니다.
+원본은 읽었는데 복사본은 읽지 못합니다. 오류 메시지에는 줄바꿈에 관한 설명이 없습니다. 위의 `error in libcrypto`는 OpenSSL 3을 쓰는 OpenSSH 9.6p1의 오류 메시지입니다. OpenSSH 10.4p1부터는 같은 상황에서 [`invalid format`](https://github.com/openssh/openssh-portable/blob/V_10_6_P2/sshkey.c#L3490-L3494)이 나옵니다. OpenSSL 없이 빌드한 OpenSSH도 같은 메시지를 표시합니다.
 
 ## 첫 줄 끝의 `^M`은 뭘까
+
+`^M`은 아까 넣은 `\r`을 화면에 표시한 겁니다. `cat -A`는 평소 눈에 보이지 않는 문자도 표시합니다.
+
+> [!WARNING]
+> 첫 줄을 통째로 출력하는 명령은 **시험용 키에만** 씁니다. 실제 키에서 줄바꿈이 모두 사라졌다면 `head -n 1`도 키 본문 전체를 보여 줍니다.
+
+내 PC의 작업 폴더에서 시험용으로 복사한 키의 첫 줄을 확인합니다. 아래 출력은 [`file`의 판별 규칙](https://github.com/file/file/blob/FILE5_48/magic/Magdir/ssh#L8)과 [`cat` 매뉴얼](https://man7.org/linux/man-pages/man1/cat.1.html)에 나온 형식에 맞춘 예시입니다.
 
 ```console
 $ file key
@@ -48,19 +64,19 @@ $ head -n 1 key | cat -A
 -----BEGIN OPENSSH PRIVATE KEY-----^M$
 ```
 
-`file`은 원본에도 똑같이 `OpenSSH private key`라고 답합니다. 그래서 `head -n 1`로 첫 줄만 꺼냈습니다. `cat -A`는 평소 눈에 보이지 않는 문자도 표시합니다. 맨 끝의 `$`는 줄 끝을 가리킵니다. 바로 앞의 **`^M`이 아까 넣은 문자 하나**입니다.
+`file`은 첫 줄의 문구만 보고도 `OpenSSH private key`라고 답합니다. 차이는 `cat -A`의 출력 맨 끝에 보입니다. 줄 끝을 뜻하는 `$` 바로 앞에 `^M`이 있습니다.
 
-`od -c`로 파일에 든 문자를 하나씩 읽어 봅니다. 첫 줄에서 마지막 7바이트만 남기면 이렇게 보입니다.
+내 PC에서 시험용 키의 첫 줄 끝을 `od -c`로 한 글자씩 봅니다. 붙임표 다섯 개와 줄바꿈 두 글자를 합쳐 7바이트입니다. `od` 매뉴얼의 형식을 따른 예시입니다.
 
 ```console
 $ head -n 1 key | tail -c 7 | od -An -c
    -   -   -   -   -  \r  \n
 ```
 
-줄을 바꿀 때 리눅스에서는 보통 `\n` 하나를 씁니다. 이 문자를 LF라고 합니다. 윈도우에서 흔히 쓰는 CRLF는 그 앞에 CR(`\r`)이 하나 더 붙습니다. 두 방식 다 편집기에서는 다음 줄로 넘어갈 뿐입니다.
+줄을 바꿀 때 리눅스에서는 보통 `\n` 하나를 씁니다. 이 문자를 LF라고 합니다. 윈도우에서 흔히 쓰는 CRLF는 그 앞에 CR(`\r`)이 하나 더 붙습니다. 편집기가 두 방식 모두 줄바꿈으로 표시하면 눈으로 구별하기 어렵습니다.
 
 ```bits
-title: 개인 키 첫 줄의 마지막 다섯 글자와 줄바꿈
+title: OpenSSH 형식의 개인 키 첫 줄 끝
 desc: 한 칸이 1바이트입니다. 아래 숫자는 16진수로 적은 값입니다.
 rows:
   - label: LF
@@ -76,68 +92,62 @@ rows:
       - { n: 1, t: "0a", tone: green }
 ```
 
-OpenSSH 9.6p1은 첫 줄이 정해진 문구와 일치하는지 **줄바꿈까지** 대조합니다. 맨 끝 붙임표 바로 뒤에 LF가 와야 하는데 CR이 나왔습니다. 그래서 키 본문을 읽기 전에 첫 줄에서 막힙니다.
+OpenSSH 9.6p1과 10.6p2는 첫 줄을 정해진 문구와 비교할 때 **줄바꿈까지** 확인합니다. 마지막 붙임표 바로 뒤에는 LF가 와야 하는데, 이 복사본에는 CR이 먼저 나옵니다. 그래서 키 본문을 읽기 전에 첫 줄에서 막힙니다.
 
 ## 줄 끝의 CR만 지웁니다
 
-원본은 따로 두고 복사본에서 고칩니다. 이번에는 `sed`에서 줄 끝을 뜻하는 `$` 앞에 `\r`을 적습니다. 그러면 줄 끝에 있는 CR만 골라 지웁니다.
+실제 키라면 시작 문구 바로 뒤만 확인합니다. `BEGIN OPENSSH PRIVATE KEY`는 공백까지 25바이트입니다. 양쪽 붙임표를 다섯 개씩 더하면 35바이트입니다.
+
+내 PC에서 `od`로 35바이트를 건너뛰고 최대 2바이트만 읽습니다. LF 다음에 키 본문이 와도 `grep -o`는 줄바꿈 값만 보여 줍니다. `key` 자리에 확인할 파일 경로를 넣습니다. 아래는 `od`와 [`grep` 매뉴얼](https://man7.org/linux/man-pages/man1/grep.1.html)의 형식을 따른 예시입니다.
 
 ```console
-$ sed -i 's/\r$//' key
-$ ssh-keygen -y -f key > /dev/null && echo OK
+$ od -An -tx1 -j35 -N2 key | grep -oE '^ *(0d )?0a'
+ 0d 0a
+```
+
+`0d 0a`는 CRLF이고 `0a`만 보이면 LF입니다. 아무것도 나오지 않으면 이 위치에서 줄바꿈을 찾지 못한 겁니다. 줄바꿈이 모두 사라졌다면 원본에서 다시 복사합니다.
+
+`sed`에서 줄 끝을 뜻하는 `$` 앞에 `\r`을 적으면 줄 끝의 CR만 지웁니다. 내 PC의 작업 폴더에서 시험용 키 `key`를 고쳐 새 파일 `fixed`에 씁니다. 아래는 `od`, `grep`, `ssh-keygen` 매뉴얼을 따른 예시입니다.
+
+```console
+$ sed 's/\r$//' key > fixed
+$ od -An -tx1 -j35 -N2 fixed | grep -oE '^ *(0d )?0a'
+ 0a
+$ ssh-keygen -y -f fixed > /dev/null && echo OK
 OK
 ```
 
-`dos2unix`가 설치돼 있다면 `sed` 대신 `dos2unix key`를 써도 됩니다. 두 방법 모두 파일을 직접 고칩니다.
-
-> [!WARNING]
-> 실제 개인 키를 확인할 때는 `cat -A key`로 파일 전체를 출력하지 마세요. 화면을 공유하거나 작업 기록을 남길 때 키 본문까지 노출됩니다.
-
 ## 첫 줄이 멀쩡해도 같은 오류가 날 수 있습니다
 
-키를 복사할 때 마지막 줄의 붙임표까지만 선택하면 그 뒤의 줄바꿈이 빠집니다. 시험용 키에서 맨 끝의 LF 하나만 빼도 똑같이 `error in libcrypto`가 나왔습니다.
+키를 복사할 때 마지막 줄의 붙임표까지만 선택하면 그 뒤의 줄바꿈이 빠집니다. OpenSSH는 끝 문구 뒤의 LF까지 확인합니다.
+
+내 PC의 작업 폴더에서 방금 고친 시험용 키의 마지막 1바이트를 봅니다. LF가 맞으면 `head -c -1`로 그 바이트만 뺀 복사본을 만듭니다. `od` 매뉴얼과 OpenSSH 소스의 형식을 따른 예시입니다.
 
 ```console
-$ tail -c 1 key | od -An -c
+$ tail -c 1 fixed | od -An -c
+  \n
+$ head -c -1 fixed > no-lf
+$ tail -c 1 no-lf | od -An -c
    -
+$ ssh-keygen -y -f no-lf > /dev/null && echo OK
+Load key "no-lf": error in libcrypto
 ```
 
-마지막 문자가 `\n`이면 그대로 둡니다. 위처럼 붙임표로 끝나고 마지막 줄의 문구가 온전하다면 `printf '\n' >> key`로 줄바꿈을 하나 덧붙입니다.
+마지막 문자가 `\n`이면 그대로 둡니다. 붙임표라면 끝 문구가 온전한지도 봅니다. 시작 문구에서 `BEGIN`이 `END`로 바뀌니 두 글자 짧은 33바이트입니다.
 
-반면 `Permissions 0644 for 'key' are too open.`은 다른 사람도 키를 읽을 수 있다는 경고입니다. 내 소유의 키라면 `chmod 600 key`로 나만 읽고 쓸 수 있게 합니다.
-
-## Bash가 있는데도 없다고 합니다
-
-첫 줄이 `#!/usr/bin/env bash`인 셸 스크립트를 CRLF로 저장하고 리눅스에서 실행해 봅니다.
+내 PC에서 복사본의 마지막 33바이트가 끝 문구와 일치하는지 확인합니다. `grep` 매뉴얼의 형식을 따른 예시입니다.
 
 ```console
-$ ./hello.sh
-/usr/bin/env: 'bash\r': No such file or directory
-...
+$ tail -c 33 no-lf | grep -Fx -e '-----END OPENSSH PRIVATE KEY-----'
+-----END OPENSSH PRIVATE KEY-----
 ```
 
-첫 줄은 `env`에 Bash를 찾아 실행하라고 알려 줍니다. 리눅스는 LF 앞의 CR까지 프로그램 이름에 붙여 넘깁니다. 그래서 오류 메시지에도 `bash` 뒤에 `\r`이 붙었습니다.
+위처럼 끝 문구가 온전하고 LF만 빠졌다면 내 PC에서 복사본 끝에 LF를 하나 붙입니다. `od`와 `ssh-keygen` 매뉴얼을 따른 예시입니다.
 
-`dos2unix hello.sh`로 고쳤는데 Git에서 파일을 다시 꺼낼 때마다 같은 일이 생길 수도 있습니다. Git 설정이 `core.autocrlf=true`이면 저장소에 LF로 들어 있는 텍스트 파일도 꺼낼 때 CRLF로 바뀔 수 있습니다.
-
-```compare
-title: 같은 hello.sh를 Git에서 꺼낸 뒤 첫 줄을 cat -A로 보면
-desc: 양쪽 모두 core.autocrlf가 true이고 저장소에는 LF로 들어 있습니다.
-panels:
-  - t: 별도 규칙 없음
-    tone: red
-    code: '#!/usr/bin/env bash^M$'
-    note: 'env가 찾는 이름은 `bash\r`'
-  - t: LF로 지정
-    tone: green
-    code: '#!/usr/bin/env bash$'
-    note: "env가 찾는 이름은 `bash`"
+```console
+$ printf '\n' >> no-lf
+$ tail -c 1 no-lf | od -An -c
+  \n
+$ ssh-keygen -y -f no-lf > /dev/null && echo OK
+OK
 ```
-
-저장소 맨 위의 `.gitattributes`에 다음 한 줄을 넣으면 Git이 `.sh` 파일을 꺼낼 때 LF를 씁니다.
-
-```text
-*.sh text eol=lf
-```
-
-이미 꺼내 둔 스크립트는 `dos2unix`로 한 번 고쳐 둡니다. SSH 개인 키는 Git 저장소에 넣지 않습니다.

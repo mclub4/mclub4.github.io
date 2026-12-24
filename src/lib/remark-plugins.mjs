@@ -62,5 +62,9 @@ export function rehypeExtras() {
       parent.children[i] = { type: 'element', tagName: 'div', properties: { className: ['tb'], tabIndex: 0, role: 'group', ariaLabel: '표' }, children: [node] };
     if (node.tagName === 'code' && parent?.tagName !== 'pre' && (node.children[0]?.value ?? '').length <= 20) node.properties = { ...node.properties, className: ['nb'] }; // 짧은 코드는 줄 끝에서 쪼개지 않는다
     if (node.tagName === 'a' && /^https?:/.test(node.properties?.href ?? '')) Object.assign(node.properties, { target: '_blank', rel: 'noopener' });
+    // 코드 바로 뒤의 조사("`a.conf`에서")는 좁은 화면에서도 가운데가 끊기지 않게 감싼다. 줄이 넘치면 코드와 조사 사이에서 바뀐다.
+    const next = parent?.children?.[i + 1], k = next?.type === 'text' && next.value.match(/^[가-힣]+/);
+    if (k && parent.tagName !== 'pre' && (node.tagName === 'code' || (node.tagName === 'a' && node.children.at(-1)?.tagName === 'code')))
+      parent.children.splice(i + 1, 1, { type: 'element', tagName: 'span', properties: { className: ['pt'] }, children: [{ type: 'text', value: k[0] }] }, ...(next.value.length > k[0].length ? [{ type: 'text', value: next.value.slice(k[0].length) }] : []));
   });
 }

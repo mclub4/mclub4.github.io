@@ -35,7 +35,7 @@ button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; }
 ul, ol { padding: 0; list-style: none; }
 code, pre, kbd { font-family: var(--mono); font-variant-ligatures: none; }
-.nb { white-space: nowrap; }
+.nb { white-space: nowrap; } .pt { overflow-wrap: normal; }
 ::selection { background: var(--ink); color: var(--bg); }
 :focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 4px; }
 [hidden] { display: none !important; }

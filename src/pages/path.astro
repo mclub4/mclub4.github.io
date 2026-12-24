@@ -10,6 +10,7 @@ const paths = PATHS.map((p) => ({ ...p, list: p.posts.map((s) => by[s]).filter(B
 <Base title="공부 순서" description="리눅스 첫걸음부터 커널 안쪽까지, 주제별로 글을 읽는 순서를 정리했습니다.">
   <div class="wrap">
     <header class="page-h"><h1>공부 순서</h1><p>주제를 하나 골라 위에서부터 읽으면 앞 글의 내용이 뒤 글로 이어집니다.</p></header>
+    <nav class="pidx" aria-label="공부 순서 목록"><h2>주제 {paths.length}개</h2><ul>{paths.map((p) => <li><a href={`#${p.id}`}>{p.name}</a><small>{p.list.length}편</small></li>)}</ul></nav>
     <div class="paths">
       {paths.map((p) => (
         <section id={p.id}>
@@ -22,6 +23,12 @@ const paths = PATHS.map((p) => ({ ...p, list: p.posts.map((s) => by[s]).filter(B
   </div>
 </Base>
 <style>
+  .pidx { background: var(--tint); border-radius: 16px; padding: clamp(1.1rem, 3vw, 1.75rem); margin-bottom: clamp(2.5rem, 6vw, 4rem); }
+  .pidx h2 { font-size: 1.125rem; font-weight: 700; margin-bottom: 0.75rem; }
+  .pidx ul { columns: 3 15rem; column-gap: 2rem; }
+  .pidx li { break-inside: avoid; display: flex; gap: 0.5rem; align-items: baseline; padding: 0.3rem 0; }
+  .pidx li a { font-weight: 600; } .pidx small { display: inline; flex: none; }
+  .paths > section { scroll-margin-top: 5rem; }
   .paths { display: grid; gap: clamp(2.75rem, 6vw, 4rem) clamp(2rem, 5vw, 4rem); }
   @media (min-width: 820px) { .paths { grid-template-columns: 1fr 1fr; } }
   h2 { font-size: clamp(1.375rem, 1.2rem + 0.8vw, 1.75rem); font-weight: 750; }

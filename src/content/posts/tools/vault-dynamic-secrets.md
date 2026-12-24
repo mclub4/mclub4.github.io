@@ -1,30 +1,36 @@
 ---
-title: "한 시간 뒤 저절로 사라지는 DB 비밀번호"
-description: "Vault가 앱마다 새 DB 계정을 만들어 주는 과정과 Vault가 멈췄을 때도 비밀번호가 만료되는 이유를 살펴봅니다."
+title: "한 시간 뒤 DB 비밀번호는 저절로 사라질까"
+description: "Vault가 주문 앱에 DB 계정을 발급하는 과정과 Vault가 멈춰도 PostgreSQL이 만료된 비밀번호를 거부하는 이유를 살펴봅니다."
 category: tools
 level: 2
 date: 2026-12-24
 checked: 2026-12-24
 tldr:
-  - "앱이 요청할 때마다 Vault가 DB에 새 계정을 만듭니다."
-  - "기한을 한 시간으로 정하고 앱이 갱신하지 않으면 Vault가 한 시간 뒤에 계정을 지웁니다."
-  - "PostgreSQL에 비밀번호 만료 시각도 적어 두면 Vault가 멈춰도 그 시각부터는 그 비밀번호로 새로 접속할 수 없습니다."
-tags: [Vault, PostgreSQL, 동적 시크릿, lease, 쿠버네티스, OpenBao]
+  - "이 예제에서 Vault는 요청마다 새 DB 계정을 만들고 사용 기한을 한 시간으로 정합니다."
+  - "갱신 없이 기한이 지나면 Vault가 계정 회수를 시도하지만, DB 연결이나 권한 문제로 실패할 수 있습니다."
+  - "PostgreSQL에서 VALID UNTIL로 정한 시각이 지나면 Vault가 멈춰 있어도 그 비밀번호로 새로 접속할 수 없습니다."
+tags: [Vault, PostgreSQL, 동적 시크릿, lease, 쿠버네티스, VALID UNTIL]
 needs: []
 next: [exposed-db, k8s-2027-stack]
 sources:
   - { t: "Vault 공식 문서: PostgreSQL 계정 발급 예제", u: "https://developer.hashicorp.com/vault/docs/secrets/databases/postgresql" }
-  - { t: "Vault 공식 문서: 기한과 갱신, 회수", u: "https://developer.hashicorp.com/vault/docs/concepts/lease" }
-  - { t: "Vault 공식 문서: 쿠버네티스 인증", u: "https://developer.hashicorp.com/vault/docs/auth/kubernetes" }
+  - { t: "Vault 공식 문서: 토큰 만료와 lease 회수", u: "https://developer.hashicorp.com/vault/docs/concepts/tokens" }
+  - { t: "Vault 공식 문서: 계정 회수가 실패하는 경우", u: "https://developer.hashicorp.com/vault/tutorials/monitoring/troubleshoot-irrevocable-leases" }
   - { t: "PostgreSQL 매뉴얼: CREATE ROLE과 VALID UNTIL", u: "https://www.postgresql.org/docs/current/sql-createrole.html" }
-  - { t: "Vault 공식 문서: Seal과 Unseal", u: "https://developer.hashicorp.com/vault/docs/concepts/seal" }
+  - { t: "PostgreSQL 매뉴얼: pg_roles의 비밀번호 만료 시각", u: "https://www.postgresql.org/docs/current/view-pg-roles.html" }
 ---
 
 주문 내역을 보려고 3년 전에 만든 비밀번호가 있습니다. 주문 앱도 쓰고 밤마다 매출을 집계하는 프로그램도 씁니다. 오늘 이 비밀번호를 바꾸면 내일 아침에 매출 보고서가 나올까요? 그동안 어디에 몇 번이나 복사해 뒀는지 아는 사람이 없습니다.
 
 ## 같은 명령을 두 번 치면 계정이 두 개 생깁니다
 
-Vault는 비밀번호 같은 비밀을 보관하고 필요할 때 꺼내 주는 도구입니다. 그런데 다음 명령을 치면 방금 전까지 데이터베이스(DB)에 없던 계정이 생깁니다. Vault 공식 문서에 나온 PostgreSQL 예제입니다.
+Vault는 비밀번호 같은 비밀을 보관하고 필요할 때 꺼내 주는 도구입니다. 데이터베이스(DB)에 새 계정을 만들어 줄 수도 있습니다.
+
+관리자가 [공식 예제](https://developer.hashicorp.com/vault/docs/secrets/databases/postgresql)에 따라 시험용 Vault와 PostgreSQL을 연결합니다. Vault에는 계정 발급 규칙 `my-role`을 만들어 둡니다. 기본 기한(`default_ttl`)은 한 시간, 최대 기한(`max_ttl`)은 24시간입니다.
+
+내 PC에 Vault CLI와 PostgreSQL 접속 도구인 `psql`을 설치합니다. 환경 변수 `VAULT_ADDR`에 시험용 Vault 주소를 넣습니다. 계정 발급과 기한 갱신 권한이 있는 사용자로 Vault에 로그인합니다.
+
+내 PC에서 계정을 발급받습니다. Vault 공식 예제에서 비밀번호 한 줄을 뺀 출력입니다.
 
 ```console
 $ vault read database/creds/my-role
@@ -37,78 +43,125 @@ lease_renewable    true
 username           v-vaultuse-my-role-x
 ```
 
-맨 아래가 새 계정 이름입니다. 비밀번호는 바로 윗줄에 나오는데 여기서는 뺐습니다. 명령에는 `read`라고 적혀 있지만 한 번 더 읽으면 이름도 비밀번호도 달라집니다. 이렇게 요청할 때마다 새로 만드는 비밀을 **동적 시크릿**이라고 합니다.
+맨 아래가 새 계정 이름입니다. 명령에는 `read`라고 적혀 있지만 한 번 더 읽으면 이름도 비밀번호도 달라집니다. 이렇게 요청할 때마다 새로 만드는 비밀을 **동적 시크릿**이라고 합니다.
 
-가운데 `lease_duration`이 `1h`입니다. Vault는 어느 계정을 언제까지 쓰도록 내줬는지 기록합니다. 이 기록을 lease라고 합니다. 기한을 늘리거나 계정을 회수할 때는 `lease_id`로 어느 기록인지 지정합니다.
+가운데 `lease_duration`이 `1h`입니다. Vault는 어느 계정을 언제까지 쓰도록 내줬는지 기록합니다. 이 기록을 lease라고 합니다. 갱신하거나 회수할 때는 `lease_id`로 이 기록을 지정합니다.
 
-한 시간은 예제에서 정한 값입니다. `lease_renewable`이 `true`라서 만료 전에 갱신을 요청할 수 있습니다. 이 예제에서는 계속 갱신해도 처음 발급한 때부터 24시간까지만 쓸 수 있습니다.
+`lease_renewable`이 `true`라서 만료 전에 갱신을 요청할 수 있습니다. 갱신해도 처음 발급한 때부터 최대 24시간입니다.
 
 ## Vault에 처음 로그인할 때는 뭘 쓸까
 
-쿠버네티스에서 앱이 돌아가는 단위를 파드라고 합니다. 파드마다 프로그램이 자기 신원을 밝힐 때 쓸 계정을 지정합니다. 이게 서비스 계정입니다.
+쿠버네티스에서 앱이 돌아가는 단위를 파드라고 합니다. 파드 안의 앱은 서비스 계정으로 신원을 밝힙니다.
 
-Vault에서 쿠버네티스 인증을 켜면 앱은 파드에 들어 있는 서비스 계정 토큰을 내밀 수 있습니다. 토큰은 쿠버네티스가 발급한 신원 확인용 문자열입니다. Vault는 쿠버네티스에 이 토큰이 유효한지 물어봅니다. 앱 설정 파일에 Vault 로그인용 비밀번호를 따로 적어 둘 필요가 없습니다.
+Vault에서 [쿠버네티스 인증](https://developer.hashicorp.com/vault/docs/auth/kubernetes)을 설정하면 앱은 파드에 들어 있는 서비스 계정 토큰을 내밀 수 있습니다. 토큰은 쿠버네티스가 발급한 신원 확인용 문자열입니다. Vault는 쿠버네티스에 이 토큰이 유효한지 물어봅니다. 앱 설정 파일에 Vault 로그인용 비밀번호를 따로 적어 둘 필요가 없습니다.
 
 ```seq
-title: 주문 앱의 로그인부터 계정 회수까지
+title: 주문 앱의 로그인부터 계정 회수 시도까지
+desc: 발급에 쓴 Vault 토큰이 한 시간 넘게 유효하고 계정을 미리 회수하지 않는 경우입니다.
 actors: [주문 앱, Vault, 쿠버네티스, DB]
 msgs:
   - { from: 주문 앱, to: Vault, t: 서비스 계정 토큰 }
   - { from: Vault, to: 쿠버네티스, t: 토큰 확인 요청 }
   - { from: 쿠버네티스, to: Vault, t: 주문 앱 계정 확인, dash: true }
   - { from: Vault, to: 주문 앱, t: Vault 토큰, dash: true }
-  - { from: 주문 앱, to: Vault, t: my-role 계정 요청, d: Vault 토큰 제시 }
+  - { from: 주문 앱, to: Vault, t: my-role로 발급 요청, d: Vault 토큰 제시 }
   - { note: 발급 권한 확인, at: Vault }
-  - { from: Vault, to: DB, t: 읽기 전용 계정 생성 }
+  - { from: Vault, to: DB, t: 계정 생성과 조회 권한 부여 }
   - { from: Vault, to: 주문 앱, t: 계정과 비밀번호, dash: true }
   - { from: 주문 앱, to: DB, t: 주문 내역 조회, tone: green }
   - { gap: 갱신 없이 한 시간이 지남 }
-  - { from: Vault, to: DB, t: 계정 삭제, tone: red }
+  - { from: Vault, to: DB, t: 계정 삭제 요청, tone: red }
 ```
 
-권한은 두 곳에서 정합니다. Vault 정책에는 주문 앱이 `database/creds/my-role`을 읽어도 된다고 적습니다. 그럼 이 계정으로 주문 금액을 고칠 수도 있을까요?
+권한은 두 곳에서 정합니다. Vault 정책에는 주문 앱이 `database/creds/my-role`을 읽어도 된다고 적습니다. DB에서 주문 내역을 읽을 권한은 `my-role`의 `creation_statements`에 적습니다. 공식 예제에서 Vault는 계정을 발급할 때마다 DB에서 다음 SQL을 실행합니다.
 
-그건 관리자가 `my-role`에 미리 적어 둔 SQL에 달려 있습니다. Vault는 DB에 계정을 만들 권한을 받아 두고 요청이 올 때마다 이 SQL을 실행합니다. 예제에서는 새 계정에 표를 읽는 권한(`SELECT`)만 줍니다.
+```sql
+CREATE ROLE "{{name}}" WITH LOGIN PASSWORD '{{password}}'
+  VALID UNTIL '{{expiration}}';
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{{name}}";
+```
+
+Vault는 `{{name}}`과 `{{password}}`에 새 계정 이름과 비밀번호를 넣습니다. `{{expiration}}`에는 비밀번호 만료 시각을 넣습니다.
+
+`CREATE ROLE`은 로그인할 수 있는 계정을 만듭니다. `GRANT SELECT`는 `public` 스키마에 이미 있는 모든 표에 조회 권한을 줍니다. 주문 내역만 읽는 앱에는 해당 표의 조회 권한만 줍니다.
 
 ## 밤새 도는 앱은 한 시간마다 멈출까
 
-앱이 기한을 갱신하면 같은 계정을 더 쓸 수 있습니다. 더는 갱신할 수 없다면 기한이 끝나기 전에 앱이 새 계정을 요청해야 합니다. 로그인할 때 받은 Vault 토큰에도 기한이 있습니다. 토큰이 먼저 만료되면 그 토큰으로 받은 DB 계정도 함께 지워집니다. 그래서 앱은 Vault 토큰도 갱신해야 합니다.
+기한을 갱신하면 같은 계정을 더 쓸 수 있습니다. 더는 갱신할 수 없다면 앱은 만료 전에 새 계정을 요청합니다.
 
-예를 들어 첫 계정을 받은 지 50분 뒤에 한 번 더 요청하면 어떻게 될까요?
+로그인할 때 받은 Vault 토큰에도 기한이 있습니다. 토큰이 먼저 만료되면 Vault는 그 토큰으로 받은 계정도 회수하려고 합니다. 갱신할 수 있는 토큰이라면 앱은 토큰도 만료 전에 갱신합니다.
+
+발급에 쓴 토큰이 계속 유효하다고 가정합니다. 첫 계정을 갱신하는 대신 50분 뒤에 새 계정을 받습니다.
 
 ```spans
-title: 갱신하지 않고 50분째에 새 계정을 받은 경우
+title: 갱신 없이 50분째에 새 계정을 받은 경우
+desc: 발급에 쓴 Vault 토큰이 110분 내내 유효하고 계정을 미리 회수하지 않는 경우입니다.
 axis: { from: 0, to: 120, step: 20, unit: 분 }
 rows:
-  - t: 첫 계정
+  - t: 첫 lease
     bars: [{ from: 0, to: 60, t: 60분, tone: blue }]
-  - t: 다음 계정
+  - t: 다음 lease
     bars: [{ from: 50, to: 110, t: 60분, tone: green }]
-  - t: 둘 다 유효
+  - t: 겹치는 시간
     bars: [{ from: 50, to: 60, t: 10분, tone: orange }]
 ```
 
-두 계정을 다 쓸 수 있는 10분 동안 앱은 새 계정으로 DB에 접속해 봅니다. 조회까지 되면 그때부터 들어오는 주문은 새 연결로 처리합니다. 첫 계정으로 하던 일이 끝나면 옛 연결을 닫습니다.
+두 계정의 사용 기한이 겹치는 10분 동안 앱은 새 계정으로 DB에 접속해 봅니다. 주문 내역이 보이면 이후 조회 요청은 새 연결로 처리합니다. 첫 계정으로 하던 일이 끝나면 옛 연결을 닫습니다.
 
-이제 주문 앱과 매출 집계 프로그램은 각자 계정을 씁니다. 주문 앱의 비밀번호가 새면 그 계정만 회수해도 매출 집계는 계속 돌아갑니다. Vault 감사 로그를 켜 두면 어떤 서비스 계정이 발급을 요청했는지 남습니다. 실제로 어느 DB 계정이 언제 접속했는지는 DB 접속 로그에서 봅니다.
+주문 앱과 매출 집계 프로그램이 각자 계정을 쓰면 주문 앱의 비밀번호가 새도 그 계정만 따로 회수할 수 있습니다.
 
-## Vault가 꺼져도 한 시간 뒤에 사라질까
+## Vault가 꺼져도 비밀번호는 만료될까
 
-Vault가 멈추면 새 계정을 받거나 기한을 늘릴 수 없습니다. 그래도 주문 앱이 곧바로 멈추지는 않습니다. 그림에서 주문 내역을 조회하는 화살표는 앱에서 DB로 곧장 갑니다.
+Vault가 멈추면 새 계정을 받거나 기한을 늘릴 수 없습니다. 이미 접속한 주문 앱은 DB에서 계속 주문 내역을 조회할 수 있습니다.
 
-문제는 마지막 화살표입니다. **계정을 지우는 쪽은 Vault입니다.** Vault가 꺼져 있으면 시간이 지나도 DB에 계정이 남을 수 있습니다.
+문제는 첫 그림의 마지막 화살표입니다. **계정을 지우는 쪽은 Vault입니다.** Vault가 멈추면 기한이 지나도 계정이 남을 수 있습니다. Vault가 돌아가도 DB 연결이나 삭제 권한에 문제가 있으면 회수에 실패할 수 있습니다.
 
-앞의 예제에서 계정을 만드는 SQL을 보면 `VALID UNTIL '{{expiration}}'`이 들어 있습니다. Vault가 이 자리에 비밀번호 만료 시각을 적어 줍니다. PostgreSQL은 로그인할 때 자기 시계로 이 시각을 확인합니다. 계정이 남아 있어도 그 시각이 지나면 복사해 둔 비밀번호는 쓸모가 없습니다.
+PostgreSQL은 비밀번호로 로그인할 때 `VALID UNTIL`로 정한 시각을 직접 확인합니다. 계정이 남아 있어도 그 시각이 지나면 그 비밀번호로 새로 접속할 수 없습니다.
+
+비밀번호 만료 시각은 lease가 끝나는 시각과 조금 다를 수 있습니다. 예를 들어 [Vault 1.20.0의 발급 코드](https://raw.githubusercontent.com/hashicorp/vault/v1.20.0/builtin/logical/database/path_creds_create.go)는 비밀번호가 lease보다 먼저 만료되지 않도록 5초를 더합니다.
+
+## 비밀번호 만료 시각은 어디서 볼까
+
+PostgreSQL의 `pg_roles`에서 `rolvaliduntil`을 보면 됩니다. 이번에는 한 계정을 갱신해 봅니다. 발급에 쓴 Vault 토큰은 실습이 끝날 때까지 유효해야 합니다.
+
+비밀번호 인증을 쓰는 시험용 DB에 직접 접속합니다. 내 PC의 환경 변수 `PGSSLROOTCERT`에 관리자가 준 루트 인증서 파일 경로를 넣습니다. `db.example.com`과 `orders`는 시험용 서버 주소와 DB 이름으로 바꿉니다.
+
+내 PC의 Bash에서 앞서 발급받은 계정의 `username`과 `lease_id`를 입력합니다. `psql`이 물을 때마다 그 계정의 비밀번호를 입력합니다.
+
+```bash
+read -r -p 'username: ' db_user
+read -r -p 'lease_id: ' lease_id
+
+check_db_expiry() {
+  PGSSLMODE=verify-full psql -X -W -h db.example.com -d orders -U "$db_user" \
+    -c 'SELECT rolname, now(), rolvaliduntil FROM pg_roles WHERE rolname = current_user;'
+}
+check_db_expiry
+```
+
+접속에 성공하면 계정 이름과 DB의 현재 시각, 비밀번호 만료 시각이 나옵니다.
+
+계정을 받은 지 30분이 지나면 내 PC의 같은 Bash에서 [갱신을 요청](https://developer.hashicorp.com/vault/docs/commands/lease/renew)하고 다시 접속합니다.
+
+```bash
+vault lease renew -increment=1h "$lease_id" && check_db_expiry
+```
+
+`-increment=1h`는 [지금부터 한 시간](https://developer.hashicorp.com/vault/docs/concepts/lease)을 요청한다는 뜻입니다. Vault가 요청을 그대로 받아들이면 같은 계정의 만료 시각이 처음보다 약 30분 늦어집니다. 응답의 `lease_duration`과 다시 조회한 `rolvaliduntil`을 확인합니다.
 
 > [!WARNING]
-> `VALID UNTIL`은 이미 열린 연결을 끊지 않습니다. 만료를 시험할 때는 쓰던 연결에서 다시 조회하지 말고 같은 비밀번호로 새 연결을 열어 봅니다.
+> `VALID UNTIL`은 이미 열린 연결을 끊지 않습니다. 쓰던 연결에서 조회가 돼도 새로 접속할 수 있다는 뜻은 아닙니다.
 
-Vault를 다시 켤 때도 확인할 게 있습니다. Vault는 잠긴 상태(sealed)로 시작합니다. 저장소에 접근할 수는 있어도 암호화한 데이터를 읽을 수는 없습니다. 다시 데이터를 읽도록 잠금을 푸는 절차가 unseal입니다. 자동으로 풀도록 설정하지 않았다면 관리자가 나눠 보관한 키 조각을 정해진 수만큼 모아야 합니다.
+더 갱신하지 않고 새 만료 시각이 지날 때까지 기다립니다. 내 PC의 같은 Bash에서 `check_db_expiry`를 다시 실행합니다. 같은 비밀번호를 입력하면 이번에는 인증에 실패합니다.
 
-## 어떤 도구를 고를까
+[PostgreSQL 매뉴얼](https://www.postgresql.org/docs/current/client-authentication-problems.html)에 나오는 오류는 `password authentication failed`입니다. 이 오류만으로는 Vault가 계정을 지웠는지 알 수 없습니다.
 
-Vault처럼 계정을 발급하고 회수하는 도구로 [OpenBao](https://openbao.org/blog/karras-os-siemens-2026-talk/)도 있습니다. 2023년 8월에 HashiCorp가 [라이선스 변경을 발표](https://discuss.hashicorp.com/t/hashicorp-projects-changing-license-to-business-source-license-v1-1/57106)했습니다. 그 뒤 개발자들이 변경 전 Vault 코드에서 갈라져 나와 만든 프로젝트입니다. 지금은 리눅스 재단 산하에 있습니다.
+내 PC에서 다른 계정으로 같은 시험용 DB에 접속합니다. `psql`에서 예시 이름을 발급받은 이름으로 바꿔 조회합니다.
 
-비밀번호를 한곳에서 바꾸고 여러 앱에 나눠 주기만 하면 될 때도 있습니다. 이때는 클라우드 비밀 저장소에 비밀번호를 둡니다. External Secrets Operator가 그 값을 쿠버네티스 Secret에 복사해 줍니다. Secret은 파드에 비밀번호 같은 값을 건네는 쿠버네티스 자원입니다.
+```sql
+SELECT rolname, now(), rolvaliduntil
+FROM pg_roles
+WHERE rolname = 'v-vaultuse-my-role-x';
+```
 
-Amazon RDS에서 IAM 인증을 지원하는 DB라면 앱이 가진 AWS 권한으로 접속용 토큰을 발급받을 수 있습니다. 이 토큰을 DB 비밀번호 자리에 넣습니다.
+행이 없으면 계정이 사라졌습니다. 행이 있고 `now()`가 `rolvaliduntil`보다 늦으면 계정은 남고 비밀번호만 만료된 상태입니다.

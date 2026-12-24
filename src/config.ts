@@ -18,7 +18,8 @@ export const CATEGORIES: Category[] = [
   { id: 'security', name: '보안', about: '실제 침해 사고와 생활 속 보안' },
   { id: 'observability', name: '관측 가능성', about: '메트릭, 로그, 트레이스로 시스템 안을 보는 법' },
   { id: 'sre', name: 'SRE 운영', about: 'SLO 같은 지표로 장애, 알림, 배포를 판단하는 법' },
-  { id: 'tools', name: '데브옵스 도구', about: 'Git, Terraform, Airflow, Kafka가 푸는 문제' },
+  { id: 'tools', name: '데브옵스 도구', about: 'Git, Terraform, Airflow, Argo CD가 푸는 문제' },
+  { id: 'data', name: '데이터 시스템', about: 'Redis, Kafka, 데이터베이스가 빠르고 안전한 이유' },
   { id: 'cs', name: 'CS 기초', about: '압축처럼 모든 도구 밑에 깔린 원리' },
   { id: 'ai', name: 'AI 인프라', about: 'GPU와 LLM 서버를 받치는 것들' },
 ];
