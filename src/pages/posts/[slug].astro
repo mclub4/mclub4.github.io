@@ -1,0 +1,50 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import PostRow from '../../components/PostRow.astro';
+import PostQuiz from '../../components/PostQuiz.astro';
+import '../../styles/article.css';
+import '../../styles/list.css';
+import { allPosts, minutes, day } from '../../lib/posts';
+import { category, levelName } from '../../config';
+import { nextInPath } from '../../data/paths';
+
+export async function getStaticPaths() {
+  const posts = await allPosts();
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post, posts } }));
+}
+const { post, posts } = Astro.props;
+const { Content, headings } = await render(post);
+const d = post.data, c = category(d.category);
+const by = Object.fromEntries(posts.map((p) => [p.id, p]));
+const needs = d.needs.map((id) => by[id]).filter(Boolean);
+const follow = [...new Set([...d.next, ...nextInPath(post.id)])].map((id) => by[id]).filter((p) => p && p.id !== post.id);
+const same = posts.filter((p) => p.data.category === d.category && p.id !== post.id && !follow.includes(p) && Math.abs(p.data.level - d.level) <= 1);
+const more = [...follow, ...same].slice(0, 3);
+const toc = headings.filter((h) => h.depth === 2);
+const inline = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+---
+<Base title={d.title} description={d.description} image={`/og/${post.id}.png`} article={{ date: d.date, checked: d.checked }}>
+  <div class="wrap read">
+    <article>
+      <header class="ph">
+        <h1>{d.title}</h1>
+        <p class="meta"><a href={`/${c.id}/`}>{c.name}</a> · {levelName(d.level)} · {minutes(post.body)}분 · {day(d.checked)} 확인</p>
+      </header>
+      <div class="prose">
+        <section class="tldr" aria-label="먼저 결론"><h2>먼저 결론</h2>{d.tldr.map((t) => <p set:html={inline(t)} />)}</section>
+        {needs.length > 0 && <p class="needs">먼저 읽으면 좋은 글: {needs.map((p, i) => <>{i > 0 && ', '}<a href={`/posts/${p.id}/`}>{p.data.title}</a></>)}</p>}
+        <Content />
+      </div>
+      <div class="after">
+        <PostQuiz slug={post.id} />
+        {d.sources.length > 0 && <section class="src"><h2>참고 자료</h2><ul>{d.sources.map((x) => <li><a href={x.u} target="_blank" rel="noopener">{x.t}</a></li>)}</ul></section>}
+        {more.length > 0 && <section><h2>이어서 읽기</h2><ul class="rows">{more.map((p) => <PostRow post={p} />)}</ul></section>}
+      </div>
+    </article>
+    <nav class="toc" aria-label="이 글의 차례">{toc.length > 1 && <><b>이 글의 차례</b>{toc.map((h) => <a href={`#${h.slug}`}>{h.text}</a>)}</>}</nav>
+  </div>
+</Base>
+<script>
+  import '../../scripts/article';
+</script>

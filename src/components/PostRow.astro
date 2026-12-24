@@ -1,0 +1,12 @@
+---
+// 글 목록의 한 줄
+import type { Post } from '../lib/posts';
+import { minutes } from '../lib/posts';
+import { category, levelName } from '../config';
+interface Props { post: Post; showCategory?: boolean }
+const { post, showCategory = true } = Astro.props;
+const d = post.data;
+---
+<li class="row" data-c={d.category} data-l={d.level}>
+  <a href={`/posts/${post.id}/`}><b>{d.title}</b><span>{d.description}</span><small>{showCategory && `${category(d.category).name} · `}{levelName(d.level)} · {minutes(post.body)}분</small></a>
+</li>

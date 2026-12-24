@@ -1,0 +1,16 @@
+---
+// 글 끝의 확인 문제. 이 글과 이어진 문제가 문제 은행에 있을 때만 나온다.
+import { forPost } from '../lib/quiz';
+import '../styles/quiz.css';
+interface Props { slug: string }
+const q = forPost(Astro.props.slug).map(({ p, ...x }) => x);
+---
+{q.length > 0 && (
+  <section class="pq" data-mini>
+    <h2>확인 문제</h2>
+    <div class="mini-out mini-list"></div>
+    <p class="pq-more"><a class="more" href="/quiz/">학습지에서 더 풀기</a></p>
+    <script type="application/json" is:inline set:html={JSON.stringify({ q }).replace(/</g, '\\u003c')} />
+  </section>
+)}
+<script>import '../scripts/quiz-mini';</script>

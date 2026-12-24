@@ -1,0 +1,21 @@
+/* 첫 화면 */
+.home > section + section { margin-top: clamp(4rem, 9vw, 6.5rem); }
+.home > section > h2 { font-size: clamp(1.5rem, 1.25rem + 1vw, 1.9375rem); font-weight: 760; margin-bottom: 0.9rem; }
+.home .sub { margin: -0.6rem 0 0.9rem; color: var(--muted); }
+.hero { display: grid; gap: 2.5rem clamp(2rem, 5vw, 4.5rem); padding-top: clamp(2rem, 5vw, 4rem); align-items: start; }
+@media (min-width: 900px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .hero > :first-child { padding-top: 1.75rem; } }
+.hero h1 { font-size: clamp(2.125rem, 1.5rem + 2.7vw, 3.375rem); font-weight: 800; letter-spacing: -0.04em; line-height: 1.2; }
+.hero h1 + p { margin-top: 1.1rem; font-size: clamp(1.0938rem, 1.05rem + 0.3vw, 1.25rem); line-height: 1.65; max-width: 30em; }
+.hero .acts { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.75rem; }
+.ask { background: var(--tint); border-radius: 16px; padding: clamp(1.25rem, 3vw, 1.9rem); }
+.ask h2 { font-size: 1rem; font-weight: 650; color: var(--muted); letter-spacing: 0; margin-bottom: 0.6rem; }
+.ask .q-t { font-size: 1.1875rem; } .ask .opt { background: var(--bg); min-height: 50px; padding-block: 0.5rem; } .ask .opt kbd { background: var(--tint-2); } .ask .opt:not(:disabled):hover { background: var(--tint-2); } .ask .opt:not(:disabled):hover kbd { background: var(--bg); } .ask .q-why { background: var(--bg); } .ask .q-code { background: var(--bg); }
+.ask-f { margin-top: 1rem; } .ask .q-skip { margin-top: 0.75rem; min-height: 0; }
+.lead { display: grid; gap: 1.25rem clamp(1.5rem, 4vw, 3rem); align-items: start; margin-bottom: 1.5rem; }
+@media (min-width: 900px) { .lead { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); } }
+.lead b { font-size: clamp(1.375rem, 1.2rem + 0.9vw, 1.75rem); font-weight: 740; line-height: 1.38; letter-spacing: -0.025em; } .lead .row span { margin-top: 0.5rem; } .lead .row small { margin-top: 0.6rem; }
+.lead .dg { margin: 0; }
+.all { margin-top: 1.25rem; }
+.cells { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr)); }
+.cells a { display: grid; grid-template-rows: auto 1fr auto; height: 100%; padding: 1.15rem 1.25rem; border-radius: 12px; background: var(--tint); transition: background-color 0.15s; } .cells a:hover { background: var(--tint-2); }
+.cells b { font-size: 1.125rem; font-weight: 700; } .cells span { line-height: 1.55; margin-top: 0.15rem; font-size: 1rem; } .cells small { margin-top: 0.6rem; font-size: 0.9063rem; color: var(--muted); }

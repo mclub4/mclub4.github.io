@@ -1,0 +1,39 @@
+---
+import Base from '../../layouts/Base.astro';
+import '../../styles/quiz.css';
+import { SITE, CATEGORIES, LEVELS } from '../../config';
+import { BANK, TOTAL } from '../../lib/quiz';
+const names = Object.fromEntries(CATEGORIES.map((c) => [c.id, c.name]));
+const count: Record<string, number> = {}; for (const q of BANK) { const k = `${q.s}${q.l}`; count[k] = (count[k] ?? 0) + 1; }
+const boot = { total: TOTAL, names, count, repo: SITE.repo };
+---
+<Base title="학습지" description={`${CATEGORIES.map((c) => c.name).join(', ')} 문제 ${TOTAL}개에서 무작위로 뽑아 풀고 해설을 읽습니다.`}>
+  <div class="wrap qz" id="quiz" data-boot={JSON.stringify(boot)}>
+    <div id="setup">
+      <header class="page-h"><h1>학습지</h1><p>문제 {TOTAL}개에서 무작위로 뽑습니다. 풀면 바로 해설이 나오고, 틀린 문제는 모아서 다시 풀 수 있습니다.</p></header>
+      <div class="qz-set">
+        <form class="pick" id="pick">
+          <fieldset><legend>분야 <small>고르지 않으면 모든 분야에서 나옵니다</small></legend><div class="set">{CATEGORIES.map((c) => <label><input type="checkbox" name="s" value={c.id} /><span>{c.name}</span></label>)}</div></fieldset>
+          <fieldset><legend>난이도 <small>고르지 않으면 모두 섞습니다</small></legend><div class="set">{LEVELS.map((l) => <label><input type="checkbox" name="l" value={l.n} /><span>{l.name}</span></label>)}</div></fieldset>
+          <fieldset><legend>문제 수</legend><div class="set">{[10, 20, 30, 50].map((n) => <label><input type="radio" name="n" value={n} checked={n === 10} /><span>{n}문제</span></label>)}</div></fieldset>
+          <fieldset><legend>고르는 법</legend><div class="set">
+            <label><input type="radio" name="o" value="mix" checked /><span>골고루</span></label>
+            <label><input type="radio" name="o" value="new" /><span>안 푼 문제 먼저</span></label>
+            <label><input type="radio" name="o" value="bad" disabled /><span>틀린 문제만</span></label></div></fieldset>
+          <fieldset><legend>푸는 법</legend><div class="set two">
+            <label><input type="radio" name="m" value="one" checked /><span>한 문제씩<small>고르면 바로 해설이 나옵니다</small></span></label>
+            <label><input type="radio" name="m" value="paper" /><span>시험지로<small>모두 풀고 한 번에 채점합니다. 인쇄도 됩니다</small></span></label></div></fieldset>
+          <div class="go"><button class="btn">학습지 만들기</button><output aria-live="polite"></output></div>
+        </form>
+        <div class="side">
+          <section id="resume" class="sheet" hidden><h2>풀던 학습지가 있습니다</h2><p></p><button class="btn" type="button">이어서 풀기</button></section>
+          <section class="sheet"><h2>오늘의 10문제</h2><p>날마다 바뀌고, 같은 날에는 누구에게나 같은 문제가 나옵니다. 동료와 함께 풀어 보세요.</p><button class="btn" type="button" id="today">오늘 문제 풀기</button></section>
+          <section class="sheet"><h2>지금까지 맞힌 문제</h2><ul class="rec" id="rec">{CATEGORIES.map((c) => <li data-s={c.id}><b>{c.name}</b><i><u style="width:0"></u></i><em>0 / {BANK.filter((q) => q.s === c.id).length}</em></li>)}</ul><button class="more" type="button" id="clear" hidden>기록 지우기</button></section>
+        </div>
+      </div>
+      <noscript><p style="margin-top:2rem">학습지는 자바스크립트를 켜야 풀 수 있습니다.</p></noscript>
+    </div>
+    <div id="run" class="run" hidden></div>
+  </div>
+</Base>
+<script>import '../../scripts/quiz';</script>

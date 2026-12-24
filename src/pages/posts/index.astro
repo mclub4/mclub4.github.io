@@ -1,0 +1,40 @@
+---
+import Base from '../../layouts/Base.astro';
+import PostRow from '../../components/PostRow.astro';
+import '../../styles/list.css';
+import { CATEGORIES, LEVELS } from '../../config';
+import { allPosts } from '../../lib/posts';
+const posts = await allPosts();
+const groups = CATEGORIES.map((c) => ({ c, list: posts.filter((p) => p.data.category === c.id) })).filter((g) => g.list.length);
+---
+<Base title="글" description={`${CATEGORIES.map((c) => c.name).join(', ')} 글 ${posts.length}편을 분야와 난이도로 골라 읽습니다.`}>
+  <div class="wrap">
+    <header class="page-h"><h1>글 {posts.length}편</h1><p>분야와 난이도로 고를 수 있습니다. 기초 글은 처음 배우는 분도 읽을 수 있게 썼습니다.</p></header>
+    <div class="filters" id="filters" hidden>
+      <div role="group" aria-label="분야"><button class="chip" type="button" data-c="" aria-pressed="true">모든 분야</button>{groups.map((g) => <button class="chip" type="button" data-c={g.c.id} aria-pressed="false">{g.c.name}</button>)}</div>
+      <div role="group" aria-label="난이도"><button class="chip" type="button" data-l="" aria-pressed="true">모든 난이도</button>{LEVELS.map((l) => <button class="chip" type="button" data-l={l.n} aria-pressed="false">{l.name}</button>)}</div>
+    </div>
+    <div id="list">
+      {groups.map((g) => <section class="group" data-c={g.c.id}><h2>{g.c.name}</h2><p>{g.c.about}</p><ul class="rows two">{g.list.map((p) => <PostRow post={p} showCategory={false} />)}</ul></section>)}
+      <p class="none" hidden>이 조건에 맞는 글이 없습니다. 난이도나 분야를 바꿔 보세요.</p>
+    </div>
+  </div>
+</Base>
+<script>
+  // 고른 분야와 난이도는 주소에 남는다. 예: /posts/?c=linux&l=1
+  const bar = document.getElementById('filters')!, groups = [...document.querySelectorAll<HTMLElement>('.group')], none = document.querySelector<HTMLElement>('.none')!;
+  bar.hidden = false;
+  const now = () => { const u = new URLSearchParams(location.search); return { c: u.get('c') ?? '', l: u.get('l') ?? '' }; };
+  const draw = () => {
+    const f = now(); let left = 0;
+    bar.querySelectorAll<HTMLElement>('.chip').forEach((b) => b.setAttribute('aria-pressed', String('c' in b.dataset ? b.dataset.c === f.c : b.dataset.l === f.l)));
+    groups.forEach((g) => { let n = 0; g.querySelectorAll<HTMLElement>('.row').forEach((r) => { r.hidden = !!f.l && r.dataset.l !== f.l; if (!r.hidden) n++; }); g.hidden = !n || (!!f.c && g.dataset.c !== f.c); if (!g.hidden) left += n; });
+    none.hidden = left > 0;
+  };
+  bar.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('.chip'); if (!b) return;
+    const f = { ...now(), ...('c' in b.dataset ? { c: b.dataset.c! } : { l: b.dataset.l! }) }, u = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
+    history.pushState({}, '', u.size ? `/posts/?${u}` : '/posts/'); draw();
+  });
+  addEventListener('popstate', draw); draw();
+</script>

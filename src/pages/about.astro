@@ -1,0 +1,30 @@
+---
+import Base from '../layouts/Base.astro';
+import '../styles/article.css';
+import { SITE, LEVELS } from '../config';
+import { allPosts } from '../lib/posts';
+import { TOTAL } from '../lib/quiz';
+const n = (await allPosts()).length;
+---
+<Base title="소개" description={`${SITE.name}는 어떤 블로그이고 글과 문제를 어떻게 만들고 확인하는지 적었습니다.`}>
+  <div class="wrap">
+    <header class="page-h"><h1>소개</h1><p>{SITE.name}는 인프라를 공부하는 사람을 위한 블로그입니다. 지금 글 {n}편과 문제 {TOTAL}개가 있습니다.</p></header>
+    <div class="prose about">
+      <h2>누가 읽으면 좋을까요</h2>
+      <p>SRE, 데브옵스, 인프라 일을 하거나 이제 막 시작한 분을 생각하며 썼습니다. 글마다 난이도를 적어 두었습니다.</p>
+      <ul>{LEVELS.map((l) => <li><strong>{l.name}</strong>: {l.about}.</li>)}</ul>
+      <p>어디서부터 읽을지 모르겠다면 <a href="/path/">공부 순서</a>를 보세요.</p>
+
+      <h2>글은 이렇게 만듭니다</h2>
+      <p>글과 문제는 AI 도구의 도움을 받아 썼습니다. 숫자, 날짜, 기본값은 공식 문서와 표준, 소스 코드에서 확인했습니다. 근거로 쓴 자료는 글 끝에 적었습니다. 명령 출력은 되도록 직접 실행해서 얻었습니다.</p>
+      <p>그래도 틀린 곳이 있을 수 있습니다. 찾으셨다면 <a href={`${SITE.repo}/issues`}>GitHub 이슈</a>로 알려 주세요. 글마다 내용을 마지막으로 확인한 날짜가 있습니다.</p>
+
+      <h2>학습지 기록은 어디에 남나요</h2>
+      <p>푼 문제와 점수는 지금 쓰는 브라우저에만 남습니다. 서버로 보내지 않습니다. 브라우저 데이터를 지우면 함께 지워집니다.</p>
+
+      <h2>가져다 써도 되나요</h2>
+      <p>글, 그림, 문제는 <a href="https://creativecommons.org/licenses/by/4.0/deed.ko">CC BY 4.0</a>입니다. 출처를 밝히면 자유롭게 쓸 수 있습니다. 블로그를 만드는 코드는 MIT 라이선스입니다. 다른 사람의 사진을 쓴 글에는 사진 밑에 출처와 라이선스를 따로 적었습니다.</p>
+    </div>
+  </div>
+</Base>
+<style>.about { max-width: 740px; padding-top: 0; } .about h2:first-child { margin-top: 0; }</style>

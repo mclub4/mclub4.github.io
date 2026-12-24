@@ -1,0 +1,9 @@
+---
+// 개발할 때만 보이는 화면: 그림 견본
+import Base from '../../layouts/Base.astro';
+import '../../styles/article.css';
+import { Content } from '../../../docs/diagrams.md';
+export function getStaticPaths() { return import.meta.env.DEV ? [{ params: { page: 'diagrams' } }] : []; }
+---
+<Base title="그림 견본" noindex><div class="wrap"><div class="prose"><Content /></div></div></Base>
+<script>import '../../scripts/article';</script>

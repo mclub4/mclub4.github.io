@@ -1,0 +1,86 @@
+---
+import '../styles/base.css';
+import { SITE } from '../config';
+interface Props { title?: string; description?: string; image?: string; article?: { date: Date; checked: Date }; noindex?: boolean }
+const { title, description = SITE.description, image = '/og/index.png', article, noindex } = Astro.props;
+const full = title ? `${title} | ${SITE.name}` : `${SITE.name} | ${SITE.headline}`;
+const url = new URL(Astro.url.pathname, Astro.site).href;
+const here = Astro.url.pathname;
+const nav = [ { href: '/posts/', t: '글' }, { href: '/path/', t: '공부 순서' }, { href: '/quiz/', t: '학습지' } ];
+---
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{full}</title>
+    <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex" />}
+    <link rel="canonical" href={url} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="alternate" type="application/rss+xml" title={SITE.name} href="/rss.xml" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:type" content={article ? 'article' : 'website'} />
+    <meta property="og:title" content={title ?? SITE.headline} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:image" content={new URL(image, Astro.site).href} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    {article && <meta property="article:published_time" content={article.date.toISOString()} />}
+    {article && <meta property="article:modified_time" content={article.checked.toISOString()} />}
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#131518" media="(prefers-color-scheme: dark)" />
+    <script is:inline>
+      (() => { let t = null; try { t = localStorage.getItem('theme'); } catch {} if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; document.documentElement.dataset.theme = t; })();
+    </script>
+    <slot name="head" />
+  </head>
+  <body>
+    <a class="skip" href="#main">본문으로 바로 가기</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="logo" href="/">{SITE.name}</a>
+        <nav aria-label="주 메뉴">
+          {nav.map((n) => <a href={n.href} aria-current={here.startsWith(n.href) ? 'page' : undefined}>{n.t}</a>)}
+        </nav>
+        <div class="tools">
+          <button class="icon" type="button" data-find aria-label="검색 열기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+          </button>
+          <button class="icon" type="button" data-theme-toggle aria-label="밝은 화면과 어두운 화면 바꾸기">
+            <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.4" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M5.3 18.7l1.5-1.5M17.2 6.8l1.5-1.5" /></svg>
+            <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.2 10.2z" /></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="foot">
+      <div class="wrap">
+        <ul>
+          <li><a href="/posts/">글</a></li>
+          <li><a href="/path/">공부 순서</a></li>
+          <li><a href="/quiz/">학습지</a></li>
+          <li><a href="/about/">소개</a></li>
+          <li><a href="/rss.xml">RSS</a></li>
+          <li><a href={SITE.repo} rel="noopener">GitHub</a></li>
+        </ul>
+        <p>글과 그림은 CC BY 4.0, 코드는 MIT 라이선스입니다. 틀린 내용은 <a class="more" href={`${SITE.repo}/issues`}>GitHub 이슈</a>로 알려 주세요.</p>
+      </div>
+    </footer>
+    <dialog class="find" aria-label="글 검색">
+      <form method="dialog" role="search">
+        <input type="search" placeholder="글 제목, 명령어, 용어로 찾기" aria-label="검색어" autocomplete="off" spellcheck="false" />
+        <button class="icon" aria-label="검색 닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+      </form>
+      <ul role="listbox" aria-label="검색 결과"></ul>
+    </dialog>
+    <script>
+      import '../scripts/site';
+    </script>
+  </body>
+</html>

@@ -1,0 +1,33 @@
+---
+import Base from '../layouts/Base.astro';
+import '../styles/list.css';
+import { PATHS } from '../data/paths';
+import { allPosts, minutes } from '../lib/posts';
+import { levelName } from '../config';
+const by = Object.fromEntries((await allPosts()).map((p) => [p.id, p]));
+const paths = PATHS.map((p) => ({ ...p, list: p.posts.map((s) => by[s]).filter(Boolean) })).filter((p) => p.list.length);
+---
+<Base title="공부 순서" description="리눅스 첫걸음부터 커널 안쪽까지, 주제별로 글을 읽는 순서를 정리했습니다.">
+  <div class="wrap">
+    <header class="page-h"><h1>공부 순서</h1><p>주제를 하나 골라 위에서부터 읽으면 앞 글의 내용이 뒤 글로 이어집니다.</p></header>
+    <div class="paths">
+      {paths.map((p) => (
+        <section id={p.id}>
+          <h2>{p.name}</h2>
+          <p>{p.about}</p>
+          <ol>{p.list.map((x) => <li><a href={`/posts/${x.id}/`}>{x.data.title}</a><small>{levelName(x.data.level)} · {minutes(x.body)}분</small></li>)}</ol>
+        </section>
+      ))}
+    </div>
+  </div>
+</Base>
+<style>
+  .paths { display: grid; gap: clamp(2.75rem, 6vw, 4rem) clamp(2rem, 5vw, 4rem); }
+  @media (min-width: 820px) { .paths { grid-template-columns: 1fr 1fr; } }
+  h2 { font-size: clamp(1.375rem, 1.2rem + 0.8vw, 1.75rem); font-weight: 750; }
+  h2 + p { color: var(--muted); margin-top: 0.15rem; }
+  ol { margin-top: 1rem; display: grid; gap: 0.7rem; padding-left: 1.6em; list-style: decimal; }
+  li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+  li a { font-weight: 600; } li a:hover { color: var(--link); text-decoration: underline; text-underline-offset: 0.22em; }
+  small { display: block; color: var(--muted); font-size: 0.9063rem; line-height: 1.5; }
+</style>

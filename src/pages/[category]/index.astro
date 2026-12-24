@@ -1,0 +1,19 @@
+---
+import Base from '../../layouts/Base.astro';
+import PostRow from '../../components/PostRow.astro';
+import '../../styles/list.css';
+import { CATEGORIES, LEVELS } from '../../config';
+import { allPosts } from '../../lib/posts';
+import { countBy } from '../../lib/quiz';
+export const getStaticPaths = () => CATEGORIES.map((c) => ({ params: { category: c.id }, props: { c } }));
+const { c } = Astro.props;
+const posts = (await allPosts()).filter((p) => p.data.category === c.id);
+const groups = LEVELS.map((l) => ({ l, list: posts.filter((p) => p.data.level === l.n) })).filter((g) => g.list.length);
+---
+<Base title={c.name} description={`${c.name} 글 ${posts.length}편입니다. ${c.about} 다룹니다.`}>
+  <div class="wrap">
+    <header class="page-h"><h1>{c.name}</h1><p>{c.about} 다룹니다. <a class="more" href={`/quiz/#${c.id}`}>{c.name} 문제 {countBy((q) => q.s === c.id)}개 풀기</a></p></header>
+    {groups.map((g) => <section class="group"><h2>{g.l.name}</h2><p>{g.l.about}</p><ul class="rows two">{g.list.map((p) => <PostRow post={p} showCategory={false} />)}</ul></section>)}
+    {!posts.length && <p class="none">아직 글이 없습니다.</p>}
+  </div>
+</Base>
