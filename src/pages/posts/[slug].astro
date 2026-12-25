@@ -8,6 +8,7 @@ import '../../styles/list.css';
 import { allPosts, minutes, day } from '../../lib/posts';
 import { category, levelName } from '../../config';
 import { PATHS } from '../../data/paths';
+import { forPost } from '../../lib/quiz';
 
 export async function getStaticPaths() {
   const posts = await allPosts();
@@ -29,6 +30,9 @@ const follow = [...new Set([...d.next, ...trails.map((t) => t.list[t.i + 1]?.id)
 const same = posts.filter((p) => p.data.category === d.category && p.id !== post.id && !follow.includes(p) && !inTrail.has(p) && Math.abs(p.data.level - d.level) <= 1);
 const more = [...follow, ...same].slice(0, shown.length ? 2 : 3);
 const toc = headings.filter((h) => h.depth === 2);
+const hasQuiz = forPost(post.id).length > 0, hasNext = shown.length > 0 || more.length > 0;
+// 차례 끝에 글 끝의 두 영역도 넣는다
+const ends = [hasQuiz && { slug: 'check', text: '확인 문제' }, hasNext && { slug: 'next', text: '이어서 읽기' }].filter(Boolean) as { slug: string; text: string }[];
 const inline = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 ---
 <Base title={d.title} description={d.description} image={`/og/${post.id}.png`} article={{ date: d.date, checked: d.checked }}>
@@ -41,13 +45,13 @@ const inline = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
       <div class="prose">
         <section class="tldr" aria-label="먼저 결론"><h2>먼저 결론</h2>{d.tldr.map((t) => <p set:html={inline(t)} />)}</section>
         {needs.length > 0 && <p class="needs">먼저 읽으면 좋은 글: {needs.map((p, i) => <>{i > 0 && ', '}<a href={`/posts/${p.id}/`}>{p.data.title}</a></>)}</p>}
-        {toc.length > 1 && <details class="toc-m"><summary>이 글의 차례 <small>{toc.length}개 절</small></summary><ol>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol></details>}
+        {toc.length > 1 && <details class="toc-m"><summary>이 글의 차례 <small>{toc.length}개 절</small></summary><ol>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol>{ends.length > 0 && <p class="toc-x">글 끝: {ends.map((e, i) => <>{i > 0 && ' · '}<a href={`#${e.slug}`}>{e.text}</a></>)}</p>}</details>}
         <Content />
       </div>
       <div class="after">
-        <PostQuiz slug={post.id} />
+        {hasQuiz && <div id="check" class="anchor"><PostQuiz slug={post.id} /></div>}
         {d.sources.length > 0 && <section class="src"><h2>참고 자료</h2><ul>{d.sources.map((x) => <li><a href={x.u} target="_blank" rel="noopener">{x.t}</a></li>)}</ul></section>}
-        {(shown.length > 0 || more.length > 0) && <section class="next"><h2>이어서 읽기</h2>
+        {hasNext && <section class="next anchor" id="next"><h2>이어서 읽기</h2>
           {shown.map((t) => { const { prev, next } = t, all = [{ p: t.p, n: t.list.length, i: t.i }, ...t.also]; return (
             <nav class="trail" aria-label={`공부 순서 ${all.map((x) => x.p.name).join(', ')}`}>
               {all.map((x) => <p class="trail-h"><a href={`/path/#${x.p.id}`}>{x.p.name}</a> <span>공부 순서 {x.n}편 가운데 {x.i + 1}번째 글</span></p>)}
@@ -61,7 +65,7 @@ const inline = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
         </section>}
       </div>
     </article>
-    <nav class="toc" aria-label="이 글의 차례">{toc.length > 1 && <><b>이 글의 차례</b>{toc.map((h) => <a href={`#${h.slug}`}>{h.text}</a>)}</>}</nav>
+    <nav class="toc" aria-label="이 글의 차례">{toc.length > 1 && <><b>이 글의 차례</b>{toc.map((h) => <a href={`#${h.slug}`}>{h.text}</a>)}{ends.map((e, i) => <a class={i ? 'x' : 'x x1'} href={`#${e.slug}`}>{e.text}</a>)}</>}</nav>
   </div>
 </Base>
 <script>
