@@ -10,5 +10,5 @@ const d = post.data;
 ---
 <li class="row pr" data-c={d.category} data-l={d.level}>
   <a href={`/posts/${post.id}/`}><small>{showCategory && <em class="pc">{category(d.category).name}</em>}{showLevel && <i class={`lv lv-${d.level}`}>{levelName(d.level)}</i>}<em>{minutes(post.body)}분</em></small><b>{d.title}</b><span>{d.description}</span></a>
-  <button class="rl-card" type="button" data-rl-card={post.id} aria-pressed="false" aria-label={`읽기 목록에 넣기: ${d.title}`} hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h11v17l-5.5-4.2-5.5 4.2z" /></svg></button>
+  <button class="rl-card" type="button" data-rl-card={post.id} aria-pressed="false" aria-label={`읽기 목록에 넣기: ${d.title}`} title="읽기 목록" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h11v17l-5.5-4.2-5.5 4.2z" /></svg></button>
 </li>

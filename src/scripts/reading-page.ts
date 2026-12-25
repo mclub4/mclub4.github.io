@@ -1,11 +1,12 @@
 // 읽기 목록 쪽: 순서 바꾸기(위로·아래로·맨 위로), 읽음 표시, 빼기, 요약만 보기, 내보내기·가져오기
-import { usable, get, update, left, today, dayName, addMany, loadDocs, loadTldr, esc, inline, say, type Doc } from './reading-core';
+import { usable, get, update, left, shown, today, dayName, addMany, loadDocs, loadTldr, esc, inline, say, FAIL, type Doc } from './reading-core';
 
 const app = document.querySelector<HTMLElement>('[data-rl-app]')!;
 const listEl = app.querySelector<HTMLOListElement>('[data-rl-items]')!, empty = app.querySelector<HTMLElement>('[data-rl-none]')!, count = app.querySelector<HTMLElement>('[data-rl-count]')!, help = app.querySelector<HTMLElement>('[data-rl-help]')!;
 const out = app.querySelector<HTMLTextAreaElement>('#rl-out')!, inp = app.querySelector<HTMLTextAreaElement>('#rl-in')!;
 const views = [...app.querySelectorAll<HTMLButtonElement>('[data-view]')];
-let by = new Map<string, Doc>(), tl: Record<string, string[]> | null = null;
+let by = new Map<string, Doc>(), tl: Record<string, string[]> | null = null, tlFailed = false;
+const HELP = help.textContent ?? '';
 // 보기 방식은 주소에 남긴다(?view=sum). 새로 고침이나 링크로도 같은 보기가 열린다.
 let view: 'full' | 'sum' = new URLSearchParams(location.search).get('view') === 'sum' ? 'sum' : 'full';
 
@@ -19,35 +20,45 @@ function item(slug: string, i: number, n: number, read?: string) {
 }
 
 // focus: 동작 뒤에 같은 글의 같은 단추로 초점을 돌려 키보드로 이어서 옮길 수 있게 한다.
+// focus를 주지 않으면(다른 탭에서 바뀌었을 때 등) 지금 초점이 있던 글과 단추를 기억해 두었다가 되돌린다.
 function draw(focus?: { s: string; a: string }) {
-  const s = get(), list = s.list.filter((x) => by.has(x)), n = left(s), mins = list.filter((x) => !s.read[x]).reduce((m, x) => m + by.get(x)!.m, 0);
-  empty.hidden = list.length > 0; listEl.hidden = help.hidden = !list.length;
-  help.hidden ||= view === 'sum';
+  const act = document.activeElement as HTMLElement | null, li0 = act && listEl.contains(act) ? act.closest<HTMLElement>('[data-s]') : null;
+  focus ??= li0 ? { s: li0.dataset.s!, a: act!.dataset.a ?? '' } : undefined;
+  const s = get(), list = shown(s), n = left(s), mins = list.filter((x) => !s.read[x]).reduce((m, x) => m + by.get(x)!.m, 0), hid = s.list.length - list.length;
+  empty.hidden = list.length > 0; listEl.hidden = !list.length;
   count.textContent = list.length ? `글 ${list.length}편 · 남은 글 ${n}편${n ? `(약 ${mins}분)` : ''} · 읽은 글 ${list.length - n}편` : '';
-  if (count.dataset.gone) help.textContent = `${help.textContent!.split(' 이제 없는')[0]} ${count.dataset.gone}`;
+  // 사이트에 없는 이름은 저장값에 그대로 두고 화면에서만 숨긴다(옛 주소이거나, 새 글인데 글 정보가 아직 옛것일 수 있다).
+  const notes = [view === 'sum' ? '' : HELP, view === 'sum' && tlFailed ? '1분 요약을 불러오지 못했습니다. 잠시 뒤 새로 고침해 주세요.' : '', hid ? `이 사이트에서 찾을 수 없는 글 ${hid}개는 목록에 남겨 두고 화면에서만 숨겼습니다.` : ''].filter(Boolean);
+  help.textContent = notes.join(' '); help.hidden = !list.length || !notes.length;
   views.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
   listEl.classList.toggle('sum', view === 'sum');
   listEl.innerHTML = list.map((x, i) => item(x, i, list.length, s.read[x])).join('');
   out.value = list.join('\n');
   if (!focus) return;
   const li = listEl.querySelector<HTMLElement>(`[data-s="${focus.s}"]`);
-  let b = li?.querySelector<HTMLElement>(`[data-a="${focus.a}"]`);
-  if (b?.getAttribute('aria-disabled')) b = li!.querySelector<HTMLElement>(`[data-a="${focus.a === 'down' ? 'up' : 'down'}"]:not([aria-disabled])`) ?? li!.querySelector('a');
+  if (!li) return;
+  let b = focus.a ? li.querySelector<HTMLElement>(`[data-a="${focus.a}"]`) : li.querySelector<HTMLElement>('a');
+  if (!b || b.getAttribute('aria-disabled')) b = li.querySelector<HTMLElement>(`[data-a="${focus.a === 'down' ? 'up' : 'down'}"]:not([aria-disabled])`) ?? li.querySelector('a');
   b?.focus();
 }
 
 listEl.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-a]'); if (!b || b.getAttribute('aria-disabled')) return;
   const slug = b.closest<HTMLElement>('[data-s]')!.dataset.s!, a = b.dataset.a!, t = `‘${by.get(slug)!.t}’`;
+  // 다른 탭에서 이 글을 이미 뺐거나 순서가 바뀌었으면 아무것도 바꾸지 않고 지금 목록을 다시 그린다.
+  const vis = shown(get()), i = vis.indexOf(slug), j = a === 'up' ? i - 1 : a === 'down' ? i + 1 : i;
+  if (i < 0 || j < 0 || j >= vis.length) { draw(); say('목록이 바뀌어 다시 그렸습니다.'); return; }
   let msg = '', focus: { s: string; a: string } | undefined = { s: slug, a };
-  update((s) => {
-    const l = s.list.filter((x) => by.has(x)), i = l.indexOf(slug);
-    if (a === 'up' || a === 'down') { const j = a === 'up' ? i - 1 : i + 1; [l[i], l[j]] = [l[j], l[i]]; msg = `${t} 글을 ${j + 1}번째로 옮겼습니다.`; }
+  const ok = update((s) => {
+    // 화면에 보이는 글끼리만 순서를 바꾸고, 숨긴 이름은 저장값의 제자리에 그대로 둔다.
+    const slots = s.list.map((x, k) => (by.has(x) ? k : -1)).filter((k) => k >= 0), l = slots.map((k) => s.list[k]);
+    if (a === 'up' || a === 'down') { [l[i], l[j]] = [l[j], l[i]]; msg = `${t} 글을 ${j + 1}번째로 옮겼습니다.`; }
     else if (a === 'top') { l.splice(i, 1); l.unshift(slug); msg = `${t} 글을 맨 위로 옮겼습니다.`; focus = { s: slug, a: 'down' }; }
     else if (a === 'read') { if (s.read[slug]) { delete s.read[slug]; msg = `${t} 글의 읽음 표시를 지웠습니다.`; } else { s.read[slug] = today(); msg = `${t} 글을 다 읽음으로 표시했습니다.`; } }
-    else if (a === 'del') { l.splice(i, 1); msg = `${t} 글을 목록에서 뺐습니다. 남은 목록은 ${l.length}편입니다.`; const nx = l[i] ?? l[i - 1]; focus = nx ? { s: nx, a: 'del' } : undefined; }
-    s.list = l;
+    if (a === 'del') { const nx = l[i + 1] ?? l[i - 1]; s.list.splice(s.list.indexOf(slug), 1); msg = `${t} 글을 목록에서 뺐습니다. 남은 목록은 ${l.length - 1}편입니다.`; focus = nx ? { s: nx, a: 'del' } : undefined; }
+    else slots.forEach((k, n) => (s.list[k] = l[n]));
   });
+  if (!ok) { draw(); say(FAIL); return; }
   // rl:change가 이미 다시 그렸으므로 초점만 옮긴다
   draw(focus); if (!focus && a === 'del') empty.focus();
   say(msg);
@@ -56,7 +67,7 @@ listEl.addEventListener('click', (e) => {
 views.forEach((b) => b.addEventListener('click', async () => {
   view = b.dataset.view === 'sum' ? 'sum' : 'full';
   const u = new URL(location.href); if (view === 'sum') u.searchParams.set('view', 'sum'); else u.searchParams.delete('view'); history.replaceState(null, '', u);
-  if (view === 'sum' && !tl) { listEl.setAttribute('aria-busy', 'true'); tl = await loadTldr().catch(() => ({})); listEl.removeAttribute('aria-busy'); }
+  if (view === 'sum' && !tl) await getTldr();
   draw(); say(view === 'sum' ? '요약만 보기로 바꿨습니다. 글마다 제목과 1분 요약이 보입니다.' : '전체 보기로 바꿨습니다.');
 }));
 
@@ -71,22 +82,29 @@ app.querySelector('[data-rl-import]')!.addEventListener('click', () => {
   const names = inp.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => l.match(/\/posts\/([^/?#\s]+)/)?.[1] ?? l.replace(/^\/+|\/+$/g, ''));
   if (!names.length) { imported.textContent = '붙여 넣은 목록이 없습니다.'; inp.focus(); return; }
   const known = names.filter((x) => by.has(x)), unknown = [...new Set(names.filter((x) => !by.has(x)))];
-  const { added, skipped } = addMany(known);
+  const { added, skipped, ok } = addMany(known);
+  if (!ok) { imported.textContent = FAIL; return; }
   imported.textContent = (added ? `글 ${added}편을 목록 끝에 넣었습니다.` : '새로 넣은 글이 없습니다.') + (skipped ? ` 이미 있던 ${skipped}편은 건너뛰었습니다.` : '') +
     (unknown.length ? ` 없는 글 ${unknown.length}개는 무시했습니다: ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? ' 등' : ''}.` : '');
   if (added) inp.value = '';
 });
 
+// 1분 요약을 못 받아도 목록은 그린다(요약 자리에 안내 한 줄). 다음에 요약만 보기를 누르면 다시 받는다.
+async function getTldr() {
+  listEl.setAttribute('aria-busy', 'true');
+  tl = await loadTldr().catch(() => null); tlFailed = !tl;
+  listEl.removeAttribute('aria-busy');
+}
+
 async function init() {
   if (!usable) return; // 안내 한 줄은 reading.ts가 보인다
   app.hidden = false;
   listEl.innerHTML = '<li class="none">목록을 불러오는 중입니다.</li>';
-  try { by = new Map((await loadDocs()).map((d) => [d.s, d])); if (view === 'sum') tl = await loadTldr(); }
+  try { by = new Map((await loadDocs()).map((d) => [d.s, d])); }
   catch { listEl.innerHTML = '<li class="none">글 정보를 불러오지 못했습니다. 잠시 뒤 새로 고침해 주세요.</li>'; return; }
-  // 글이 없어졌거나 이름이 바뀌어 더는 없는 글은 목록에서 뺀다.
-  const gone = get().list.filter((x) => !by.has(x));
-  if (gone.length) { update((s) => { s.list = s.list.filter((x) => by.has(x)); }); say(`이제 없는 글 ${gone.length}개를 목록에서 뺐습니다.`); count.dataset.gone = `이제 없는 글 ${gone.length}개(${gone.slice(0, 3).join(', ')})는 목록에서 뺐습니다.`; }
+  if (view === 'sum') await getTldr();
   draw();
   addEventListener('rl:change', () => draw());
+  addEventListener('pageshow', (e) => { if (e.persisted) draw(); }); // 뒤로 가기로 돌아오면 다른 쪽에서 바꾼 목록으로 다시 그린다
 }
 init();

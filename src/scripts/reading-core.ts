@@ -15,24 +15,32 @@ const clean = (x: unknown): State => {
   return { list, read };
 };
 export const get = (): State => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return { list: [], read: {} }; } };
-export const set = (s: State) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} dispatchEvent(new CustomEvent('rl:change')); };
-export const update = (f: (s: State) => void) => { const s = get(); f(s); set(s); return s; };
+// 저장에 실패하면(저장 공간이 가득 참 등) false를 돌려준다. 부른 쪽은 "저장하지 못했습니다"라고 알린다.
+export const set = (s: State) => { let ok = true; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { ok = false; } dispatchEvent(new CustomEvent('rl:change')); return ok; };
+export const update = (f: (s: State) => void) => { const s = get(); f(s); return set(s); };
+export const FAIL = '저장하지 못했습니다. 브라우저의 저장 공간을 확인해 주세요.';
 // 다른 탭에서 바꾼 것도 바로 반영한다.
 addEventListener('storage', (e) => { if (e.key === KEY) dispatchEvent(new CustomEvent('rl:change')); });
 
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const dayName = (d: string) => { const [, m, n] = d.split('-').map(Number); return `${m}월 ${n}일`; };
-export const left = (s: State) => s.list.filter((x) => !s.read[x]).length;
+// 사이트에 있는 글 이름. reading.json을 받은 뒤에 채워진다.
+// 저장값에 사이트에 없는 이름이 있어도 지우지 않고(옛 캐시의 JSON이면 방금 넣은 새 글일 수 있다) 화면과 숫자에서만 뺀다.
+let known: Set<string> | null = null;
+export const isKnown = () => known !== null;
+export const shown = (s: State) => (known ? s.list.filter((x) => known!.has(x)) : s.list);
+export const left = (s: State) => shown(s).filter((x) => !s.read[x]).length;
 
-export const toggleList = (slug: string) => { let on = false; update((s) => { const i = s.list.indexOf(slug); if (i >= 0) s.list.splice(i, 1); else { s.list.push(slug); on = true; } }); return on; };
-export const toggleRead = (slug: string) => { let on = false; update((s) => { if (s.read[slug]) delete s.read[slug]; else { s.read[slug] = today(); on = true; } }); return on; };
+export const toggleList = (slug: string) => { let on = false; const ok = update((s) => { const i = s.list.indexOf(slug); if (i >= 0) s.list.splice(i, 1); else { s.list.push(slug); on = true; } }); return { on, ok }; };
+export const toggleRead = (slug: string) => { let on = false; const ok = update((s) => { if (s.read[slug]) delete s.read[slug]; else { s.read[slug] = today(); on = true; } }); return { on, ok }; };
 // 여러 글을 목록 끝에 넣는다. 이미 있는 글은 건너뛴다.
-export const addMany = (slugs: string[]) => { let added = 0, skipped = 0; update((s) => { for (const x of new Set(slugs)) { if (s.list.includes(x)) skipped++; else { s.list.push(x); added++; } } }); return { added, skipped }; };
+export const addMany = (slugs: string[]) => { let added = 0, skipped = 0; const ok = update((s) => { for (const x of new Set(slugs)) { if (s.list.includes(x)) skipped++; else { s.list.push(x); added++; } } }); return { added, skipped, ok }; };
 
 // 글 정보는 필요할 때 한 번만 받는다. 실패하면 다음에 다시 받는다.
 let docs: Promise<Doc[]> | null = null, tldr: Promise<Record<string, string[]>> | null = null;
-const fetchJson = (u: string) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} ${r.status}`); return r.json(); });
-export const loadDocs = (): Promise<Doc[]> => (docs ??= fetchJson('/reading.json').catch((e) => { docs = null; throw e; }));
+// no-cache: 캐시가 있어도 서버에 바뀌었는지 묻는다(바뀌지 않았으면 304로 짧게 끝난다). 새 글이 옛 JSON 때문에 없는 글로 보이지 않게 한다.
+const fetchJson = (u: string) => fetch(u, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`${u} ${r.status}`); return r.json(); });
+export const loadDocs = (): Promise<Doc[]> => (docs ??= fetchJson('/reading.json').then((d: Doc[]) => { known = new Set(d.map((x) => x.s)); return d; }).catch((e) => { docs = null; throw e; }));
 export const loadTldr = (): Promise<Record<string, string[]>> => (tldr ??= fetchJson('/tldr.json').catch((e) => { tldr = null; throw e; }));
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);

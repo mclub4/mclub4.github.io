@@ -13,12 +13,12 @@
 .hero .acts { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.6rem; }
 .hero .start { margin-top: 1.4rem; color: var(--sub); max-width: 30em; }
 /* 오늘 읽을 글: 읽기 목록에서 아직 읽지 않은 첫 글과 1분 요약 */
-.today { margin-top: 1.75rem; max-width: 34em; background: var(--tint); border-radius: 16px; padding: clamp(1.15rem, 3vw, 1.5rem); }
+.today { margin-top: 1.75rem; background: var(--tint); border-radius: 16px; padding: clamp(1.15rem, 3vw, 1.5rem); }
 .today h2 { font-size: 1rem; font-weight: 700; color: var(--sub); letter-spacing: 0; }
 .today-m { margin-top: 0.5rem; font-size: 0.9375rem; color: var(--muted); }
 .today h3 { margin-top: 0.2rem; font-size: 1.3125rem; font-weight: 740; line-height: 1.4; } .today h3 a:hover { color: var(--ci); }
 .today-s { margin-top: 0.85rem; padding: 0.85rem 1rem 0.95rem; border-radius: 10px; background: var(--bg); font-size: 0.9688rem; line-height: 1.65; }
-.today-s b { display: block; font-size: 0.875rem; color: var(--sub); } .today-s p { margin-top: 0.3rem; }
+.today-s b { display: block; font-size: 0.875rem; color: var(--sub); } .today-s p { margin-top: 0.3rem; text-wrap: wrap; } /* pretty는 마지막 줄을 길게 하려고 앞줄을 일찍 끊어 상자 오른쪽이 비어 보인다 */
 .today-s code { font-size: 0.875em; background: var(--chip); border-radius: 4px; padding: 0.08em 0.3em; }
 .today .acts { margin-top: 1.1rem; }
 .today-done { margin-top: 0.5rem; font-size: 1.0625rem; }
