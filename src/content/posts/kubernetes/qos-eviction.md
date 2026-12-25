@@ -11,7 +11,7 @@ tldr:
   - "kubelet이 내보낸 파드에는 종료 사유로 Evicted가 남습니다. 종료 사유가 OOMKilled인 컨테이너는 같은 파드에서 다시 시작할 수 있습니다."
 tags: [QoS, 축출, Evicted, OOMKilled, oom_score_adj, kubelet]
 needs: [requests-limits, cgroup-memory]
-next: [emptydir-memory, priority-preemption]
+next: [emptydir-memory, priority-preemption, swap-limited]
 sources:
   - { t: "쿠버네티스 문서, Node-pressure Eviction", u: "https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/" }
   - { t: "쿠버네티스 v1.38.0 소스, 메모리 부족 때 파드 줄 세우기", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/kubelet/eviction/helpers.go#L681-L822" }

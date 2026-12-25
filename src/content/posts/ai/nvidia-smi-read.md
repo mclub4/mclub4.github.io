@@ -11,7 +11,7 @@ tldr:
   - "SM이 실제로 얼마나 바빴는지는 DCGM의 SM 활동률(필드 1002)로 봅니다. 프로파일링 필드를 지원하는 GPU에서만 나옵니다."
 tags: [nvidia-smi, GPU 사용률, GPU-Util, DCGM, SM, CUDA]
 needs: [gpu-vs-cpu]
-next: [cuda-driver-compat, gpu-sharing]
+next: [cuda-driver-compat, gpu-sharing, gpu-xid-health]
 sources:
   - { t: "NVIDIA nvidia-smi 문서, 사용률·CUDA 버전·프로세스 항목", u: "https://docs.nvidia.com/deploy/nvidia-smi/index.html" }
   - { t: "NVIDIA cuDF 문서, H100 서버의 nvidia-smi 출력", u: "https://docs.nvidia.com/cudf/latest/cudf/performance-comparisons/performance-comparisons/" }

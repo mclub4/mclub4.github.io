@@ -11,7 +11,7 @@ tldr:
   - "캐시는 재귀 DNS 서버에서 앱 쪽으로 차례로 비우고, 앱이 옛 서버와 이미 맺은 연결은 DNS와 따로 확인합니다."
 tags: [DNS, TTL, dig, DNS 캐시, NodeLocal DNSCache, JVM]
 needs: [url-to-page]
-next: [nss-order, coredns-ndots, l4-l7, k8s-2027-stack]
+next: [nss-order, coredns-ndots, l4-l7, k8s-2027-stack, domain-hold]
 sources:
   - { t: "Domain Name Sanity 4장, dig 연속 조회 예시", u: "https://books.thoughtbot.com/assets/domain-name-sanity.pdf#page=38" }
   - { t: "BIND 9 매뉴얼, dig로 서버 지정하기와 출력 옵션", u: "https://bind9.readthedocs.io/en/v9.20.32/manpages.html" }

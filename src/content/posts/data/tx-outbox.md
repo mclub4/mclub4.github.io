@@ -11,7 +11,7 @@ tldr:
   - "발행 후 완료 표시를 못 남기면 같은 메시지가 또 올 수 있으므로 창고에서는 포장 목록의 기본 키로 이벤트 ID를 씁니다."
 tags: [트랜잭셔널 아웃박스, Kafka, PostgreSQL, CDC, 중복 처리]
 needs: [tx-rollback, kafka]
-next: [skip-locked, kafka-eos]
+next: [skip-locked, kafka-eos, external-version-partition]
 sources:
   - { t: "AWS 설계 지침, 트랜잭셔널 아웃박스와 중복 발행", u: "https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html" }
   - { t: "PostgreSQL 19, 트랜잭션과 커밋", u: "https://www.postgresql.org/docs/19/tutorial-transactions.html" }

@@ -11,7 +11,7 @@ tldr:
   - "고칠 일마다 담당자와 기한을 정하고, 같은 실수를 해도 피해를 막을 수 있는지 확인합니다."
 tags: [장애 보고서, 포스트모템, 장애 대응, 재발 방지, GitLab]
 needs: [first-15-minutes]
-next: [backup-restore, deploy-strategies]
+next: [backup-restore, deploy-strategies, delete-guard]
 sources:
   - { t: "Google SRE Book: Postmortem Culture, Learning from Failure", u: "https://sre.google/sre-book/postmortem-culture/" }
   - { t: "Google SRE Book: Example Postmortem", u: "https://sre.google/sre-book/example-postmortem/" }

@@ -11,7 +11,7 @@ tldr:
   - "개인정보처럼 바꿀 수 없는 값만 git filter-repo로 기록에서 지웁니다. GitHub 지원팀에는 남은 PR 참조와 캐시를 지워 달라고 요청합니다."
 tags: [비밀값 유출, git filter-repo, 비밀값 검사, 푸시 보호, 키 교체]
 needs: [git-is-snapshots]
-next: [vault-dynamic-secrets, fake-recruiter]
+next: [vault-dynamic-secrets, fake-recruiter, rotation-order]
 sources:
   - { t: "GitHub 문서: 저장소에서 민감한 데이터 지우기", u: "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository" }
   - { t: "GitHub 문서: 푸시 보호", u: "https://docs.github.com/en/code-security/concepts/secret-security/push-protection" }

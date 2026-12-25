@@ -11,7 +11,7 @@ tldr:
   - "CPU 대기는 vmstat의 r과 논리 CPU 수를 비교하고, 입출력 대기는 vmstat의 b와 ps의 D 상태를 함께 봅니다."
 tags: [load average, uptime, CPU, vmstat, PSI, D 상태]
 needs: []
-next: [nice-value, free-memory]
+next: [nice-value, free-memory, container-loadavg]
 sources:
   - { t: "리눅스 6.12 커널 소스: load average에 포함하는 작업", u: "https://github.com/torvalds/linux/blob/v6.12/kernel/sched/loadavg.c" }
   - { t: "리눅스 6.12 커널 소스: 갱신 주기와 지수 이동 평균", u: "https://github.com/torvalds/linux/blob/v6.12/include/linux/sched/loadavg.h#L20-L38" }

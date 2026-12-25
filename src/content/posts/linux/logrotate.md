@@ -11,7 +11,7 @@ tldr:
   - "copytruncate는 앱에 알리지 않아도 되지만 복사와 자르기 사이의 기록을 잃을 수 있습니다. O_APPEND 없이 로그를 연 앱이 자른 뒤 다시 쓰면 파일 앞부분이 0바이트로 채워집니다."
 tags: [logrotate, 로그, inode, 파일 디스크립터, copytruncate, O_APPEND]
 needs: [file-links]
-next: [deleted-but-full, journal-boots]
+next: [deleted-but-full, journal-boots, log-tail-offset]
 sources:
   - { t: "logrotate 3.22.0 매뉴얼, logrotate(8)", u: "https://github.com/logrotate/logrotate/blob/3.22.0/logrotate.8.in" }
   - { t: "Linux 매뉴얼: rename(2)", u: "https://man7.org/linux/man-pages/man2/rename.2.html" }

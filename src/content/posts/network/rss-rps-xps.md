@@ -11,7 +11,7 @@ tldr:
   - "RFS는 앱이 최근에 소켓을 쓴 CPU를 우선합니다. XPS는 보내는 CPU나 수신 큐를 기준으로 송신 큐를 고릅니다."
 tags: [RSS, RPS, RFS, XPS, softirq, ethtool]
 needs: [nic-rx-path]
-next: [tc-qdisc, xdp]
+next: [tc-qdisc, xdp, nic-irq-socket]
 sources:
   - { t: "리눅스 6.12 문서, Scaling in the Linux Networking Stack", u: "https://github.com/torvalds/linux/blob/v6.12/Documentation/networking/scaling.rst" }
   - { t: "Red Hat Enterprise Linux 9, 네트워크 성능 조정(softirq, 채널, XPS)", u: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/monitoring_and_managing_system_status_and_performance/tuning-the-network-performance_monitoring-and-managing-system-status-and-performance" }

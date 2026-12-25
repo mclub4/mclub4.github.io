@@ -11,7 +11,7 @@ tldr:
   - "`openssl s_client -showcerts`로 누락을 확인하면 서버 인증서 뒤에 중간 인증서를 붙여 보내고 같은 curl 명령으로 다시 검증합니다."
 tags: [TLS, 중간 인증서, 인증서 체인, curl, OpenSSL, fullchain.pem]
 needs: [url-to-page, public-key-basics]
-next: [cert-lifetime]
+next: [cert-lifetime, h2-coalescing]
 sources:
   - { t: "curl FAQ, 브라우저에서만 인증서 검증이 성공하는 이유", u: "https://curl.se/docs/faq.html" }
   - { t: "curl 매뉴얼, 버전과 TLS 라이브러리 확인", u: "https://curl.se/docs/manpage.html" }

@@ -11,7 +11,7 @@ tldr:
   - "한 개씩 주문받을 때는 해당 상품의 재고가 1개 이상인지 확인하고 1을 빼는 일을 `UPDATE` 한 문장에 담습니다. 한 행을 갱신했을 때만 주문을 넣고 함께 커밋합니다."
 tags: [PostgreSQL, 재고 차감, UPDATE, Read Committed, 행 잠금]
 needs: [pg-snapshot]
-next: [pg-deadlock, skip-locked]
+next: [pg-deadlock, skip-locked, write-skew]
 sources:
   - { t: "PostgreSQL 19 매뉴얼, Read Committed에서 UPDATE가 기다린 뒤 검사하는 조건", u: "https://www.postgresql.org/docs/19/transaction-iso.html" }
   - { t: "PostgreSQL 19 격리 시험, 기다린 UPDATE가 바뀐 행으로 계산하고 조건을 다시 검사하는 예", u: "https://github.com/postgres/postgres/blob/REL_19_0/src/test/isolation/expected/eval-plan-qual.out#L3-L47" }

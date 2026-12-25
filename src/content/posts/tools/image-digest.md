@@ -11,7 +11,7 @@ tldr:
   - "파드의 imageID로 노드별 다이제스트를 비교합니다. image를 이름:태그@다이제스트로 적으면 이미지를 받을 때 다이제스트만 쓰고 태그는 읽는 용도로 남습니다."
 tags: [이미지 태그, 다이제스트, imagePullPolicy, 쿠버네티스, containerd, OCI]
 needs: [container-is-a-process]
-next: [image-layers, argo-cd-gitops]
+next: [image-layers, argo-cd-gitops, cached-image-auth]
 sources:
   - { t: "쿠버네티스 문서: 이미지 이름, 태그, 다이제스트와 imagePullPolicy", u: "https://kubernetes.io/docs/concepts/containers/images/" }
   - { t: "쿠버네티스 v1.38.0 소스: imagePullPolicy 기본값", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/apis/core/v1/defaults.go#L82-L93" }

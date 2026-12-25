@@ -11,7 +11,7 @@ tldr:
   - "시험 서버에서 배치를 바꾸고 같은 부하로 초당 조회 수와 느린 조회의 응답 시간, 스왑 입출력을 비교합니다."
 tags: [NUMA, numactl, numastat, first-touch, MySQL]
 needs: [server-anatomy, latency-numbers]
-next: [requests-limits, gpu-sharing, pcie-lanes]
+next: [requests-limits, gpu-sharing, pcie-lanes, cpu-manager-numa]
 sources:
   - { t: "Red Hat 실시간 커널 튜닝 가이드의 numactl 출력", u: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux_for_real_time/7/pdf/tuning_guide/tuning-guide.pdf#page=47" }
   - { t: "MySQL 8.4의 접속 번호와 운영체제 스레드 번호", u: "https://dev.mysql.com/doc/refman/8.4/en/performance-schema-threads-table.html" }

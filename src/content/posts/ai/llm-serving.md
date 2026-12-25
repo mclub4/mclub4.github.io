@@ -11,7 +11,7 @@ tldr:
   - "요청끼리 캐시를 공유하지 않으면 각 요청의 입력과 답변 토큰 수를 더해 서버가 확보한 캐시 용량과 견줍니다."
 tags: [LLM, GPU 메모리, KV cache, vLLM, PagedAttention, TTFT]
 needs: [gpu-sharing]
-next: [stream-latency, liquid-cooling, p99]
+next: [stream-latency, liquid-cooling, p99, prefix-caching]
 sources:
   - { t: "Meta torchtune v0.6.1 소스 코드, Llama 3.1 8B 설정", u: "https://github.com/meta-pytorch/torchtune/blob/v0.6.1/torchtune/models/llama3_1/_model_builders.py#L21-L39" }
   - { t: "vLLM 논문, Efficient Memory Management for Large Language Model Serving with PagedAttention", u: "https://arxiv.org/pdf/2309.06180" }

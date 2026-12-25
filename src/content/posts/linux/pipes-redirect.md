@@ -11,7 +11,7 @@ tldr:
   - "처음에 1번이 화면을 가리키면 `2>&1 >b`에서 오류는 화면에 남습니다."
 tags: [Bash, 리다이렉션, 파일 디스크립터, 표준 오류, tee, pipefail]
 needs: [first-commands]
-next: [everything-is-a-file, exit-256]
+next: [everything-is-a-file, exit-256, pipe-buffering]
 sources:
   - { t: "Bash 매뉴얼, 리다이렉션과 파이프라인", u: "https://man7.org/linux/man-pages/man1/bash.1.html" }
   - { t: "GNU Coreutils 9.13 소스, cat의 오류 처리와 종료 코드", u: "https://raw.githubusercontent.com/coreutils/coreutils/v9.13/src/cat.c" }

@@ -11,7 +11,7 @@ tldr:
   - "다른 스레드가 키를 넣거나 지우는 동안에는 size()가 돌려주는 값이 실제 개수와 다를 수 있습니다. 한 키의 값을 읽고 바꿀 때는 merge나 compute로 한 번에 처리합니다."
 tags: [Java, ConcurrentHashMap, CAS, volatile, 동시성, OpenJDK]
 needs: [hashmap-inside]
-next: [red-black-tree]
+next: [red-black-tree, virtual-thread-pinning]
 sources:
   - { t: "OpenJDK jdk-25-ga 소스, ConcurrentHashMap.java", u: "https://github.com/openjdk/jdk/blob/jdk-25-ga/src/java.base/share/classes/java/util/concurrent/ConcurrentHashMap.java" }
   - { t: "Java SE 25 API, ConcurrentHashMap", u: "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html" }

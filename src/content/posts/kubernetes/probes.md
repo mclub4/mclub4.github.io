@@ -11,7 +11,7 @@ tldr:
   - "startup을 설정하면 처음 성공할 때까지 liveness와 readiness 검사를 미룹니다."
 tags: [liveness probe, readiness probe, startup probe, kubelet, 컨테이너 재시작]
 needs: [pod-status]
-next: [graceful-shutdown-502, retry-storm]
+next: [graceful-shutdown-502, retry-storm, health-check-fail-open]
 sources:
   - { t: "Kubernetes 문서: Liveness, Readiness, and Startup Probes", u: "https://kubernetes.io/docs/concepts/workloads/pods/probes/" }
   - { t: "Kubernetes 실습: Configure Liveness, Readiness and Startup Probes", u: "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/" }

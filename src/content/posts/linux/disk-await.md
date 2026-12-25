@@ -11,7 +11,7 @@ tldr:
   - "같은 크기의 쓰기 요청을 늘렸을 때 초당 쓰기량은 그대로인데 한 건에 걸리는 시간(w_await)이 길어지면 쓰기가 밀릴 수 있습니다."
 tags: [iostat, "%util", await, aqu-sz, diskstats, 디스크 사용률]
 needs: [load-average]
-next: [san-multipath, utilization-latency]
+next: [san-multipath, utilization-latency, network-disk-latency]
 sources:
   - { t: "sysstat 매뉴얼, iostat(1)의 장치별 통계와 옵션", u: "https://man7.org/linux/man-pages/man1/iostat.1.html" }
   - { t: "리눅스 커널 문서, I/O statistics fields", u: "https://docs.kernel.org/admin-guide/iostats.html" }
