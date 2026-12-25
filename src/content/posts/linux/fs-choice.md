@@ -4,7 +4,7 @@ description: "다음 달에 디스크 일부를 다른 서비스에 돌려줘야
 category: linux
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "RHEL 10에서 나중에 파일 시스템을 줄여야 한다면 마운트를 해제할 시간을 확보하고 ext4를 고릅니다."
   - "RHEL 10은 XFS 축소를 지원하지 않으므로 돌려줄 공간을 처음부터 별도 볼륨에 두는 방법도 있습니다."
@@ -75,6 +75,8 @@ rows:
 
 > [!WARNING]
 > [논리 볼륨을 줄이기 전](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/storage-shrinking_logical_volumes)에 데이터를 백업합니다. 볼륨부터 줄이면 끝에 있던 데이터를 잃을 수 있습니다. 파일 시스템을 먼저 줄이고, 그 크기보다 볼륨이 작아지지 않게 합니다.
+>
+> [lvreduce(8)](https://man7.org/linux/man-pages/man8/lvreduce.8.html)의 `--resizefs`를 붙이면 이 순서를 LVM이 지킵니다. 새 서버에서 `vg` 그룹의 `data` 볼륨에 ext4를 만들었다면 `sudo lvreduce --resizefs -L 40G vg/data`가 `resize2fs`로 파일 시스템을 먼저 줄인 뒤 볼륨을 40GiB로 줄입니다. 이때 필요하면 마운트를 해제하고 `fsck`도 실행합니다.
 
 ## 키울 때는 볼륨이 먼저입니다
 

@@ -4,7 +4,7 @@ description: "서버가 두 번 다 같은 주문 번호를 돌려줘도 주문�
 category: sre
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "결제 응답이 끊겼다면 결제 API가 멱등 키로 중복을 막아 주는 기간 안에만 같은 키와 같은 내용으로 다시 보냅니다."
   - "주문 서버는 요청 키에 고유 제약을 걸고 주문과 응답을 한 트랜잭션에 저장합니다."
@@ -39,8 +39,7 @@ SQLite에 표를 두 개 만듭니다. 주문표(`orders`)에는 주문 번호�
 예제는 [파이썬 3.15.3](https://www.python.org/downloads/release/python-3153/)과 [SQLite 3.55.0](https://www.sqlite.org/releaselog/3_55_0.html)을 기준으로 합니다. `sqlite3` 모듈의 `autocommit` 옵션을 쓰려면 `python3`가 3.12 이상이어야 합니다. 내 리눅스 PC의 Bash에서 빈 작업 폴더를 만들고 그 안에 `submit.py`를 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > submit.py <<'PY'
 import sqlite3
 import sys
@@ -76,7 +75,7 @@ db.close()
 PY
 ```
 
-실행할 때 `auto`를 주면 주문과 응답을 따로 확정합니다. 그 뒤에 두 번째 요청으로 보낼 상품을 적습니다. 출력의 처음 두 줄은 서버가 준비한 답입니다. 앱이 받지 못한 첫 답도 보입니다. 마지막 줄은 주문 번호순으로 읽은 주문표입니다.
+실행할 때 `auto`를 주면 주문과 응답을 따로 확정합니다. 그 뒤에 두 번째 요청으로 보낼 상품을 적습니다. 출력의 처음 두 줄은 서버가 앱에 돌려주려던 주문 번호입니다. 첫 줄은 연결이 끊겨 앱이 받지 못한 답입니다. 마지막 줄은 주문 번호순으로 읽은 주문표입니다.
 
 내 PC의 같은 작업 폴더에서 머그잔 주문을 두 번 보냅니다. 출력은 [SQLite의 번호 부여 규칙](https://www.sqlite.org/autoinc.html)과 [파이썬 공식 문서](https://docs.python.org/3.15/library/sqlite3.html)의 `fetchall()` 형식을 따른 예시입니다.
 
@@ -146,7 +145,7 @@ $ python3 submit.py tx 접시
 
 한 PC에서 두 프로그램이 같은 SQLite 파일에 주문을 쓴다고 해 봅니다. SQLite는 한 번에 한 연결에만 쓰기를 허용합니다. 먼저 쓰던 쪽이 주문을 확정하면 기다리던 쪽은 응답표에서 고유 제약에 걸립니다. 먼저 쓰던 쪽이 주문을 취소하면 기다리던 쪽이 주문을 넣을 수 있습니다.
 
-기다리던 쪽이 [제한 시간 안에 쓰기를 시작하지 못하면](https://www.sqlite.org/c3ref/busy_timeout.html) SQLite가 `SQLITE_BUSY` 오류를 냅니다. 이 오류만으로는 첫 주문이 성공했는지 알 수 없습니다. 앱에 잠시 뒤 같은 키로 다시 확인하라고 알립니다.
+기다리던 쪽이 [제한 시간 안에 쓰기를 시작하지 못하면](https://www.sqlite.org/c3ref/busy_timeout.html) SQLite가 `SQLITE_BUSY` 오류를 냅니다. 파이썬에서는 `sqlite3.OperationalError: database is locked` 예외로 보입니다. 이 오류만으로는 첫 주문이 성공했는지 알 수 없습니다. 앱에 잠시 뒤 같은 키로 다시 확인하라고 알립니다.
 
 ## 결제사에 보낸 요청도 한 번만 처리될까
 

@@ -4,7 +4,7 @@ description: "일반 계정으로 80번 포트를 열 수 있는 조건과 웹 �
 category: linux
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "일반 계정으로도 80번 포트를 열 수 있습니다."
   - "웹 서버가 쓰는 네트워크 네임스페이스에서 ip_unprivileged_port_start가 80 이하면 포트 권한이 필요 없습니다."
@@ -56,7 +56,7 @@ panels:
     steps:
       - 셸에서 직접 실행 | 포트 권한 없음
       - 서비스로 실행 | 포트 권한 있음
-foot: 셸에는 포트 권한이 없고, 일반 계정이 파일이나 서비스에 설정한 권한을 그대로 받는 경우입니다.
+foot: 일반 계정의 셸에 포트 권한이 없다고 가정한 비교입니다.
 ```
 
 다음은 일반 계정 `app`으로 웹 서버를 띄우는 서비스 설정의 일부입니다. [systemd 229](https://man7.org/linux/man-pages/man5/systemd.exec.5.html)부터 쓸 수 있고 리눅스 커널은 4.3 이상이어야 합니다.
@@ -73,13 +73,17 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 
 ## 실행 파일에 권한을 붙였다가 뺍니다
 
-기준값이 1024이고 80번이 비어 있는 테스트 서버를 씁니다. C 컴파일러와 libcap 도구가 필요합니다. `/tmp`를 `nosuid`로 마운트하면 실행 파일에 붙인 권한이 적용되지 않습니다. 이때는 다른 폴더를 씁니다.
+기준값이 1024이고 80번이 비어 있는 테스트 서버를 씁니다. C 컴파일러와 libcap 도구가 필요합니다. 폴더를 `nosuid`로 마운트하면 그 안의 실행 파일에 붙인 권한이 적용되지 않습니다. `/tmp`는 그렇게 마운트한 서버가 많아서 홈 폴더 아래에 작업 폴더를 만듭니다.
 
-테스트 서버에 일반 계정으로 로그인합니다. 웹 서버가 포트를 여는 부분만 만들어 봅니다.
+테스트 서버에 일반 계정으로 로그인합니다. 웹 서버가 포트를 여는 부분만 만들어 봅니다. 작업 폴더의 마운트 옵션에 `nosuid`가 있으면 스크립트가 멈춥니다.
 
 ```bash
-work=$(mktemp -d /tmp/port.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d "$HOME/port.XXXXXXXX") && cd "$work" && (
+set -e
+if findmnt -no OPTIONS -T . | grep -qw nosuid; then
+    echo "nosuid로 마운트된 폴더입니다: $work" >&2
+    exit 1
+fi
 cat > web.c <<'EOF'
 #include <arpa/inet.h>
 #include <errno.h>
@@ -112,7 +116,8 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOF
-cc -o web web.c || exit 1
+cc -o web web.c
+)
 ```
 
 테스트 서버의 같은 폴더에서 파일과 프로그램의 권한을 차례로 봅니다. `--caps`를 붙이면 권한만 찍고 끝납니다.
@@ -126,7 +131,13 @@ CapEff:	0000000000000000
 
 파일 이름만 나오면 붙어 있는 권한이 없습니다. `CapEff`는 지금 쓸 수 있는 권한을 16진수로 표시합니다. 권한마다 한 비트씩 차지합니다. 여기서는 전부 0입니다.
 
-두 값이 위와 같으면 테스트 서버의 같은 폴더에서 `./web`을 실행합니다. 프로그램은 서버 안에서만 쓰는 주소에 80번 포트를 열고 바로 끝납니다.
+두 값이 위와 같으면 테스트 서버의 같은 폴더에서 `./web`을 실행합니다. 프로그램은 서버 안에서만 쓰는 주소에 80번 포트를 열고 바로 끝납니다. 아래 출력은 `web.c`가 찍는 문자열 그대로입니다.
+
+```console
+$ ./web
+CapEff:	0000000000000000
+bind: EACCES
+```
 
 권한이 없어 `bind: EACCES`가 나올 때만 테스트 서버의 같은 폴더에서 다시 시도합니다. 괄호 안의 명령이 끝나면 `trap`이 파일의 권한을 지우고 다시 확인합니다.
 
@@ -139,9 +150,18 @@ CapEff:	0000000000000000
 )
 ```
 
+괄호 블록을 붙여 넣으면 아래처럼 네 줄이 나옵니다. 권한 표기는 [cap_to_text(3)](https://man7.org/linux/man-pages/man3/cap_to_text.3.html)의 예시(`cap_chown=ep`)와 같은 형식입니다.
+
+```text
+./web cap_net_bind_service=ep
+CapEff:	0000000000000400
+bind: 0
+./web
+```
+
 권한을 붙인 뒤에는 `getcap`에서 `cap_net_bind_service=ep`를 확인합니다. `p`는 실행할 때 받을 권한을 지정하고 `e`는 받은 권한을 바로 쓸 수 있게 합니다. [setcap -r](https://man7.org/linux/man-pages/man8/setcap.8.html)로 지운 뒤에는 파일 이름만 나와야 합니다.
 
-이번에는 파일을 바꾸지 않고 포트 권한만 켜 봅니다. 테스트 서버에서 일반 계정으로 `unshare`를 쓸 수 있다면 같은 폴더에서 실행합니다. 사용자와 네트워크를 분리한 뒤 `setpriv`로 권한을 넘깁니다. Ubuntu 24.04처럼 AppArmor가 사용자 네임스페이스 안에서 권한 사용을 막으면 결과가 다릅니다.
+이번에는 파일을 바꾸지 않고 포트 권한만 켜 봅니다. 테스트 서버에서 일반 계정으로 `unshare`를 쓸 수 있다면 같은 폴더에서 실행합니다. 사용자와 네트워크를 분리한 뒤 `setpriv`로 권한을 넘깁니다. Ubuntu는 [24.04부터](https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890) AppArmor가 사용자 네임스페이스 안의 권한 사용을 기본으로 막으므로 결과가 다릅니다.
 
 ```console
 $ unshare --map-current-user --net --keep-caps \
@@ -157,6 +177,8 @@ $ capsh --decode=0000000000000400
 | --- | --- | --- |
 | 권한을 받기 전 | `0000000000000000` | 실패, 오류 번호 [`EACCES`](https://man7.org/linux/man-pages/man2/bind.2.html) |
 | 포트 권한만 받은 뒤 | `0000000000000400` | 성공, 반환값 0 |
+
+실습이 끝나면 같은 셸에서 `cd ~ && rm -r -- "$work"`로 작업 폴더를 지웁니다.
 
 ## 지금 웹 서버가 가진 권한은 어디서 볼까
 
@@ -199,7 +221,7 @@ $ grep -H '^CapEff:' /proc/"$pid"/task/*/status
   value: "80"
 ```
 
-컨테이너의 `capabilities.add`에 `NET_BIND_SERVICE`를 넣어도 [일반 계정은 권한을 못 받을 수 있습니다](https://github.com/kubernetes/enhancements/blob/master/keps/sig-security/2763-ambient-capabilities/README.md). 컨테이너 안에서 웹 서버의 `CapEff`를 확인합니다.
+컨테이너의 `capabilities.add`에 `NET_BIND_SERVICE`를 넣어도 [일반 계정은 권한을 못 받을 수 있습니다](https://github.com/kubernetes/enhancements/blob/f14d7a29aef265cbe175e3fc7108366015163004/keps/sig-security/2763-ambient-capabilities/README.md). 컨테이너 안에서 웹 서버의 `CapEff`를 확인합니다.
 
 `allowPrivilegeEscalation: false`는 커널의 `no_new_privs`를 켭니다. 실행 직전의 권한 목록(`CapPrm`)에 없는 권한은 파일에 붙여도 [새로 얻을 수 없습니다](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c#L910-L928).
 

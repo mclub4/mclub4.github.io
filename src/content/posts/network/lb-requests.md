@@ -4,7 +4,7 @@ description: "파일 변환과 조회를 두 서버에 번갈아 보낼 때와 �
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "두 서버가 같은 수의 요청을 받아도 오래 걸리는 파일 변환을 한쪽이 다 맡으면 그쪽에만 일이 쌓일 수 있습니다."
   - "한 서버가 먼저 일을 마치면 진행 중인 요청 수를 비교해 비어 있는 서버로 다음 요청을 보낼 수 있습니다."
@@ -26,7 +26,7 @@ sources:
 
 [HTTP 요청마다 서버를 고르는 로드밸런서](/posts/l4-l7/)로 Envoy 1.40.2를 씁니다. Envoy는 요청을 보낼 서버를 묶어 관리합니다. 이 묶음을 클러스터라고 합니다. 여기서는 `files` 클러스터에 서버 A와 B가 있습니다.
 
-Envoy의 관리 화면에서 `/clusters`를 열면 서버별 통계가 나옵니다. [공식 예제](https://www.envoyproxy.io/docs/envoy/v1.40.2/start/quick-start/admin)처럼 관리 주소가 `localhost:9901`이라고 가정합니다. 이미 운영 중인 Envoy에서 확인할 때는 주소와 클러스터 이름을 해당 환경에 맞춥니다.
+Envoy의 관리 화면에서 `/clusters`를 열면 서버별 통계가 나옵니다. [공식 예제](https://www.envoyproxy.io/docs/envoy/v1.40.2/start/quick-start/admin)처럼 관리 주소가 `localhost:9901`이라고 가정합니다. 관리 주소로는 설정을 바꾸는 요청도 받으므로 외부에 열지 않습니다. 이미 운영 중인 Envoy에서 확인할 때는 주소와 클러스터 이름을 해당 환경에 맞춥니다.
 
 두 서버의 누적 요청 수가 0일 때부터 네 건만 보냈다고 해 봅니다. 첫 요청을 보내고 8초 뒤에 Envoy가 실행 중인 서버에서 통계를 확인합니다. 아래는 첫 번째 그림의 요청 수를 [Envoy의 출력 형식](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/server/admin/clusters_handler.cc#L274-L289)에 맞춰 표시한 예시입니다.
 
@@ -98,7 +98,7 @@ foot: 6초에 조회가 오기 직전에는 두 서버가 파일을 하나씩 �
 
 6초에 두 번째 조회가 들어옵니다. 두 서버에 한 건씩 남아 있어 이번에는 A로 보냅니다. A에서 차례가 오기까지 `10 - 6 = 4`초가 걸립니다. 같은 한 건이라도 B를 골랐다면 `14 - 6 = 8`초를 기다렸을 겁니다.
 
-이번에도 누적 요청 수는 0에서 시작합니다. 첫 요청을 보내고 8초 뒤에 Envoy 서버에서 같은 명령을 실행합니다. 아래는 두 번째 그림의 요청 수를 [Envoy의 출력 형식](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/server/admin/clusters_handler.cc#L274-L289)에 맞춰 표시한 예시입니다.
+이번에도 누적 요청 수는 0에서 시작합니다. 첫 요청을 보내고 8초 뒤에 Envoy 서버에서 같은 명령을 실행합니다. 아래는 두 번째 그림의 요청 수를 앞과 같은 형식으로 표시한 예시입니다.
 
 ```console
 $ curl -fsS http://localhost:9901/clusters | grep -E '^files::.*::rq_(active|total)::'
@@ -119,6 +119,27 @@ Envoy에서 진행 중인 요청 수를 보고 서버를 고르는 방식이 `le
 이때 [같은 서버를 두 번 뽑을 수도 있습니다](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/extensions/load_balancing_policies/least_request/least_request_lb.cc#L126-L148). 4초 시점에 후보가 A와 B뿐이라면 두 번 다 A가 나올 확률은 `1/2 × 1/2 = 1/4`입니다. 그러면 B가 비어 있어도 두 번째 변환은 A가 맡습니다.
 
 [Envoy 1.30.0부터](https://www.envoyproxy.io/docs/envoy/v1.40.2/version_history/v1.30/v1.30.0) `selection_method`에 `FULL_SCAN`을 지정할 수 있습니다. 두 번째 그림처럼 모든 후보의 `rq_active`를 비교합니다. `rq_active`가 가장 작은 서버가 여럿이면 [그중 하나를 무작위로 고릅니다](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/extensions/load_balancing_policies/least_request/least_request_lb.cc#L82-L124).
+
+정적 설정 파일을 쓰는 Envoy라면 Envoy 서버에서 바꾸기 전 파일을 빈 작업 폴더에 복사해 둡니다. 그다음 `files` 클러스터에 아래 `load_balancing_policy`를 넣습니다. 이름과 타입은 [Least Request 설정 문서](https://www.envoyproxy.io/docs/envoy/v1.40.2/api-v3/extensions/load_balancing_policies/least_request/v3/least_request.proto)의 것입니다.
+
+```yaml
+- name: files
+  load_balancing_policy:
+    policies:
+    - typed_extension_config:
+        name: envoy.load_balancing_policies.least_request
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.load_balancing_policies.least_request.v3.LeastRequest
+          selection_method: FULL_SCAN
+```
+
+[`--mode validate`](https://www.envoyproxy.io/docs/envoy/v1.40.2/operations/cli)는 설정만 검사하고 끝나며, 문제가 없으면 종료 코드 0입니다. 같은 서버에서 검사를 통과한 뒤에 평소 쓰는 방법으로 Envoy를 다시 시작합니다.
+
+```bash
+envoy --mode validate -c /etc/envoy/envoy.yaml
+```
+
+다시 시작한 뒤 앞과 같은 순서로 요청 네 건을 보내고 8초 뒤에 같은 `/clusters` 명령을 실행합니다. 두 번째 그림처럼 B의 `rq_active`가 1이면 비어 있던 B가 두 번째 변환을 받은 것입니다. 되돌릴 때는 복사해 둔 파일을 제자리에 놓고 같은 검사와 재시작을 합니다. 확인이 끝나면 복사본을 둔 작업 폴더를 지웁니다.
 
 ## NGINX의 least_conn은 무엇을 셀까
 

@@ -4,7 +4,7 @@ description: "외부 저장소의 변경 기록과 ExternalSecret의 refreshTime
 category: kubernetes
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "외부 값만 바꾼 경우 ESO가 값을 다시 읽으려면 정책이 `Periodic`이고 조회 간격이 0보다 커야 합니다. ESO는 그 간격이 지난 뒤 정기 조회가 허용된 시간에 값을 다시 읽습니다."
   - "ESO v3.0.0의 `refreshTime`은 마지막으로 성공한 동기화의 시작 시각입니다. 이 시각은 외부 값을 바꾸기 전일 수 있습니다."
@@ -54,11 +54,11 @@ ESO v3.0.0은 [작업을 시작할 때](https://github.com/external-secrets/exte
 
 ## 외부에서 바꾼 뒤 ESO가 다시 읽었을까
 
-먼저 외부 저장소에서 **새 비밀번호가 현재 버전이 된 시각**을 찾습니다. AWS Secrets Manager는 현재 버전에 `AWSCURRENT`라는 표시를 붙입니다. [저장과 동시에](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_PutSecretValue.html) 이 표시가 붙었다면 해당 버전의 [생성 시각](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_SecretVersionsListEntry.html)을 봅니다. 새 버전을 미리 만들어 두고 [표시를 나중에 옮겼다면](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_UpdateSecretVersionStage.html) [CloudTrail 기록](https://docs.aws.amazon.com/secretsmanager/latest/userguide/monitoring-cloudtrail.html)에서 그 시각을 확인합니다.
+먼저 외부 저장소에서 **새 비밀번호가 현재 버전이 된 시각**을 찾습니다. AWS Secrets Manager는 현재 버전에 `AWSCURRENT`라는 표시를 붙입니다. 저장과 동시에 이 표시가 붙었다면 해당 버전의 [생성 시각](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_SecretVersionsListEntry.html)을 봅니다. 새 버전을 미리 만들어 두고 표시를 나중에 옮겼다면 [CloudTrail 기록](https://docs.aws.amazon.com/secretsmanager/latest/userguide/monitoring-cloudtrail.html)에서 그 시각을 확인합니다.
 
 앞의 출력을 본 직후에 비밀번호를 바꿨다고 해 봅니다. 내 PC에서 같은 명령으로 다시 조회해도 `Refresh Time`이 21시 6분 47초입니다. 그러면 화면에 보이는 `True`는 옛 비밀번호를 쓰던 때의 기록입니다.
 
-ESO는 [외부 저장소에 물어봐야](https://external-secrets.io/v3.0.0/guides/ownership-deletion-policy/) 값이 바뀐 줄 압니다. 같은 출력의 `Spec`에서 `Refresh Policy`와 `Refresh Interval`을 찾습니다. [ESO v0.16.0부터](https://github.com/external-secrets/external-secrets/releases/tag/v0.16.0) `spec.refreshPolicy`로 다시 읽을 조건을 정합니다. 이 항목을 생략하면 `Periodic`입니다.
+ESO는 외부 저장소에 물어봐야 값이 바뀐 줄 압니다. 같은 출력의 `Spec`에서 `Refresh Policy`와 `Refresh Interval`을 찾습니다. [ESO v0.16.0부터](https://github.com/external-secrets/external-secrets/releases/tag/v0.16.0) `spec.refreshPolicy`로 다시 읽을 조건을 정합니다. 이 항목을 생략하면 `Periodic`입니다.
 
 첫 동기화가 끝난 뒤 대상 Secret은 그대로 두고 [두 경우를 비교합니다](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L1353-L1406). 오른쪽 열에서는 `db-sync`에 부가 정보를 적는 주석(annotation)도 바꿉니다.
 
@@ -73,7 +73,13 @@ ESO는 [외부 저장소에 물어봐야](https://external-secrets.io/v3.0.0/gui
 
 `OnChange`에서는 ESO가 `db-sync`의 변경 여부를 확인합니다. [ESO 시험 코드](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller_test.go#L3483-L3539)에서는 주석이나 `spec`이 바뀌면 다시 읽어야 한다고 판정합니다. 반면 [`refreshTime`만 바꾸는 시험](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller_test.go#L3300-L3313)에서는 새 작업을 예약하지 않습니다. 이렇게 하면 성공 시각을 기록할 때마다 외부 값을 다시 읽는 일을 막을 수 있습니다.
 
-`CreatedOnce`의 ‘한 번’은 ExternalSecret 하나를 기준으로 셉니다. 같은 이름으로 새로 만들면 처음부터 동기화합니다. 기존 ExternalSecret을 그대로 둬도 예외가 있습니다. ESO가 `creationPolicy: Owner`로 관리하던 Secret이 [사라지거나 데이터가 바뀌면](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L1408-L1431) `CreatedOnce`여도 [다시 동기화합니다](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L384-L395).
+`CreatedOnce`의 ‘한 번’은 ExternalSecret 하나를 기준으로 셉니다. 그래도 다시 동기화하는 경우가 두 가지 있습니다. 첫째, 같은 이름으로 ExternalSecret을 새로 만들면 처음부터 동기화합니다. 둘째, ESO가 `creationPolicy: Owner`로 관리하던 Secret이 [사라지거나 데이터가 바뀌면](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L1408-L1431) [다시 동기화합니다](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L384-L395).
+
+지금 바로 다시 읽게 하려면 [ESO FAQ](https://external-secrets.io/v3.0.0/introduction/faq/)처럼 주석을 바꿉니다. 표의 오른쪽 열에 해당하므로 `Periodic`에서 간격이 0보다 크거나 `OnChange`일 때 다시 읽습니다.
+
+```bash
+kubectl -n shop annotate externalsecret db-sync force-sync="$(date +%s)" --overwrite
+```
 
 ## 비밀번호와 버전 이름을 한 파일에 담습니다
 
@@ -89,8 +95,7 @@ ESO는 [외부 저장소에 물어봐야](https://external-secrets.io/v3.0.0/gui
 내 PC의 같은 Bash에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 다음 설정을 `sync.yaml`로 저장합니다. ESO가 [현재 버전](https://external-secrets.io/v3.0.0/provider/aws-secrets-manager/)의 JSON 전체를 `db-login`의 `login` 항목에 넣습니다.
@@ -109,7 +114,7 @@ spec:
       remoteRef: {key: shop/db-password, version: AWSCURRENT}
 ```
 
-같은 폴더에 파드 설정을 `orders.yaml`로 저장합니다. [Secret을 폴더째 연결하면](https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/) `login` 항목이 `/db/login` 파일로 보입니다. [파이썬 앱](https://hub.docker.com/_/python/tags?name=slim)은 파일을 열어 버전 이름만 [바로 출력합니다](https://docs.python.org/3/using/cmdline.html#cmdoption-u). 다음에 열 때까지 [60초](https://docs.python.org/3/library/time.html#time.sleep)를 기다립니다.
+같은 폴더에 파드 설정을 `orders.yaml`로 저장합니다. [Secret을 폴더째 연결하면](https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/) `login` 항목이 `/db/login` 파일로 보입니다. 파이썬 앱은 파일을 열어 버전 이름만 바로 출력하고(`-u`), 다음에 열 때까지 60초를 기다립니다.
 
 ```yaml
 apiVersion: v1
@@ -135,18 +140,18 @@ spec:
       secret: {secretName: db-login}
 ```
 
-내 PC의 같은 폴더에서 두 자원을 만들 권한이 있는 계정으로 실행합니다. [kubectl의 생성 메시지](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/kubectl/pkg/cmd/create/create.go#L85)와 [이름 출력 형식](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/cli-runtime/pkg/printers/name.go#L111-L131)을 따른 예시입니다.
+내 PC의 같은 폴더에서 두 자원을 만들 권한이 있는 계정으로 실행합니다. 첫 명령에서 오류가 나면 둘째 명령으로 넘어가지 않습니다. [kubectl의 생성 메시지](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/kubectl/pkg/cmd/create/create.go#L85) 형식을 따른 예시입니다.
 
 ```console
-$ kubectl create -f sync.yaml || exit 1
+$ kubectl create -f sync.yaml
 externalsecret.external-secrets.io/db-sync created
-$ kubectl create -f orders.yaml || exit 1
+$ kubectl create -f orders.yaml
 pod/orders created
 ```
 
 파드가 뜨면 내 PC에서 `kubectl -n shop logs orders --tail=1`로 `spring`이 찍혔는지 확인합니다. 그다음 [시험용 저장소에서](https://docs.aws.amazon.com/secretsmanager/latest/userguide/manage_update-secret-value.html) 비밀번호와 `revision`을 함께 바꿉니다. 새 이름은 `summer`입니다.
 
-ESO의 조회 간격도 1분이고 앱이 기다리는 시간도 1분입니다. 두 작업이 동시에 시작한다는 보장은 없습니다. 게다가 Secret이 바뀌고 나서 파드의 파일이 바뀌기까지도 시간이 걸립니다.
+ESO의 조회 간격도 1분이고 앱이 기다리는 시간도 1분입니다. 두 작업이 동시에 시작한다는 보장은 없습니다. 게다가 Secret이 바뀌고 나서 파드의 파일이 바뀌기까지도 시간이 걸립니다. kubelet은 주기적으로 Secret을 다시 확인하므로, 파일에는 [kubelet 동기화 주기와 캐시 전파 지연을 더한 만큼](https://kubernetes.io/docs/concepts/configuration/secret/#using-secrets-as-files-from-a-pod) 늦게 반영됩니다.
 
 ```timeline
 title: 앱이 파일을 조금 일찍 다시 연 경우
@@ -165,9 +170,9 @@ events:
 > [!WARNING]
 > 아래 첫 조회는 버전 이름만 출력해도 비밀번호가 든 Secret을 내 PC로 가져옵니다. 시험용 값으로만 확인합니다. 비밀번호나 JSON 전체를 로그에 남기지 않습니다.
 
-Secret과 로그를 조회하고 파드 안에서 명령을 실행할 권한이 필요합니다. 먼저 내 PC의 파이썬 3으로 Secret의 [Base64 인코딩](https://docs.python.org/3/library/base64.html)을 풉니다. 그다음 `kubectl exec`로 파드 안에서 파일을 새로 엽니다. 마지막으로 앱의 최근 기록 한 줄을 가져옵니다.
+Secret과 로그를 조회하고 파드 안에서 명령을 실행할 권한이 필요합니다. 먼저 내 PC의 파이썬 3으로 Secret의 Base64 인코딩을 풉니다. 그다음 `kubectl exec`로 파드 안에서 파일을 새로 엽니다. 마지막으로 앱의 최근 기록 한 줄을 가져옵니다.
 
-내 PC의 같은 Bash에서 세 곳의 버전 이름을 비교합니다. 그림에서 파일이 바뀐 직후를 [kubectl의 출력 형식](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/)과 [파이썬의 JSON 읽기](https://docs.python.org/3/library/json.html)에 맞춰 쓴 예시입니다.
+내 PC의 같은 Bash에서 세 곳의 버전 이름을 비교합니다. 그림에서 파일이 바뀐 직후를 kubectl과 파이썬의 출력 형식에 맞춰 쓴 예시입니다.
 
 ```console
 $ decode='import base64,json,sys; data = base64.b64decode(sys.stdin.read())'
@@ -185,7 +190,7 @@ spring
 
 여기서는 파일까지 `summer`입니다. **앱이 마지막으로 읽은 값만 `spring`입니다.** 내 PC에서 `kubectl -n shop logs orders --timestamps`로 [각 줄에 시각을 붙입니다](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/). `spring`이 찍힌 시각이 `refreshTime`보다 늦어도 그때 파일까지 바뀌었다고 단정할 수 없습니다.
 
-시작할 때만 파일을 읽는 앱은 계속 `spring`을 씁니다. 위 앱은 다음 차례에 파일을 다시 엽니다. 그 뒤 내 PC에서 같은 명령으로 확인합니다. 위 코드가 [표준 출력에 남긴 값](https://docs.python.org/3/library/functions.html#print)을 `kubectl logs`로 읽은 예시입니다.
+시작할 때만 파일을 읽는 앱은 계속 `spring`을 씁니다. 위 앱은 다음 차례에 파일을 다시 엽니다. 그 뒤 내 PC에서 같은 명령으로 확인합니다. 위 코드가 표준 출력에 남긴 값을 `kubectl logs`로 읽은 예시입니다.
 
 ```console
 $ kubectl -n shop logs orders --tail=1
@@ -193,3 +198,5 @@ summer
 ```
 
 이제 시험용 앱도 새 비밀번호가 든 파일을 읽었습니다. 실제 주문 앱에서는 그 비밀번호로 데이터베이스에 새로 접속했는지까지 확인합니다.
+
+실습이 끝나면 내 PC에서 `kubectl -n shop delete pod orders`와 `kubectl -n shop delete externalsecret db-sync`를 실행합니다. `creationPolicy: Owner`라서 `db-login`도 함께 지워집니다. AWS의 시험용 비밀 `shop/db-password`도 지웁니다. [기본 설정이면 30일](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_DeleteSecret.html) 동안 복구할 수 있는 상태로 남았다가 완전히 삭제됩니다.

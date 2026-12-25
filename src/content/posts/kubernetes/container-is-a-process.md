@@ -4,14 +4,14 @@ description: "컨테이너 안에서 띄운 nginx가 바깥에서도 보이는 �
 category: kubernetes
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "리눅스 서버에서 Docker Engine으로 직접 띄운 nginx는 서버의 프로세스 목록에도 나옵니다."
   - "기본 설정으로 공식 nginx 이미지를 실행하면 master의 프로세스 번호(PID)는 컨테이너 안에서 1이고 서버에서는 다른 번호입니다."
   - "가상 머신은 각자 커널을 부팅하지만 이 컨테이너는 서버의 리눅스 커널을 함께 씁니다."
 tags: [Docker, 컨테이너, PID, namespace, cgroup, 가상 머신]
 needs: [first-commands]
-next: [namespaces, image-layers, pod-deployment-service]
+next: [pod-unit, container-pid1, namespaces, image-layers]
 sources:
   - { t: "Google Cloud: 호스트에서 본 nginx의 ps 출력", u: "https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/connectivity-issues-in-cluster" }
   - { t: "Linux 매뉴얼: pid_namespaces(7)", u: "https://man7.org/linux/man-pages/man7/pid_namespaces.7.html" }
@@ -20,21 +20,21 @@ sources:
   - { t: "Docker: 컨테이너와 가상 머신, 이미지", u: "https://docs.docker.com/learn/content/what-is-a-container/" }
 ---
 
-웹 서버 프로그램인 nginx를 Docker로 띄웠습니다. 리눅스 서버에 직접 설치하지 않고 컨테이너 안에서만 실행했습니다. 그런데 서버에서 실행 중인 프로그램 목록을 열어 보니 nginx가 두 줄이나 나옵니다. 바깥에서도 누가 띄운 걸까요?
+웹 서버 프로그램인 nginx를 Docker로 띄웠습니다. 리눅스 서버에 직접 설치하지 않고 컨테이너 안에서만 실행했습니다. 그런데 서버에서 실행 중인 프로그램 목록을 열어 보니 nginx가 여러 줄 나옵니다. 바깥에서도 누가 띄운 걸까요?
 
-## 두 줄은 무슨 관계일까
+## 여러 줄은 무슨 관계일까
 
-두 줄 모두 같은 컨테이너에서 실행 중인 nginx입니다. 실행 중인 프로그램을 프로세스라고 합니다. 커널은 프로세스에 번호를 붙이고 CPU와 메모리를 나눠 주는 운영체제의 핵심입니다.
+모든 줄이 같은 컨테이너에서 실행 중인 nginx입니다. 실행 중인 프로그램을 프로세스라고 합니다. 커널은 프로세스에 번호를 붙이고 CPU와 메모리를 나눠 주는 운영체제의 핵심입니다.
 
 컨테이너를 돌리는 컴퓨터를 호스트라고 합니다. 실습에는 리눅스 커널 4.1 이상인 서버를 씁니다. Docker 명령은 이 서버에서 직접 돌아가는 Docker Engine에 연결해야 합니다. Docker Desktop은 리눅스에서도 가상 머신 안에 컨테이너를 띄웁니다. 이때 nginx가 보이는 호스트는 그 가상 머신입니다.
 
 컨테이너 이름은 `web`으로 정합니다. 이미 쓰는 이름이면 아래 명령과 뒤의 `docker inspect`에서 같은 새 이름을 씁니다. 호스트에서 Docker를 쓸 수 있는 계정으로 터미널을 두 개 엽니다. 첫 번째 터미널에서 아래 명령을 실행하고 그대로 둡니다.
 
 ```bash
-docker run --rm --name web nginx
+docker run --rm --name web nginx:1.30.9
 ```
 
-`nginx`는 프로그램과 설정 파일을 묶어 둔 공식 이미지의 이름입니다. `--rm`은 실행이 끝나면 컨테이너를 지우라는 뜻입니다.
+`nginx`는 프로그램과 설정 파일을 묶어 둔 공식 이미지의 이름이고, `1.30.9`는 판을 고정하는 태그입니다. `--rm`은 실행이 끝나면 컨테이너를 지우라는 뜻입니다.
 
 호스트의 두 번째 터미널에서 `ps -C nginx`로 이름이 nginx인 프로세스만 골라 봅니다. 아래는 Google Cloud 문서에 실린 호스트의 출력에서 세 열만 추린 예시입니다.
 
@@ -48,7 +48,7 @@ $ ps -C nginx -o pid=,ppid=,args=
 
 첫째 줄의 `master`가 설정을 읽고 둘째 줄의 `worker`를 띄웠습니다. 웹 요청은 이 worker가 처리합니다.
 
-worker 수는 nginx 설정에 따라 달라집니다. 컨테이너 하나를 띄워도 그 안에서 프로세스가 여럿 돌 수 있습니다.
+공식 이미지의 설정은 [`worker_processes auto;`](https://github.com/nginx/pkg-oss/blob/1.30.9-1/debian/debian/nginx.conf#L3)라서 worker가 CPU 코어 수만큼 생깁니다. 위 출력은 worker가 하나인 예입니다. 컨테이너 하나를 띄워도 그 안에서 프로세스가 여럿 돌 수 있습니다.
 
 ## 안에서는 몇 번일까
 
@@ -78,7 +78,7 @@ NStgid:	1283263	1
 
 ## 번호 말고 무엇을 나눌까
 
-namespace는 프로세스에 무엇이 보일지 정합니다. 호스트의 `ps`에는 컨테이너 안의 nginx까지 나옵니다. 반대로 컨테이너 안에서 프로세스 목록을 보면 바깥 터미널에서 명령을 받는 프로그램인 셸은 보이지 않습니다.
+namespace는 프로세스에 무엇이 보일지 정합니다. 호스트의 `ps`에는 컨테이너 안의 nginx까지 나옵니다. 반대로 [컨테이너 안의 프로세스에게는](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html) 바깥 터미널의 셸 같은 호스트의 다른 프로세스가 보이지 않습니다.
 
 얼마나 쓸 수 있는지는 cgroup으로 정합니다. cgroup은 프로세스를 묶어서 자원 사용량을 세고 제한하는 리눅스 기능입니다. master와 worker를 묶으면 두 프로세스의 전체 메모리 사용량을 제한할 수 있습니다. 앞의 명령처럼 한도를 지정하지 않으면 [Docker는 메모리 상한을 따로 두지 않습니다](https://docs.docker.com/engine/containers/resource_constraints/).
 

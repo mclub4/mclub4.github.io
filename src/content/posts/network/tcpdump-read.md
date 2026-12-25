@@ -62,7 +62,7 @@ options [...],        TCP 옵션 (여기서는 생략)
 length 0              실어 보낸 데이터의 바이트 수
 ```
 
-커널은 패킷을 받은 시각을 서버 시계로 기록합니다.
+커널은 패킷을 주고받은 시각을 서버 시계로 기록합니다.
 
 `>` 왼쪽이 출발지, 오른쪽이 목적지입니다. 주소에서 마지막 점 뒤의 숫자가 포트 번호입니다. 그래서 같은 연결의 답장은 두 주소의 자리가 바뀌어 찍힙니다.
 
@@ -107,10 +107,10 @@ tcpdump는 연결에서 처음 본 패킷과 SYN 패킷의 번호를 기준으�
 
 FIN도 SYN처럼 순서 번호 하나를 씁니다. 클라이언트가 `seq 203`으로 FIN을 보내면 서버는 `ack 204`로 답합니다.
 
-[닫힌 포트에 SYN이 오면](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.10.7.1) 상대방의 TCP는 RST와 ACK를 함께 보내 연결을 거절합니다. 이때 출력에 `[R.]`이 보입니다. 방화벽이나 서버의 포트 설정을 확인합니다. 시간 초과와 구분하는 법은 [refused와 timeout 글](/posts/refused-vs-timeout/)에서 설명합니다.
+[닫힌 포트에 SYN이 오면](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.10.7.1) 상대방의 TCP는 RST와 ACK를 함께 보내 연결을 거절합니다. 이때 출력에 `[R.]`이 보입니다. 방화벽이나 서버의 포트 설정을 확인합니다. 시간 초과와 구분하는 법은 [refused와 timeout 글](/posts/refused-vs-timeout/)에서 설명합니다. 도입부처럼 맺어진 연결이 가끔 끊긴다면 연결 중간에 `[R]`이나 `[R.]`이 있는지 찾고, 그 줄의 출발지로 어느 쪽이 끊었는지 봅니다.
 
 > [!WARNING]
-> `win`은 패킷을 보낸 쪽이 더 받을 수 있는 데이터의 양입니다. tcpdump는 헤더 값을 그대로 보여 주므로 배율을 빼고 계산하면 실제보다 작게 나올 수 있습니다.
+> `win`은 패킷을 보낸 쪽이 더 받을 수 있는 데이터의 양입니다. tcpdump는 헤더 값을 그대로 보여 주므로 배율을 곱하지 않으면 실제보다 작게 나옵니다.
 >
 > 위 연결에서는 양쪽 모두 SYN에 창 크기 배율 옵션 `wscale 2`를 넣었습니다. 이때 SYN이 아닌 패킷의 `win` 값에는 2²(4)를 곱합니다. `win 8192`는 `8192 × 4 = 32768`바이트입니다.
 
@@ -124,8 +124,8 @@ FIN도 SYN처럼 순서 번호 하나를 씁니다. 클라이언트가 `seq 203`
 
 `web-01`에서 클라이언트 한 대와 주고받는 HTTPS 패킷만 골라 봅니다. `host`로 출발지나 목적지 주소를 지정하고 `and`로 포트 조건을 잇습니다.
 
-```console
-$ sudo tcpdump -i any -n -c 100 'host 192.0.2.10 and tcp port 443'
+```bash
+sudo tcpdump -i any -n -c 100 'host 192.0.2.10 and tcp port 443'
 ```
 
 공유하거나 다시 볼 패킷은 파일로 저장합니다. 일부 배포판에서 tcpdump는 계정을 바꾼 뒤 파일을 엽니다. 이 계정은 내 폴더에 쓰지 못할 수 있습니다.
@@ -133,7 +133,7 @@ $ sudo tcpdump -i any -n -c 100 'host 192.0.2.10 and tcp port 443'
 `web-01`에서 빈 작업 폴더를 만듭니다. `-w -`를 쓰면 tcpdump는 패킷을 요약하지 않고 표준 출력으로 보냅니다. 내 셸에서 `>`로 이 출력을 파일에 저장합니다.
 
 ```bash
-work=$(mktemp -d /tmp/capture.XXXXXXXX) || exit 1
+work=$(mktemp -d /tmp/capture.XXXXXXXX) &&
 sudo tcpdump -i any -c 100 -w - 'host 192.0.2.10 and tcp port 443' \
   > "$work/web.pcap"
 ```
@@ -152,3 +152,6 @@ Warning: interface names might be incorrect
 `LINUX_SLL2`는 `-i any`로 캡처할 때 쓰는 링크 형식입니다. 파일에는 랜카드 번호만 남습니다. tcpdump는 파일을 읽는 서버에서 번호에 맞는 이름을 찾습니다. 그래서 원래 이름과 다를 수 있다는 경고가 나옵니다.
 
 파일을 내 PC로 복사해 Wireshark에서 열면 같은 패킷을 항목별로 펼쳐 볼 수 있습니다.
+
+> [!WARNING]
+> 캡처 파일에는 IP 주소와 포트뿐 아니라 패킷 안의 데이터도 그대로 남습니다. 암호화하지 않은 HTTP라면 쿠키와 인증 헤더까지 들어 있습니다. 파일을 남에게 보내기 전에 어떤 연결이 들어 있는지 확인하고, 다 본 파일은 `rm -r "$work"`로 작업 폴더째 지웁니다.

@@ -4,7 +4,7 @@ description: "sudoers에 서비스 이름까지 적고, 다른 서비스를 재�
 category: security
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "sudoers에 운영자 계정과 서버를 지정하고, 관리자 권한으로 실행할 명령을 `(root) /usr/bin/systemctl restart worker.service`로 한정합니다."
   - "`visudo -c`로 설정을 검사한 뒤 `sudo -l`로 그룹에서 받은 권한까지 살펴보고, 다른 서비스의 재시작과 `worker.service`의 중지가 거절되는지 확인합니다."
@@ -61,8 +61,7 @@ ubuntu web-01 = (root) /usr/bin/systemctl restart worker.service
 `/etc/sudoers`의 `@includedir /etc/sudoers.d`는 이 폴더의 규칙도 함께 읽으라는 뜻입니다. 이때 이름에 점이 든 파일은 건너뜁니다. PC의 새 Bash 셸에서 빈 작업 폴더를 만들고 규칙을 `worker-restart`에 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > worker-restart <<'EOF'
 ubuntu web-01 = (root) /usr/bin/systemctl restart worker.service
 EOF
@@ -97,7 +96,7 @@ COPY --chmod=0644 worker.service /etc/systemd/system/worker.service
 COPY --chmod=0644 worker.env /opt/queue/worker.env
 COPY --chmod=0755 worker /opt/queue/worker
 EOF
-image=$(docker build -q .) || exit 1
+image=$(docker build -q .) &&
 docker run --rm -it --hostname web-01 "$image" bash
 ```
 
@@ -169,6 +168,8 @@ drwxr-xr-x root:root /opt/queue
 마지막 네 줄에서 쓰기 권한(`w`)은 소유자인 `root`에만 있습니다. `worker`를 직접 고칠 수 없어도 `/opt/queue`에서 파일을 교체할 수 있다면 실행할 코드가 바뀝니다. 그래서 위에서 생략한 줄까지 [상위 폴더의 권한](/posts/permissions/)을 하나씩 봅니다.
 
 컨테이너의 셸에서 `exit`를 입력하면 실습용 컨테이너가 사라집니다.
+
+실제 서버에서는 `COPY` 대신 `sudo visudo -f /etc/sudoers.d/worker-restart`로 규칙 파일을 만듭니다. [visudo](https://manpages.debian.org/trixie/sudo/visudo.8.en.html)는 저장할 때 문법을 검사하고, 오류가 있으면 저장하기 전에 어떻게 할지 묻습니다. 작업 전에 다른 터미널에 root 셸을 하나 열어 둡니다. sudoers를 잘못 고쳐 sudo를 쓸 수 없게 되어도 그 셸에서 되돌릴 수 있습니다. 저장한 뒤 앞의 `visudo -c`와 `sudo -l -U ubuntu`로 같은 결과가 나오는지 봅니다. 되돌릴 때는 열어 둔 root 셸에서 그 파일을 지웁니다.
 
 실제 서버에서는 관리자가 `systemctl cat worker.service`로 기본 설정과 추가 설정 파일을 찾습니다. 이 명령은 디스크에 저장된 내용을 보여 줍니다. 설정을 고친 뒤 systemd가 다시 읽기 전이라면 현재 적용된 내용과 다를 수 있습니다.
 

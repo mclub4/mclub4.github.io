@@ -4,7 +4,7 @@ description: "같은 서버에서 Redis와 MongoDB가 큰 페이지를 쓰는지
 category: linux
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Redis는 저장 중에 응답이 늦어질 수 있어 THP를 끄라고 권합니다."
   - "MongoDB는 8.0부터 x86_64와 ARM64 리눅스에서 CPU의 주소 변환 부담을 줄이려고 THP를 켜라고 권합니다."
@@ -59,8 +59,7 @@ $ cat /sys/kernel/mm/transparent_hugepage/hpage_pmd_size
 [파이썬 3.8 이상](https://docs.python.org/3.15/library/mmap.html)이 있는 시험 서버에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 그 안에 아래 코드를 `thp.py`로 저장합니다.
@@ -160,9 +159,25 @@ MongoDB도 7.0까지는 THP를 끄라고 권했습니다. MongoDB는 메모리�
 
 ## Redis와 MongoDB를 한 서버에 띄운다면
 
-처음에 본 시험 서버에서 두 DB를 시작하기 전에 [MongoDB 8.0의 설정 예시](https://www.mongodb.com/docs/v8.0/administration/tcmalloc-performance/)를 따릅니다. 상위 `enabled`는 `always`, `defrag`는 `defer+madvise`로 바꿉니다. 2MiB 설정은 `inherit`으로 둡니다.
+처음에 본 시험 서버에서 두 DB를 시작하기 전에 [MongoDB 8.0의 설정 예시](https://www.mongodb.com/docs/v8.0/administration/tcmalloc-performance/)를 따릅니다. 상위 `enabled`는 `always`, `defrag`는 `defer+madvise`, `khugepaged/max_ptes_none`은 0으로 바꿉니다. 2MiB 설정은 `inherit`으로 둡니다.
 
 `khugepaged/max_ptes_none`은 작은 페이지들을 합칠 때 빈 페이지를 몇 장까지 허용할지 정합니다. 권장값인 0으로 두면 `khugepaged`는 빈 곳까지 채워서 큰 페이지를 만들지 않습니다.
+
+> [!WARNING]
+> 이 세 값은 서버 전체 설정이라 모든 프로세스에 적용됩니다. `madvise`일 때 큰 페이지를 받지 않던 다른 프로그램도 받게 됩니다. 운영 서버라면 한 대에서 먼저 바꿔 응답 시간을 비교합니다.
+
+시험 서버의 같은 Bash에서 원래 값(대괄호 안)을 작업 폴더에 저장한 뒤 바꿉니다.
+
+```bash
+d=/sys/kernel/mm/transparent_hugepage
+cd "${work:?}" &&
+for f in enabled defrag khugepaged/max_ptes_none; do
+  printf '%s %s\n' "$f" "$(sed 's/.*\[\(.*\)\].*/\1/' "$d/$f")"
+done > "$work/thp.before" &&
+echo always | sudo tee "$d/enabled" > /dev/null &&
+echo defer+madvise | sudo tee "$d/defrag" > /dev/null &&
+echo 0 | sudo tee "$d/khugepaged/max_ptes_none" > /dev/null
+```
 
 시험 서버에서 앞의 설정을 다시 읽습니다. MongoDB 권장값을 리눅스 6.12 커널 소스의 출력 형식에 맞춘 예시입니다.
 
@@ -196,3 +211,15 @@ AnonHugePages:      2048 kB
 
 > [!WARNING]
 > `enabled`를 바꿔도 이미 받은 큰 페이지가 곧바로 사라지지는 않습니다. 설정을 바꿔 비교할 때는 시험 서버에서 두 DB를 다시 시작하고 위 명령으로 다시 확인합니다. 같은 주문을 같은 속도로 넣고 평균 응답 시간과 목표 시간을 넘긴 주문 수를 비교합니다.
+
+`/sys`에 쓴 값은 재부팅하면 기본값으로 돌아갑니다. 유지하려면 MongoDB 문서의 `Type=oneshot` 유닛을 `sudo systemctl enable`로 등록합니다. 이 유닛은 `vm.overcommit_memory`도 1로 바꾸니 필요 없으면 뺍니다.
+
+되돌릴 때는 같은 Bash에서 저장한 값을 다시 씁니다. 유닛을 등록했다면 끄고 지운 뒤 재부팅해야 유닛이 바꾼 `vm.overcommit_memory`까지 돌아옵니다.
+
+```bash
+while read -r f v; do
+  echo "$v" | sudo tee "$d/$f" > /dev/null || break
+done < "$work/thp.before"
+```
+
+끝나면 `cd ~ && rm -r -- "$work"`로 작업 폴더를 지웁니다.

@@ -14,7 +14,6 @@ needs: [p99]
 next: [utilization-latency, retry-storm]
 sources:
   - { t: "John D. C. Little, A Proof for the Queuing Formula: L = λW", u: "https://bpb-us-e1.wpmucdn.com/sites.mit.edu/dist/9/2055/files/2020/05/ContentServer.pdf" }
-  - { t: "OpenTelemetry, DB 커넥션 풀의 사용 시간과 대기 시간", u: "https://opentelemetry.io/docs/specs/semconv/db/database-metrics/" }
   - { t: "HikariCP, 커넥션 풀 크기 정하기", u: "https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing" }
   - { t: "John D. C. Little, Little’s Law as Viewed on Its 50th Anniversary", u: "https://people.cs.umass.edu/~emery/classes/cmpsci691st/readings/OS/Littles-Law-50-Years-Later.pdf" }
   - { t: "Python 3 공식 문서, 계산기로 쓰기", u: "https://docs.python.org/3/tutorial/introduction.html" }
@@ -105,13 +104,13 @@ $ python3 -c 'print(12000 / 60, 960 / 12000, 960 / 60)'
 200.0 0.08 16.0
 ```
 
-처리량은 초당 200건, 스레드가 한 건을 맡은 시간은 평균 0.08초입니다. 둘을 곱하면 분자와 분모의 12,000이 약분돼 `960 ÷ 60`만 남습니다. 이 값으로 보면 평균 16개가 요청을 맡은 셈입니다.
+처리량은 초당 200건, 스레드가 한 건을 맡은 시간은 평균 0.08초입니다. 둘을 곱하면 `(12,000 ÷ 60) × (960 ÷ 12,000) = 960 ÷ 60`으로 12,000이 약분됩니다. 이 값으로 보면 평균 16개가 요청을 맡은 셈입니다.
 
-12,000건에 [p99](/posts/p99/)를 곱하면 모든 요청이 p99만큼 걸렸다고 계산한 셈입니다. 완료한 요청의 합계 960초를 얻으려면 건당 평균이 필요합니다.
+합계 960초는 건당 평균으로만 구할 수 있습니다. 12,000건에 [p99](/posts/p99/)를 곱하면 모든 요청이 p99만큼 걸렸다고 가정한 값이 되어 합계가 실제보다 커집니다.
 
 같은 1분 동안 요청을 맡은 스레드 수를 일정한 간격으로 기록합니다. 그 평균이 16개에 가까운지 봅니다. 차이가 크면 측정 시작과 끝에 걸친 요청을 살펴봅니다.
 
 측정 전에 시작한 요청이 그 1분 안에 끝나면 측정 전에 쓴 시간까지 960초에 들어갑니다. 반대로 측정을 마칠 때 아직 처리 중인 요청은 그 1분 동안 쓴 시간도 빠집니다. 정확한 평균을 구하려면 각 요청이 그 1분 안에 스레드를 쓴 시간만 더해 60초로 나눕니다.
 
 > [!WARNING]
-> 평균 10개를 쓴다고 풀을 10개로 줄이면 요청이 잠깐만 몰려도 기다릴 수 있습니다. 반대로 풀을 키우면 DB가 동시에 처리할 일이 늘어 한 건에 더 오래 걸릴 수도 있습니다. 시험 환경에서 풀 크기를 바꿔 가며 같은 양의 요청을 보내 봅니다. 커넥션을 기다리는 시간이 줄었을 때 전체 응답 시간도 줄었는지 확인합니다.
+> 평균 10개를 쓴다고 풀을 10개로 줄이면 요청이 잠깐만 몰려도 기다릴 수 있습니다. 반대로 풀을 키우면 DB가 동시에 처리할 일이 늘어 한 건에 더 오래 걸릴 수도 있습니다([HikariCP의 풀 크기 설명](https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing)). 시험 환경에서 풀 크기를 바꿔 가며 같은 양의 요청을 보내 봅니다. 커넥션을 기다리는 시간이 줄었을 때 전체 응답 시간도 줄었는지 확인합니다.

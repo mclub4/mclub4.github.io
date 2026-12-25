@@ -31,8 +31,7 @@ sources:
 같은 서버에 터미널 두 개를 엽니다. 첫 번째 터미널에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d "$HOME/ebpf.XXXXXXXXXX") || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d "$HOME/ebpf.XXXXXXXXXX") && cd "$work"
 ```
 
 이 폴더에 아래 코드를 `reader.c`로 저장합니다. C를 몰라도 `a =`, `b =`, `c =`가 있는 세 줄만 보면 됩니다. 각 줄에서 서로 다른 함수를 호출합니다.
@@ -61,7 +60,7 @@ int main(void)
 }
 ```
 
-첫 번째 터미널의 작업 폴더에서 컴파일하고 빈 설정 파일 세 개를 만듭니다. 아래는 open(2)의 번호 배정 규칙과 `reader.c`의 출력 형식을 따른 예시입니다.
+첫 번째 터미널의 작업 폴더에서 컴파일하고 빈 설정 파일 세 개를 만듭니다. 이 글의 출력은 모두 직접 실행한 것이 아니라 open(2)와 bpftrace 매뉴얼, 그리고 본문 코드의 출력 형식을 따른 예시입니다.
 
 ```console
 $ cc -o reader reader.c
@@ -154,7 +153,7 @@ kprobe:do_filp_open
 
 추적이 시작되면 첫 번째 터미널의 작업 폴더에서 `./reader`를 다시 실행합니다. 두 번째 터미널에서 같은 프로세스 번호가 찍힌 줄을 봅니다.
 
-프로세스 번호는 `<PID>`로 표시했습니다. 아래는 [bpftrace의 opensnoop 출력](https://raw.githubusercontent.com/bpftrace/bpftrace/v0.22.0/tools/opensnoop_example.txt)을 참고해 위 `printf()` 형식에 맞춘 예시입니다.
+프로세스 번호는 `<PID>`로 표시했습니다. 줄의 모양은 [bpftrace의 opensnoop 출력](https://raw.githubusercontent.com/bpftrace/bpftrace/v0.22.0/tools/opensnoop_example.txt)을 참고했습니다.
 
 ```text
 ...
@@ -198,7 +197,7 @@ tracepoint:syscalls:sys_enter_openat2
 
 쉼표로 이으면 두 지점에서 같은 코드를 실행합니다. 두 시스템 콜 모두 경로를 `filename`으로 받습니다. `probe`는 추적 지점의 이름입니다.
 
-첫 번째 터미널의 작업 폴더에서 `./reader`를 다시 실행합니다. 두 번째 터미널에서 `c.conf`가 찍힌 줄만 `sys_enter_openat2`인지 봅니다. bpftrace 매뉴얼과 위 `printf()` 형식을 따른 예시입니다.
+첫 번째 터미널의 작업 폴더에서 `./reader`를 다시 실행합니다. 두 번째 터미널에서 `c.conf`가 찍힌 줄만 `sys_enter_openat2`인지 봅니다.
 
 ```text
 ...
@@ -225,10 +224,10 @@ kprobe는 커널이 추적을 금지한 곳을 빼면 거의 모든 커널 함�
 
 두 번째 터미널에서 `Ctrl+C`로 추적을 끝냅니다. 같은 터미널에서 세 훅을 함께 보는 명령을 다시 실행합니다.
 
-첫 번째 터미널의 작업 폴더에서 마지막 파일을 새 폴더로 옮기고 `reader`를 실행합니다. openat2(2)의 반환값과 `reader.c`의 출력 형식을 따른 예시입니다.
+첫 번째 터미널의 작업 폴더에서 마지막 파일을 새 폴더로 옮기고 `reader`를 실행합니다.
 
 ```console
-$ saved=$(mktemp -d ./saved.XXXXXXXXXX) || exit 1
+$ saved=$(mktemp -d ./saved.XXXXXXXXXX)
 $ mv c.conf "$saved/"
 $ ./reader
 a.conf 3
@@ -240,3 +239,5 @@ c.conf -1
 
 > [!WARNING]
 > 성공한 요청만 찾으려면 [같은 스레드의 진입과 반환을 짝지어](/posts/ebpf/) 봅니다. `sys_enter_openat2`에서 스레드 번호별로 경로를 저장합니다. `sys_exit_openat2`에서 `args.ret`이 0 이상일 때만 경로를 출력합니다.
+
+실습이 끝나면 첫 번째 터미널에서 `cd ~ && rm -r -- "$work"`로 작업 폴더를 지웁니다. 옮겨 둔 `c.conf`도 그 안에 있어 함께 지워집니다.

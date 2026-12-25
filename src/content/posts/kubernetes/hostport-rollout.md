@@ -27,9 +27,13 @@ sources:
 
 파드를 배치할 수 있는 노드가 정확히 세 대인 시험 클러스터를 준비합니다. 어느 노드에도 8080번을 `hostPort`로 쓰는 다른 파드가 없어야 합니다. 내 PC에서 `kubectl config current-context`로 시험 클러스터를 선택했는지 확인합니다.
 
-같은 PC에서 빈 네임스페이스를 만들고 Deployment를 배포합니다. Deployment는 파드 수와 업데이트를 관리합니다. 쿠버네티스 시험용 이미지 `agnhost` 2.68.0의 `netexec`가 8080번 포트로 HTTP 요청을 받습니다. `strategy`를 적지 않았으니 기본값을 씁니다.
+[Pod Security](https://kubernetes.io/docs/concepts/security/pod-security-standards/)의 `baseline` 이상을 `enforce`로 적용한 클러스터에서는 hostPort 파드를 만들 수 없습니다. 첫 `rollout status`가 끝나지 않으면 `kubectl -n hostport-demo get events`에서 `FailedCreate`를 확인합니다.
+
+같은 PC에서 빈 네임스페이스를 만들고 Deployment를 배포합니다. 쿠버네티스 시험용 이미지 `agnhost` 2.68.0의 `netexec`가 8080번 포트로 HTTP 요청을 받습니다. `strategy`를 적지 않았으니 기본값을 씁니다.
 
 ```bash
+(
+set -e
 kubectl create namespace hostport-demo
 kubectl -n hostport-demo apply -f - <<'EOF'
 apiVersion: apps/v1
@@ -55,9 +59,10 @@ spec:
               hostPort: 8080
 EOF
 kubectl -n hostport-demo rollout status deployment/edge
+)
 ```
 
-마지막 명령의 출력이 `deployment "edge" successfully rolled out`이면 노드마다 파드가 하나씩 뜬 상태입니다.
+같은 이름의 네임스페이스가 이미 있으면 첫 명령에서 멈춥니다. 마지막 명령의 출력이 `deployment "edge" successfully rolled out`이면 노드마다 파드가 하나씩 뜬 상태입니다.
 
 이제 같은 PC에서 이미지를 바꾸지 않고 다시 배포합니다. `rollout restart`는 파드 템플릿에 재시작 시각을 기록해 새 버전을 만듭니다. 아래는 kubectl 1.38 소스의 출력 형식에 맞춘 예시입니다.
 
@@ -84,7 +89,7 @@ preemption: 0/3 nodes are available: 3 No preemption victims found for incoming 
 
 첫 줄을 보면 새 파드를 배치할 노드가 없습니다. 노드마다 기존 파드가 8080/TCP를 쓰고 있어 스케줄러의 `NodePorts` 플러그인이 [Filter 단계](/posts/scheduler-filter-score/)에서 세 노드를 모두 제외했습니다.
 
-둘째 줄은 새 파드보다 우선순위가 낮은 파드가 없다는 뜻입니다. 선점이란 우선순위가 낮은 파드를 내보내 그 자리에 새 파드를 배치하는 방식입니다. 여기서는 새 파드와 기존 파드의 우선순위가 같아 선점도 할 수 없습니다.
+둘째 줄은 내보낼 수 있는(우선순위가 낮은) 파드가 없어 선점할 수 없다는 뜻입니다. 여기서는 새 파드와 기존 파드의 우선순위가 같기 때문입니다.
 
 노드의 네트워크를 공유하는 파드(`hostNetwork: true`)도 같은 검사를 받습니다. API 서버가 `ports`에 적힌 `containerPort` 값을 `hostPort`에 넣기 때문입니다. `ports`를 생략하면 스케줄러는 포트 충돌을 감지하지 못하고 새 파드를 배치합니다. 이때 새 파드의 프로그램이 노드에서 포트를 열지 못해 실행에 실패할 수 있습니다.
 
@@ -107,7 +112,7 @@ ReplicaSet은 같은 템플릿으로 만든 파드 수를 일정하게 유지합
 
 새 파드를 배치하려면 기존 파드가 포트를 비워야 합니다. 그런데 기존 파드를 줄이려면 먼저 새 파드를 사용할 수 있어야 합니다. 이 때문에 업데이트가 멈춥니다.
 
-목표 파드 수가 한 개나 두 개이고 노드 수도 그와 같다면 결과는 같습니다. 0.25와 0.5를 내림하면 둘 다 0입니다. 목표 파드 수가 네 개 이상이면 `maxUnavailable`이 1 이상이므로 기존 파드를 먼저 종료할 수 있습니다.
+목표 파드 수가 한 개나 두 개이고 노드 수도 그와 같다면 결과는 같습니다. 0.25와 0.5를 내림하면 둘 다 0입니다. 목표 파드 수가 네 개 이상이면 `maxUnavailable`이 1 이상이므로 기존 파드를 먼저 종료할 수 있습니다. 그동안 새 파드 하나는 `Pending`으로 기다리다가 포트가 비면 그 노드에 들어갑니다.
 
 ## 600초가 지나도 이전 버전으로 자동 복구되지 않습니다
 

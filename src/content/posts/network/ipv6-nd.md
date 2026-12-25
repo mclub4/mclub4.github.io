@@ -4,7 +4,7 @@ description: "IPv6 주소의 끝 여섯 자리가 같은 두 서버가 요청을
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "이더넷에서 IPv6로 패킷을 보낼 때 다음 홉의 MAC 주소를 모르면 이웃 탐색(ND)을 씁니다."
   - "주소를 처음 찾을 때는 대상 IPv6 주소의 하위 24비트로 정한 그룹에 요청을 보내고, 받은 쪽은 대상 주소 전체를 보고 답합니다."
@@ -123,7 +123,20 @@ RA에는 같은 링크에 있는 주소 대역과 그 대역의 유효 시간도
 
 양쪽 서버의 방화벽에 차단 기록이 남는다면 접속을 시도한 시각을 찾아봅니다. [RFC 4890](https://www.rfc-editor.org/rfc/rfc4890.html#section-4.4.1)에 나온 ICMPv6 종류 번호로 구분할 수 있습니다. A 쪽에서는 우리 서버가 보낸 NS(135번)를, 우리 쪽에서는 A가 보낸 NA(136번)를 찾습니다.
 
-가령 우리 서버의 방화벽이 A가 보낸 136번 메시지를 버렸다고 해 봅니다. 이때는 우리 서버의 `enp1s0`에서 같은 링크의 이웃이 보낸 NA를 받도록 차단 규칙을 고칩니다.
+가령 우리 서버의 방화벽이 A가 보낸 136번 메시지를 버렸다고 해 봅니다. 이때는 우리 서버의 `enp1s0`에서 같은 링크의 이웃이 보낸 NA를 받도록 차단 규칙을 고칩니다. 아래는 [nftables](https://www.netfilter.org/projects/nftables/manpage.html)의 `inet filter` 표, `input` 체인에서 거르는 경우입니다. 표와 체인 이름은 `sudo nft list ruleset`으로 보고 맞춥니다.
+
+우리 서버에서 먼저 지금 규칙을 빈 작업 폴더에 저장합니다. 그다음 ND 메시지 세 종류를 받는 규칙을 체인 맨 앞에 넣습니다.
+
+```bash
+work=$(mktemp -d) && sudo nft list ruleset > "$work/before.nft" &&
+  sudo nft -e -a insert rule inet filter input iifname enp1s0 \
+    icmpv6 type '{ nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert }' \
+    ip6 hoplimit 255 accept
+```
+
+[RFC 4861](https://www.rfc-editor.org/rfc/rfc4861.html#section-3.1)은 ND 메시지를 hop limit 255로 보내게 합니다. 라우터를 하나라도 지나면 이 값이 줄기 때문에 `ip6 hoplimit 255` 조건이 다른 망에서 보낸 위조 메시지를 걸러 냅니다.
+
+`-e`는 넣은 규칙을 다시 찍고 `-a`는 끝에 `# handle` 번호를 붙입니다. 되돌릴 때는 이 번호로 `sudo nft delete rule inet filter input handle <번호>`를 실행합니다. 재부팅 뒤에도 남기려면 nftables 설정 파일의 같은 체인에 같은 조건을 적습니다. 확인을 마치면 `rm -r -- "$work"`로 작업 폴더를 지웁니다.
 
 우리 서버에서 A에 다시 접속을 시도한 직후 같은 명령으로 확인합니다. [NVIDIA 문서](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Neighbor-Discovery-ND/)의 출력 형식에 맞춰 주소와 랜카드 이름을 바꾼 예시입니다.
 

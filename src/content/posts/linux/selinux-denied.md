@@ -79,7 +79,7 @@ tcontext=unconfined_u:object_r:samba_share_t:s0 tclass=file
 
 `scontext`는 프로세스의 문맥이고 `tcontext`는 대상 파일의 문맥입니다. `web-01`에서는 `index.html`의 거부 기록을 찾아 `tcontext`에 `user_home_t`가 있는지 봅니다. 거부된 동작은 위 예와 다를 수 있습니다.
 
-기록이 없으면 먼저 `auditd`가 실행 중인지 확인합니다. SELinux의 `dontaudit` 규칙 때문에 일부 거부 기록이 빠질 수도 있습니다. 이 경우에는 Red Hat 문서에 따라 `dontaudit`을 잠시 끕니다. 요청을 다시 보내고 로그를 확인한 뒤에는 규칙을 다시 켭니다.
+기록이 없으면 먼저 `auditd`가 실행 중인지 확인합니다. SELinux의 `dontaudit` 규칙 때문에 일부 거부 기록이 빠질 수도 있습니다. 이 경우에는 `web-01`에서 [`sudo semodule -DB`](https://github.com/SELinuxProject/selinux/blob/v3.12.1/policycoreutils/semodule/semodule.8)로 `dontaudit`을 잠시 끕니다. 요청을 다시 보내고 로그를 확인한 뒤에는 `sudo semodule -B`로 규칙을 다시 켭니다. 끈 동안에는 평소 숨기던 거부 기록이 많이 쌓이므로 확인이 끝나면 바로 되돌립니다.
 
 ## restorecon으로 파일 유형을 기본값으로 되돌립니다
 
@@ -104,6 +104,8 @@ $ curl -sI http://localhost/index.html | head -1
 HTTP/1.1 200 OK
 ```
 
+처음 장면의 `chmod 755`는 필요 이상입니다. httpd가 읽기만 하는 웹 문서 파일은 `644`면 충분합니다.
+
 ## 새 경로의 기본 유형이 맞지 않으면 규칙을 추가합니다
 
 이번에는 웹 문서를 `/srv/myweb`에 둔다고 가정합니다. RHEL 10에서 `/srv`의 유형은 `var_t`입니다. 그 아래에 새로 만든 폴더와 파일도 보통 이 유형을 물려받습니다. `/srv/myweb`의 기본 유형도 `var_t`라서 `restorecon`만으로는 `httpd_sys_content_t`로 바뀌지 않습니다.
@@ -122,7 +124,7 @@ to unconfined_u:object_r:httpd_sys_content_t:s0
 
 경로 끝에 `(/.*)?`를 붙이면 규칙이 `/srv/myweb` 자체와 그 아래 모든 경로에 적용됩니다. 이 규칙은 설정에 남으므로 나중에 `restorecon`을 다시 실행해도 같은 유형을 적용합니다.
 
-httpd가 웹 문서를 찾는 폴더는 `DocumentRoot`로 지정합니다. 이 설정은 따로 `/srv/myweb`으로 바꿉니다.
+httpd가 웹 문서를 찾는 폴더는 `DocumentRoot`로 지정합니다. 이 설정은 따로 `/srv/myweb`으로 바꿉니다. [httpd 기본 설정](https://github.com/apache/httpd/blob/2.4.72/docs/conf/httpd.conf.in#L115-L118)은 `<Directory />`에서 모든 접근을 막고 웹 문서 폴더만 따로 허용합니다. 그래서 `/srv/myweb`에 대한 `<Directory>` 구역과 `Require all granted`도 함께 추가해야 다시 403이 나지 않습니다.
 
 ## setenforce 0으로는 파일 유형이 바뀌지 않습니다
 

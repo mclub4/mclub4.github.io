@@ -4,7 +4,7 @@ description: "PostgreSQL에서 배송지를 새 열로 옮길 때 빈칸만 채�
 category: sre
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "앱이 두 열에 새 주소를 함께 써도 복사 작업이 미리 읽어 둔 주소를 나중에 쓰면 새 열에만 옛 주소가 남습니다."
   - "새 열의 `NULL`이 ‘아직 복사하지 않음’만 뜻한다면 `UPDATE` 한 문장으로 빈칸을 골라 같은 행의 주소를 복사합니다."
@@ -28,7 +28,7 @@ sources:
 
 기존 열은 `addr`, 새 열은 `ship_addr`입니다. 새 열을 만들기 전에 등록한 배송지는 `addr`에만 주소가 있습니다. 이런 행의 새 열을 채우는 작업을 **백필(backfill)**이라고 합니다.
 
-내 PC에 PostgreSQL 19 실습용 서버와 클라이언트가 필요합니다. 현재 계정으로 한글 주소를 저장할 수 있는 데이터베이스를 만들 수 있어야 합니다. 내 PC의 터미널에서 [`createdb`](https://www.postgresql.org/docs/19/app-createdb.html)로 빈 데이터베이스를 만듭니다.
+내 PC에 PostgreSQL 19 실습용 서버와 클라이언트가 필요합니다. 현재 계정에 데이터베이스를 만들 권한이 있어야 하고, 서버는 UTF8 인코딩으로 데이터베이스를 만들 수 있어야 합니다. 내 PC의 터미널에서 [`createdb`](https://www.postgresql.org/docs/19/app-createdb.html)로 빈 데이터베이스를 만듭니다.
 
 ```bash
 createdb -h localhost backfill_lab
@@ -74,7 +74,7 @@ UPDATE delivery SET ship_addr = :'saved' WHERE place = 'home';
 SELECT place, addr, ship_addr FROM delivery ORDER BY place;
 ```
 
-다음은 PostgreSQL 공식 문서의 `UPDATE` 동작과 `psql`의 CSV 형식을 따른 조회 결과 예시입니다.
+이 글의 출력은 모두 PostgreSQL 19 공식 문서의 동작과 `psql`의 CSV 형식에 맞춰 적은 예시입니다. 첫 조회 결과입니다.
 
 ```csv
 place,addr,ship_addr
@@ -139,7 +139,7 @@ WHERE place IN ('home', 'office', 'shop') AND ship_addr IS NULL;
 COMMIT;
 ```
 
-다음은 [PostgreSQL 19의 Read Committed 규칙](https://www.postgresql.org/docs/19/transaction-iso.html)과 `UPDATE` 출력 형식을 따른 백필 창의 예시입니다.
+백필 창의 `UPDATE`가 끝나며 이렇게 찍습니다. 근거는 [PostgreSQL 19의 Read Committed 규칙](https://www.postgresql.org/docs/19/transaction-iso.html)입니다.
 
 ```text
 UPDATE 1
@@ -160,8 +160,6 @@ COMMIT;
 UPDATE delivery SET ship_addr = addr
 WHERE place IN ('home', 'office', 'shop') AND ship_addr IS NULL;
 ```
-
-다음은 PostgreSQL 공식 문서의 `UPDATE` 형식을 따른 재실행 결과 예시입니다.
 
 ```text
 UPDATE 0
@@ -185,8 +183,6 @@ SELECT place, addr, ship_addr FROM delivery ORDER BY place;
 SELECT count(*) AS mismatches FROM delivery
 WHERE addr IS DISTINCT FROM ship_addr;
 ```
-
-다음은 PostgreSQL 공식 문서의 비교 규칙과 `psql`의 CSV 형식을 따른 예시입니다.
 
 ```csv
 place,addr,ship_addr
@@ -212,8 +208,6 @@ SELECT count(*) AS mismatches FROM delivery
 WHERE addr IS DISTINCT FROM ship_addr;
 ```
 
-다음은 `psql` 공식 문서의 CSV 형식을 따른 두 조회 결과 예시입니다.
-
 ```csv
 place,addr,ship_addr
 home,B동,B동
@@ -224,3 +218,9 @@ mismatches
 ```
 
 집 주소는 어느 열을 읽어도 B동입니다. 사무실과 매장까지 세 곳 모두 두 열이 일치합니다. 이제 앱은 두 열에 계속 함께 쓰면서 배송지 목록과 주문 화면에서 새 열을 읽을 수 있습니다.
+
+실습을 마치면 두 창에서 `\q`로 `psql`을 끝냅니다. 내 PC의 터미널에서 이 글이 만든 데이터베이스를 지웁니다.
+
+```bash
+dropdb -h localhost backfill_lab
+```

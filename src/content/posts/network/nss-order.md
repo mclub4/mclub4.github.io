@@ -4,7 +4,7 @@ description: "같은 서버에서 dig와 getent가 서로 다른 IP를 보여 �
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "`dig`는 DNS 서버에 묻고, `getent ahostsv4`는 glibc에 IPv4 주소를 요청합니다."
   - "`hosts: files dns` 순서라면 glibc는 `/etc/hosts`에서 옛 IPv4 주소를 찾는 순간 DNS에 묻지 않고 그 주소를 돌려줍니다."
@@ -90,17 +90,16 @@ panels:
 
 [파이썬의 `socket.getaddrinfo()`](https://docs.python.org/3/library/socket.html#socket.getaddrinfo)는 운영체제의 `getaddrinfo()`를 부릅니다. 아래 코드는 IPv4(`AF_INET`)로 TCP 연결(`SOCK_STREAM`)을 맺을 때 쓸 수 있는 IP와 포트를 출력합니다.
 
-glibc와 파이썬 3을 쓰는 리눅스 PC에서 실습합니다. 일반 사용자로 `unshare -rm`을 실행할 수 있어야 합니다. [Ubuntu 24.04](https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890)는 AppArmor 기본 설정이 `unshare -rm` 안의 권한을 막아서 이 실습이 되지 않습니다.
+glibc와 파이썬 3을 쓰는 리눅스 PC에서 실습합니다. 일반 사용자로 `unshare -rm`을 실행할 수 있어야 합니다. [Ubuntu 24.04](https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890)는 AppArmor 기본 설정이 `unshare -rm` 안의 권한을 막아서 이 실습이 되지 않습니다. 다른 판에서는 `sysctl kernel.apparmor_restrict_unprivileged_userns`가 1이면 같은 제한이 걸린 것입니다.
 
 이처럼 AppArmor가 일반 사용자의 사용자 네임스페이스를 제한하면 아래 명령의 `unshare -rm` 대신 `sudo unshare -m`을 씁니다. 관리자 권한으로 마운트 네임스페이스만 새로 만들므로 이 제한을 받지 않습니다. `unshare`가 [마운트 전파(`--propagation`)](https://man7.org/linux/man-pages/man1/unshare.1.html#OPTIONS)를 기본값인 `private`으로 바꾸므로 안에서 한 바인드 마운트는 밖에서 보이지 않습니다.
 
 이 PC의 Bash에서 빈 폴더를 만들고 예제 파일을 준비합니다.
 
 ```bash
-work=$(mktemp -d /tmp/nss-demo.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-printf 'hosts: files dns\n' > nsswitch.conf
-cat > old.hosts <<'EOF'
+work=$(mktemp -d /tmp/nss-demo.XXXXXXXX) && cd "$work" &&
+printf 'hosts: files dns\n' > nsswitch.conf &&
+cat > old.hosts <<'EOF' &&
 192.0.2.10 web-01 api.example.com
 192.0.2.20 web-02
 EOF
@@ -195,6 +194,20 @@ $ unshare -rm bash files.sh plain.hosts
 
 처음에는 옛 IP가 나오고 조회에 성공했다는 `0`이 찍혔습니다. 두 번째에는 파일에서 이름을 찾지 못했다는 `2`만 남았습니다.
 
-지금까지는 파일에서 별칭이 사라진 것만 확인했습니다. 이제 앱이 실행되는 환경에서 `-s files`를 빼고 처음처럼 `getent ahostsv4 api.example.com`을 실행합니다. `hosts: files dns` 순서라면 파일에서 이름을 찾지 못해 DNS 서버에 묻습니다.
+지금까지는 파일에서 별칭이 사라진 것만 확인했습니다. 이제 앱이 실행되는 환경에서 `-s files`를 빼고 처음처럼 `getent ahostsv4 api.example.com`을 실행합니다. `hosts: files dns` 순서라면 파일에서 이름을 찾지 못해 DNS 서버에 묻습니다. 아래는 앞의 `getent` 출력과 같은 형식으로 DNS의 답을 적은 예입니다. 첫 줄 끝의 이름이 `/etc/hosts`의 `web-01`이나 `web-02`가 아니라 `api.example.com`이면 DNS에서 온 답입니다.
 
-새 IP가 나오면 앱의 접속 기록을 봅니다. 앱이 새로 맺은 연결의 상대 IP도 그 주소와 같아야 합니다.
+```console
+$ getent ahostsv4 api.example.com
+192.0.2.20      STREAM api.example.com
+192.0.2.20      DGRAM
+192.0.2.20      RAW
+```
+
+새 IP가 나오면 앱이 실제로 그 주소에 접속하는지 봅니다. 앱이 실행되는 곳에서 `ss`로 상대 주소가 새 IP인 TCP 연결을 찾습니다. 아래는 ss 출력 형식에 맞춘 예이며 내 쪽 주소는 줄였습니다.
+
+```console
+$ ss -Htn dst 192.0.2.20
+ESTAB 0      0      ...      192.0.2.20:443
+```
+
+`ss -Htn dst 192.0.2.10`에 아직 연결이 남아 있다면 앱이 예전에 맺은 연결을 계속 쓰는 것입니다. 연결 풀을 쓰는 앱은 다시 시작하거나 풀을 새로 고쳐야 새 주소로 접속합니다.

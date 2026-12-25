@@ -4,7 +4,7 @@ description: "상품 조회를 두 서버에 반씩 보낼 때와 새 서버의 
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "상태 검사를 통과한 새 서버도 캐시와 DB 연결 풀이 비어 있으면 처음 몇 건은 응답이 늦을 수 있습니다."
   - "기존 서버에 여유가 있다면 slow start로 새 서버가 받는 요청 비율을 조금씩 늘려 캐시를 채울 시간을 줍니다."
@@ -20,7 +20,7 @@ sources:
   - { t: "Envoy 1.25.0 변경 내역, 상태 검사와 slow start 시작 시점", u: "https://www.envoyproxy.io/docs/envoy/latest/version_history/v1.25/v1.25.0" }
 ---
 
-쇼핑몰에서 상품 설명을 보여 주는 서버를 한 대 늘렸습니다. 두 대 모두 상태 검사를 통과했는데 가끔 상품 페이지가 늦게 뜹니다. 접속 기록을 보니 새 서버가 요청을 받기 시작한 직후에만 응답이 늦습니다. 잠시 뒤에는 두 서버가 비슷한 속도로 답합니다.
+쇼핑몰에서 상품 설명을 보여 주는 서버를 한 대 늘렸습니다. 두 대 모두 상태 검사를 통과했는데 가끔 상품 페이지가 늦게 뜹니다. 접속 기록을 보니 새 서버가 요청을 받기 시작한 직후에만 응답이 늦습니다. 잠시 뒤에는 두 서버가 비슷한 속도로 답합니다. 이 글의 slow start는 TCP의 혼잡 제어가 아니라 새 서버에 요청을 천천히 늘려 주는 로드밸런서 기능입니다.
 
 ## 같은 상품을 보여 주는데 한쪽만 늦습니다
 
@@ -72,7 +72,7 @@ $ aws elbv2 describe-target-group-attributes --target-group-arn "$tg" \
 
 ALB에서 slow start를 켤 때 이미 정상인 서버는 적용 대상에서 빠집니다. 그래서 B를 등록하기 전에 켭니다. 라운드 로빈을 쓸 때만 켤 수 있고, 시간은 30초부터 900초까지 정합니다.
 
-B가 평소 속도를 내기까지 1분이 걸렸다면 60초로 시험해 봅니다. 내 PC의 EC2 콘솔에서 앞서 고른 그룹의 `Attributes` 탭을 열고 `Edit`을 누릅니다. `Slow start duration`에 `60`을 넣고 `Save changes`로 저장합니다.
+B가 평소 속도를 내기까지 1분이 걸렸다면 60초로 시험해 봅니다. 내 PC의 EC2 콘솔에서 앞서 고른 그룹의 `Attributes` 탭을 열고 `Edit`을 누릅니다. `Slow start duration`에 `60`을 넣고 `Save changes`로 저장합니다. CLI로는 `aws elbv2 modify-target-group-attributes --target-group-arn "$tg" --attributes Key=slow_start.duration_seconds,Value=60`이 같은 일을 합니다. 되돌릴 때는 `Value=0`을 넣습니다.
 
 내 PC의 같은 Bash에서 다시 조회합니다. 출력은 AWS CLI 문서의 형식에 설정값 60초를 넣은 예시입니다.
 

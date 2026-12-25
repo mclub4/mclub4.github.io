@@ -4,13 +4,13 @@ description: "쿠버네티스가 파드와 로그를 따로 검사하는 이유�
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "쿠버네티스 RBAC에서 `pods`의 `list`는 파드 목록 조회를 허용합니다. 파드 하나의 로그를 읽으려면 `pods/log`의 `get` 권한이 따로 필요합니다."
   - "로그를 읽을 네임스페이스에 RoleBinding을 두고, 로그 규칙의 `resourceNames`로 파드 이름을 한정합니다."
 tags: [쿠버네티스, RBAC, RoleBinding, pods/log, kubectl auth can-i, Forbidden]
 needs: [sa-token]
-next: [admission-webhook, policy-match, anonymous-auth]
+next: [admission-webhook, policy-match, anonymous-auth, psa-multitenant]
 sources:
   - { t: "쿠버네티스 v1.38, Using RBAC Authorization", u: "https://kubernetes.io/docs/reference/access-authn-authz/rbac/" }
   - { t: "쿠버네티스 v1.38, Checking API Access", u: "https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access" }
@@ -63,14 +63,13 @@ API 그룹은 관련 있는 자원을 한데 묶은 단위입니다. 파드는 �
 Docker가 실행 중인 리눅스 PC에 [kwokctl v0.8.0](https://github.com/kubernetes-sigs/kwok/releases/tag/v0.8.0)과 [kubectl v1.38.0](https://kubernetes.io/releases/1.38/)을 준비합니다. 접속 설정은 빈 작업 폴더에 따로 둡니다. 이 PC에서 새 Bash 창을 열고 [쿠버네티스 버전](https://github.com/kubernetes-sigs/kwok/blob/v0.8.0/pkg/config/vars.go#L150-L153)을 지정하고 [RBAC을 켭니다](https://github.com/kubernetes-sigs/kwok/blob/v0.8.0/pkg/kwokctl/components/kube_apiserver.go#L134-L139).
 
 ```bash
-work=$(mktemp -d /tmp/rbac-XXXXXXXX) || exit 1
-cd "$work" || exit 1
-export KUBECONFIG="$work/config" KWOK_WORKDIR="$work/kwok"
-export KWOK_KUBE_VERSION=v1.38.0
-lab=${work##*/}
-lab=${lab,,}
+work=$(mktemp -d /tmp/rbac-XXXXXXXX) && cd "$work" &&
+export KUBECONFIG="$work/config" KWOK_WORKDIR="$work/kwok" &&
+export KWOK_KUBE_VERSION=v1.38.0 &&
+lab=${work##*/} &&
+lab=${lab,,} &&
 kwokctl create cluster --name="$lab" --runtime=docker --kubeconfig="$KUBECONFIG" \
-  --secure-port --kube-authorization --wait=1m || exit 1
+  --secure-port --kube-authorization --wait=1m &&
 trap 'kwokctl delete cluster --name="$lab" --kubeconfig="$KUBECONFIG"' EXIT
 ```
 

@@ -4,7 +4,7 @@ description: "똑같아 보이는 SSH 개인 키에서 줄 끝의 숨은 문자�
 category: linux
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "OpenSSH 형식의 개인 키를 저장할 때 첫 줄의 줄바꿈이 LF에서 CRLF로 바뀌면 키를 읽지 못할 수 있습니다."
   - "실제 키는 `od`로 시작 문구 뒤의 줄바꿈만 확인하고, CRLF라면 복사본에서 줄 끝의 CR을 지웁니다."
@@ -29,13 +29,12 @@ sources:
 내 리눅스 PC에서 OpenSSH와 GNU 명령을 씁니다. 새 Bash 창을 열고 빈 작업 폴더를 만듭니다. `umask 077`로 새 파일을 나만 읽고 쓰게 합니다. `set -C`는 `>`로 기존 일반 파일을 덮어쓰지 못하게 합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-umask 077
+work=$(mktemp -d) && cd "$work" &&
+umask 077 &&
 set -C
 ```
 
-내 PC의 작업 폴더에서 암호 없는 시험용 키를 만듭니다. `sed`로 줄 끝마다 문자 하나(`\r`)를 더한 복사본도 만듭니다. 오류는 OpenSSH 소스의 [키 읽기](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/ssh-keygen.c)와 [오류 문구](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/ssherr.c)를 따른 예시입니다.
+내 PC의 작업 폴더에서 암호 없는 시험용 키를 만듭니다. `sed`로 줄 끝마다 문자 하나(`\r`)를 더한 복사본도 만듭니다. 이 글의 출력은 OpenSSH 9.6p1 소스의 [키 읽기](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/ssh-keygen.c)와 [오류 문구](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_6_P1/ssherr.c), 그리고 명령마다 링크한 매뉴얼의 형식에 맞춘 예시입니다.
 
 ```console
 $ ssh-keygen -q -t ed25519 -N '' -C test -f original
@@ -55,7 +54,7 @@ Load key "key": error in libcrypto
 > [!WARNING]
 > 첫 줄을 통째로 출력하는 명령은 **시험용 키에만** 씁니다. 실제 키에서 줄바꿈이 모두 사라졌다면 `head -n 1`도 키 본문 전체를 보여 줍니다.
 
-내 PC의 작업 폴더에서 시험용으로 복사한 키의 첫 줄을 확인합니다. 아래 출력은 [`file`의 판별 규칙](https://github.com/file/file/blob/FILE5_48/magic/Magdir/ssh#L8)과 [`cat` 매뉴얼](https://man7.org/linux/man-pages/man1/cat.1.html)에 나온 형식에 맞춘 예시입니다.
+내 PC의 작업 폴더에서 시험용으로 복사한 키의 첫 줄을 확인합니다. 참고한 형식은 [`file`의 판별 규칙](https://github.com/file/file/blob/FILE5_48/magic/Magdir/ssh#L8)과 [`cat` 매뉴얼](https://man7.org/linux/man-pages/man1/cat.1.html)입니다.
 
 ```console
 $ file key
@@ -66,7 +65,7 @@ $ head -n 1 key | cat -A
 
 `file`은 첫 줄의 문구만 보고도 `OpenSSH private key`라고 답합니다. 차이는 `cat -A`의 출력 맨 끝에 보입니다. 줄 끝을 뜻하는 `$` 바로 앞에 `^M`이 있습니다.
 
-내 PC에서 시험용 키의 첫 줄 끝을 `od -c`로 한 글자씩 봅니다. 붙임표 다섯 개와 줄바꿈 두 글자를 합쳐 7바이트입니다. `od` 매뉴얼의 형식을 따른 예시입니다.
+내 PC에서 시험용 키의 첫 줄 끝을 `od -c`로 한 글자씩 봅니다. 붙임표 다섯 개와 줄바꿈 두 글자를 합쳐 7바이트입니다.
 
 ```console
 $ head -n 1 key | tail -c 7 | od -An -c
@@ -96,9 +95,11 @@ OpenSSH 9.6p1과 10.6p2는 첫 줄을 정해진 문구와 비교할 때 **줄바
 
 ## 줄 끝의 CR만 지웁니다
 
+[메모장](https://devblogs.microsoft.com/commandline/extended-eol-in-notepad/)은 새로 만든 파일을 CRLF로 저장하고, 상태 표시줄에 `Windows (CRLF)`처럼 지금 파일의 형식을 보여 줍니다. 이 안내에는 줄바꿈 형식을 바꾸는 방법이 나오지 않으므로 아래처럼 리눅스 PC에서 고칩니다.
+
 실제 키라면 시작 문구 바로 뒤만 확인합니다. `BEGIN OPENSSH PRIVATE KEY`는 공백까지 25바이트입니다. 양쪽 붙임표를 다섯 개씩 더하면 35바이트입니다.
 
-내 PC에서 `od`로 35바이트를 건너뛰고 최대 2바이트만 읽습니다. LF 다음에 키 본문이 와도 `grep -o`는 줄바꿈 값만 보여 줍니다. `key` 자리에 확인할 파일 경로를 넣습니다. 아래는 `od`와 [`grep` 매뉴얼](https://man7.org/linux/man-pages/man1/grep.1.html)의 형식을 따른 예시입니다.
+내 PC에서 `od`로 35바이트를 건너뛰고 최대 2바이트만 읽습니다. LF 다음에 키 본문이 와도 `grep -o`는 줄바꿈 값만 보여 줍니다. `key` 자리에 확인할 파일 경로를 넣습니다. `grep -o`의 동작은 [`grep` 매뉴얼](https://man7.org/linux/man-pages/man1/grep.1.html)에 있습니다.
 
 ```console
 $ od -An -tx1 -j35 -N2 key | grep -oE '^ *(0d )?0a'
@@ -107,7 +108,7 @@ $ od -An -tx1 -j35 -N2 key | grep -oE '^ *(0d )?0a'
 
 `0d 0a`는 CRLF이고 `0a`만 보이면 LF입니다. 아무것도 나오지 않으면 이 위치에서 줄바꿈을 찾지 못한 겁니다. 줄바꿈이 모두 사라졌다면 원본에서 다시 복사합니다.
 
-`sed`에서 줄 끝을 뜻하는 `$` 앞에 `\r`을 적으면 줄 끝의 CR만 지웁니다. 내 PC의 작업 폴더에서 시험용 키 `key`를 고쳐 새 파일 `fixed`에 씁니다. 아래는 `od`, `grep`, `ssh-keygen` 매뉴얼을 따른 예시입니다.
+`sed`에서 줄 끝을 뜻하는 `$` 앞에 `\r`을 적으면 줄 끝의 CR만 지웁니다. 내 PC의 작업 폴더에서 시험용 키 `key`를 고쳐 새 파일 `fixed`에 씁니다.
 
 ```console
 $ sed 's/\r$//' key > fixed
@@ -121,7 +122,7 @@ OK
 
 키를 복사할 때 마지막 줄의 붙임표까지만 선택하면 그 뒤의 줄바꿈이 빠집니다. OpenSSH는 끝 문구 뒤의 LF까지 확인합니다.
 
-내 PC의 작업 폴더에서 방금 고친 시험용 키의 마지막 1바이트를 봅니다. LF가 맞으면 `head -c -1`로 그 바이트만 뺀 복사본을 만듭니다. `od` 매뉴얼과 OpenSSH 소스의 형식을 따른 예시입니다.
+내 PC의 작업 폴더에서 방금 고친 시험용 키의 마지막 1바이트를 봅니다. LF가 맞으면 `head -c -1`로 그 바이트만 뺀 복사본을 만듭니다.
 
 ```console
 $ tail -c 1 fixed | od -An -c
@@ -135,14 +136,14 @@ Load key "no-lf": error in libcrypto
 
 마지막 문자가 `\n`이면 그대로 둡니다. 붙임표라면 끝 문구가 온전한지도 봅니다. 시작 문구에서 `BEGIN`이 `END`로 바뀌니 두 글자 짧은 33바이트입니다.
 
-내 PC에서 복사본의 마지막 33바이트가 끝 문구와 일치하는지 확인합니다. `grep` 매뉴얼의 형식을 따른 예시입니다.
+내 PC에서 복사본의 마지막 33바이트가 끝 문구와 일치하는지 확인합니다.
 
 ```console
 $ tail -c 33 no-lf | grep -Fx -e '-----END OPENSSH PRIVATE KEY-----'
 -----END OPENSSH PRIVATE KEY-----
 ```
 
-위처럼 끝 문구가 온전하고 LF만 빠졌다면 내 PC에서 복사본 끝에 LF를 하나 붙입니다. `od`와 `ssh-keygen` 매뉴얼을 따른 예시입니다.
+위처럼 끝 문구가 온전하고 LF만 빠졌다면 내 PC에서 복사본 끝에 LF를 하나 붙입니다.
 
 ```console
 $ printf '\n' >> no-lf
@@ -151,3 +152,5 @@ $ tail -c 1 no-lf | od -An -c
 $ ssh-keygen -y -f no-lf > /dev/null && echo OK
 OK
 ```
+
+시험이 끝나면 같은 창에서 `cd / && rm -r -- "$work"`로 시험용 키와 작업 폴더를 지웁니다.

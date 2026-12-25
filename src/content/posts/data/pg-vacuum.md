@@ -4,14 +4,14 @@ description: "PostgreSQL에서 주문을 지운 자리에 새 주문을 넣어 �
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
-  - "PostgreSQL은 삭제를 확정한 뒤에도 다른 트랜잭션이 옛 행을 볼 수 있으면 그 행을 남겨 둡니다."
+  - "PostgreSQL의 `DELETE`는 행을 지운 것으로 표시만 합니다. 어느 트랜잭션도 그 행을 볼 수 없게 된 뒤 `VACUUM`이 그 자리를 정리합니다."
   - "일반 `VACUUM`은 같은 테이블에서 빈자리를 다시 쓰게 하고, 기본 설정에서는 잠금을 얻으면 파일 끝의 빈 페이지를 잘라 낼 수도 있습니다."
   - "`VACUUM FULL`은 남은 행을 새 파일에 모아 공간을 운영체제에 돌려주지만, 추가 디스크 공간이 필요하고 작업 중 해당 테이블의 읽기와 쓰기가 막힙니다."
 tags: [PostgreSQL, VACUUM, VACUUM FULL, autovacuum, pg_relation_size]
 needs: [pg-snapshot]
-next: [slot-wal]
+next: [slot-wal, pg-xid-wraparound]
 sources:
   - { t: "PostgreSQL 19 매뉴얼, 죽은 행 버전과 디스크 공간 회수", u: "https://www.postgresql.org/docs/19/routine-vacuuming.html" }
   - { t: "PostgreSQL 19 매뉴얼, VACUUM과 VACUUM FULL이 거는 잠금", u: "https://www.postgresql.org/docs/19/explicit-locking.html" }
@@ -95,6 +95,17 @@ msgs:
 
 이 예에서는 정산 담당자가 트랜잭션을 끝내면 더는 아무도 1번과 2번을 읽을 수 없습니다. 이렇게 어느 트랜잭션에서도 볼 수 없게 된 옛 행을 **죽은 행 버전**이라고 합니다. 이제야 두 행이 차지한 자리를 비울 수 있습니다.
 
+운영 중인 테이블에서 죽은 행 수는 `pg_stat_user_tables`의 `n_dead_tup`으로 봅니다. 이 값이 줄지 않으면 오래 열린 트랜잭션을 찾습니다. [통계 문서](https://www.postgresql.org/docs/19/monitoring-stats.html)에 나온 `pg_stat_activity`의 두 열을 씁니다.
+
+```sql
+SELECT pid, usename, state, xact_start, backend_xmin
+FROM pg_stat_activity
+WHERE backend_xmin IS NOT NULL
+ORDER BY xact_start;
+```
+
+`backend_xmin`이 있는 세션이 아직 볼 수 있는 옛 행은 `VACUUM`이 남겨 둡니다. 맨 위 줄이 가장 오래 열린 트랜잭션입니다. 다른 계정의 세션을 보려면 `pg_read_all_stats` 권한이 필요합니다. 복제 슬롯도 같은 이유로 정리를 막을 수 있습니다([slot-wal](/posts/slot-wal/)).
+
 ## 빈 페이지가 파일 앞쪽에 있습니다
 
 실습용 임시 테이블로 돌아옵니다. 여기서는 삭제를 확정했고 옛 주문을 읽을 트랜잭션도 없습니다. 같은 `psql`에서 일반 `VACUUM`으로 죽은 행 버전을 정리하고 다시 크기를 잽니다. `VACUUM`은 `BEGIN`과 `COMMIT` 사이에 넣을 수 없습니다.
@@ -147,7 +158,7 @@ SELECT count(*) AS orders, pg_relation_size('pg_temp.orders') AS bytes
 FROM pg_temp.orders;
 ```
 
-PostgreSQL에서 [빈 페이지를 찾는 코드](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/access/heap/hio.c#L561-L599)를 바탕으로 예상 결과를 `psql` 출력 형식에 맞춰 적었습니다.
+PostgreSQL에서 [빈 페이지를 찾는 코드](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/access/heap/hio.c#L561-L599)를 바탕으로 예상 결과를 `psql` 출력 형식에 맞춰 적었습니다. 이 코드는 마지막으로 행을 넣은 페이지를 먼저 시도하고, 자리가 없으면 빈 공간 지도(free space map)에서 빈 페이지를 찾습니다.
 
 ```csv
 orders,bytes
@@ -165,7 +176,7 @@ orders,bytes
 > [!WARNING]
 > `VACUUM FULL`은 작업 내내 `ACCESS EXCLUSIVE` 잠금을 잡아 주문 조회와 등록을 모두 막습니다. 새 테이블과 인덱스를 다 만들 때까지 기존 파일도 남아 있습니다. 운영 환경에서는 먼저 읽기와 쓰기를 멈출 수 있는 시간과 새 파일을 둘 여유 공간을 확인합니다.
 
-[PostgreSQL 19부터](https://www.postgresql.org/docs/19/release-19.html)는 이 작업에 `REPACK`을 권장합니다. 여기서는 17에서도 쓸 수 있고 19에 호환용으로 남아 있는 `VACUUM FULL`을 씁니다.
+[PostgreSQL 19부터](https://www.postgresql.org/docs/19/release-19.html)는 이 작업에 `REPACK`을 권장합니다. [`REPACK (CONCURRENTLY)`](https://www.postgresql.org/docs/19/sql-repack.html)는 작업 대부분을 읽기와 쓰기를 막지 않는 잠금으로 하고, 마지막에 파일을 바꿀 때만 `ACCESS EXCLUSIVE`를 잠깐 잡습니다. 문서는 이 방식이 MVCC에 안전하지 않다고 경고합니다. 작업 전에 시작한 스냅샷으로 읽는 트랜잭션에는 끝난 뒤 테이블이 비어 보입니다. 여기서는 17에서도 쓸 수 있고 19에 호환용으로 남아 있는 `VACUUM FULL`을 씁니다.
 
 같은 `psql`에서 임시 테이블에만 `VACUUM FULL`을 실행하고 앞과 같은 조회로 확인합니다.
 

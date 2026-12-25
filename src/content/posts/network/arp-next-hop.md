@@ -4,7 +4,7 @@ description: "옆 서버로 보낼 때와 게이트웨이를 거칠 때, 파일�
 category: network
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "이더넷에서 IPv4로 통신할 때 바로 건넬 상대의 MAC 주소를 모르면 ARP로 묻습니다."
   - "옆 서버에 직접 보낼 때는 옆 서버의 MAC 주소를, 게이트웨이를 거칠 때는 게이트웨이의 MAC 주소를 찾습니다."
@@ -33,8 +33,7 @@ sources:
 파이썬 3이 설치된 리눅스 PC의 Bash에서 빈 작업 폴더를 만들고 스크립트를 저장합니다.
 
 ```bash
-work=$(mktemp -d /tmp/arp-demo.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/arp-demo.XXXXXXXX) && cd "$work" &&
 cat > arp.py <<'PY'
 from ipaddress import ip_address, ip_interface
 
@@ -94,7 +93,14 @@ foot: 게이트웨이가 IP 주소를 바꾸지 않고 웹 서버에 직접 전�
 
 리눅스는 ARP로 알아낸 IP와 MAC 주소를 짝지어 이웃 테이블에 저장합니다. 다음에 다른 웹 서버에 접속하더라도 같은 게이트웨이를 거치면 이 항목을 다시 쓸 수 있습니다. 저장한 주소가 유효한 동안에는 패킷을 보낼 때마다 ARP로 물을 필요가 없습니다.
 
-파일을 보낸 리눅스 서버에서 이웃 테이블을 확인합니다. 시험용 컨테이너에서 옆 서버와 웹 서버에 패킷을 한 번씩 보냈습니다. 아래는 그 직후에 확인한 이웃 테이블입니다. MAC 주소와 랜카드 이름만 예시에 맞췄습니다.
+파일을 보낸 리눅스 서버에서 옆 서버와 웹 서버에 패킷을 한 번씩 보냅니다.
+
+```bash
+ping -c 1 192.0.2.74
+ping -c 1 198.51.100.8
+```
+
+곧바로 같은 서버에서 이웃 테이블을 확인합니다. 아래는 시험용 컨테이너에서 같은 순서로 확인한 이웃 테이블입니다. MAC 주소와 랜카드 이름만 예시에 맞췄습니다.
 
 ```console
 $ ip neigh show

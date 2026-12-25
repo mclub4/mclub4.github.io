@@ -4,19 +4,19 @@ description: "FailedScheduling에 taint와 CPU 부족이 함께 뜰 때, 어느 
 category: kubernetes
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "0/3은 노드 세 대 중 이 파드를 배치할 수 있는 노드가 한 대도 없다는 뜻입니다."
   - "2 Insufficient cpu의 2는 새 파드의 CPU 요청량을 감당하지 못한 노드 수입니다."
   - "관리 노드를 따로 둔다면 다른 필수 조건을 만족하는 워커 한 대에 요청량만큼 자리를 만듭니다."
 tags: [스케줄러, FailedScheduling, Pending, taint, requests, preemption]
 needs: [requests-limits, pod-status]
-next: [hpa-algorithm, priority-preemption, hostport-rollout]
+next: [hpa-algorithm, priority-preemption, hostport-rollout, spread-pods]
 sources:
-  - { t: "쿠버네티스 1.35 소스, 배치 실패 사유별로 노드 수 세기", u: "https://github.com/kubernetes/kubernetes/blob/v1.35.0/pkg/scheduler/framework/types.go#L805-L858" }
+  - { t: "쿠버네티스 v1.38.0 소스, 배치 실패 사유별로 노드 수 세기", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/scheduler/framework/types.go#L1434-L1510" }
   - { t: "쿠버네티스 스케줄러의 Filter와 Score 단계", u: "https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/" }
-  - { t: "kubectl 1.35 시험 코드, 노드별 CPU 요청량 출력", u: "https://github.com/kubernetes/kubernetes/blob/v1.35.0/staging/src/k8s.io/kubectl/pkg/describe/describe_test.go#L6220-L6502" }
-  - { t: "쿠버네티스 1.36 소스, LeastAllocated 점수 계산", u: "https://github.com/kubernetes/kubernetes/blob/v1.36.0/pkg/scheduler/framework/plugins/noderesources/least_allocated.go" }
+  - { t: "kubectl v1.38.0 시험 코드, 노드별 CPU 요청량 출력", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/kubectl/pkg/describe/describe_test.go#L6551-L6704" }
+  - { t: "쿠버네티스 v1.38.0 소스, LeastAllocated 점수 계산", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/scheduler/framework/plugins/noderesources/least_allocated.go" }
   - { t: "쿠버네티스 파드 우선순위와 선점", u: "https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/" }
 ---
 
@@ -24,7 +24,7 @@ sources:
 
 ## 0/3 뒤에 이유가 두 가지 나옵니다
 
-현재 네임스페이스에 있는 파드 이름을 `web`이라고 해 봅니다. 내 PC에서 클러스터에 연결한 `kubectl`로 [파드 상태](/posts/pod-status/)를 봅니다. 쿠버네티스 1.35 소스의 출력 형식을 따른 예시로, 메시지 중간에서 줄을 바꿨습니다.
+현재 네임스페이스에 있는 파드 이름을 `web`이라고 해 봅니다. 내 PC에서 클러스터에 연결한 `kubectl`로 [파드 상태](/posts/pod-status/)를 봅니다. 쿠버네티스 v1.38.0 소스의 출력 형식을 따른 예시로, 메시지 중간에서 줄을 바꿨습니다.
 
 ```console
 $ kubectl describe pod web
@@ -62,7 +62,7 @@ kubectl describe nodes
 kubectl get pod web -o yaml
 ```
 
-첫 명령의 출력에서 노드별 `Name`과 `Taints`를 봅니다. 두 번째 명령으로 파드의 `spec.tolerations`를 확인합니다. `NoSchedule` taint와 맞는 항목이 없으면 그 노드에는 배치할 수 없습니다. 여기서는 관리 전용 노드에만 이런 taint가 있습니다. 나머지 두 대는 웹 서버를 돌릴 워커입니다.
+첫 명령의 출력에서 노드별 `Name`과 `Taints`를 봅니다. 두 번째 명령으로 파드의 `spec.tolerations`를 확인합니다. `NoSchedule`이나 `NoExecute` taint와 맞는 항목이 없으면 그 노드에는 배치할 수 없습니다. 여기서는 관리 전용 노드에만 이런 taint가 있습니다. 나머지 두 대는 웹 서버를 돌릴 워커입니다.
 
 ```compare
 title: 웹 파드 한 개를 더 놓으려면
@@ -161,7 +161,7 @@ Node:  worker-01/192.0.2.1
 
 ## 후보가 없으면 다른 파드를 내보낼까요?
 
-선점은 우선순위가 높은 파드를 배치하려고 우선순위가 낮은 파드를 내보내는 일입니다. 처음에 생략한 `FailedScheduling` 메시지 뒷부분을 봅니다. 쿠버네티스 1.35의 선점 처리 코드에 맞춰 줄을 나눈 예시입니다.
+선점은 우선순위가 높은 파드를 배치하려고 우선순위가 낮은 파드를 내보내는 일입니다. 처음에 생략한 `FailedScheduling` 메시지 뒷부분을 봅니다. 쿠버네티스 v1.38.0의 [선점 처리 코드](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/scheduler/framework/plugins/defaultpreemption/default_preemption.go#L354)에 맞춰 줄을 나눈 예시입니다.
 
 ```text
 ... preemption: 0/3 nodes are available:

@@ -31,8 +31,7 @@ OpenID Connect(OIDC)는 [앞 글](/posts/oidc-flow/)에서 살펴본 ID 토큰�
 내 PC에서 터미널을 열고 빈 작업 폴더를 만듭니다. 여기에 헤더와 본문을 읽는 스크립트를 작성합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > peek.py <<'EOF'
 import base64, json, sys
 head, body, _ = "".join(sys.stdin.read().split()).split(".")  # 줄바꿈과 공백 제거
@@ -129,10 +128,9 @@ RFC 8725는 이를 바꿔치기 공격(substitution)이라고 부릅니다. 로�
 정산 API의 테스트 서버에서 Python 3.9 이상으로 가상 환경을 만듭니다. PyJWT 2.15.1을 설치할 때 `crypto`를 지정합니다. 그러면 RSA 서명 검증에 필요한 `cryptography`도 함께 설치됩니다. `ISSUER`, `AUDIENCE`, JWKS 주소는 테스트 환경에 맞게 바꿉니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-python3 -m venv venv
-venv/bin/pip install 'pyjwt[crypto]==2.15.1'
+work=$(mktemp -d) && cd "$work" &&
+python3 -m venv venv &&
+venv/bin/pip install 'pyjwt[crypto]==2.15.1' &&
 cat > verify.py <<'EOF'
 import sys
 import jwt
@@ -143,7 +141,7 @@ jwks = jwt.PyJWKClient("https://server.example.com/jwks.json")  # jwks_uri
 
 token = sys.stdin.read().strip()
 try:
-    key = jwks.get_signing_key_from_jwt(token)      # 머리의 kid로 고릅니다
+    key = jwks.get_signing_key_from_jwt(token)      # 헤더의 kid로 고릅니다
     claims = jwt.decode(
         token, key,
         algorithms=["RS256"],                       # 서버가 정한 알고리즘만

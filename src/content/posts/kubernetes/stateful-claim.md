@@ -4,13 +4,13 @@ description: "새 파드에 적힌 PVC 이름을 따라가며 파드를 교체�
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "StatefulSet 컨트롤러는 PVC 양식 이름과 StatefulSet 이름, 파드 번호를 이어 새 파드에 쓸 PVC 이름을 정합니다."
   - "파드만 교체할 때는 기존 PVC가 남으므로 새 노드에 그 볼륨을 연결할 수 있다면 이전 데이터를 그대로 읽을 수 있습니다."
   - "복제 수를 줄이거나 StatefulSet을 지워도 기본 설정에서는 PVC가 남고, PVC를 지워야 PV의 회수 정책이 적용됩니다."
 tags: [StatefulSet, PVC, volumeClaimTemplates, ordinal, Retain, 쿠버네티스]
-needs: [pvc-binding, reconcile-loop]
+needs: [pvc-binding, reconcile-loop, headless-service]
 next: [backup-restore, pitr-window, pv-reclaim]
 sources:
   - { t: "쿠버네티스 v1.38, StatefulSet의 파드 번호와 PVC 보존 정책", u: "https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/" }
@@ -78,14 +78,13 @@ KWOK으로 시험용 클러스터를 만들고 파드 하나만 교체해 봅니
 Docker를 켠 리눅스 PC에 [kwokctl v0.8.0](https://github.com/kubernetes-sigs/kwok/releases/tag/v0.8.0)과 [kubectl v1.38.0](https://kubernetes.io/releases/1.38/)을 준비합니다. 내 PC에서 Bash를 새로 엽니다. 접속 설정은 빈 폴더에 따로 두고 [쿠버네티스 버전](https://github.com/kubernetes-sigs/kwok/blob/v0.8.0/pkg/config/vars.go#L150-L153)을 지정합니다.
 
 ```bash
-work=$(mktemp -d /tmp/claim-XXXXXXXXXX) || exit 1
-cd "$work" || exit 1
-lab=${work##*/}
-lab=${lab,,}
-export KUBECONFIG="$work/config" KWOK_WORKDIR="$work/kwok"
-export KWOK_KUBE_VERSION=v1.38.0
+work=$(mktemp -d /tmp/claim-XXXXXXXXXX) && cd "$work" &&
+lab=${work##*/} &&
+lab=${lab,,} &&
+export KUBECONFIG="$work/config" KWOK_WORKDIR="$work/kwok" &&
+export KWOK_KUBE_VERSION=v1.38.0 &&
 kwokctl create cluster --name="$lab" --runtime=docker \
-  --kubeconfig="$KUBECONFIG" --wait=1m || exit 1
+  --kubeconfig="$KUBECONFIG" --wait=1m &&
 trap 'kwokctl delete cluster --name="$lab" --kubeconfig="$KUBECONFIG"' EXIT
 lab_kubectl() {
   kubectl --kubeconfig="$work/config" "$@"
@@ -96,10 +95,10 @@ lab_kubectl() {
 
 기본 설정에서는 `db-0`이 준비돼야 `db-1`을 만듭니다. 실습에는 노드가 없어 `db-0`을 띄울 곳이 없습니다. 그래서 앞 파드를 기다리지 않도록 `podManagementPolicy`를 `Parallel`로 둡니다.
 
-파드의 네트워크 이름에 쓸 [Service](/posts/pod-deployment-service/)는 `db-net`입니다. 컨테이너 이미지는 [공식 예제](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#components)의 nginx를 그대로 씁니다. 내 PC의 같은 Bash에서 아래 설정으로 Service와 StatefulSet을 만듭니다.
+파드의 네트워크 이름에 쓸 [헤드리스 Service](/posts/headless-service/)는 `db-net`입니다. 컨테이너 이미지는 [공식 예제](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#components)의 nginx를 그대로 씁니다. 내 PC의 같은 Bash에서 아래 설정으로 Service와 StatefulSet을 만듭니다.
 
 ```bash
-lab_kubectl create -f - <<'YAML' || exit 1
+lab_kubectl create -f - <<'YAML'
 apiVersion: v1
 kind: Service
 metadata:
@@ -142,7 +141,7 @@ spec:
 YAML
 ```
 
-`volumeMounts`의 `data`가 아래쪽 PVC 양식의 이름과 같습니다. 두 파드의 컨테이너 안에서 볼륨을 붙일 경로는 모두 `/data`입니다. 그런데 설정 어디에도 `data-db-1`은 없습니다.
+`storageClassName: ""`는 [클래스가 없는 PV만 찾으라는 뜻](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#dynamic)이라 기본 StorageClass가 볼륨을 새로 만들지 않고, PVC는 `Pending`으로 남습니다. `volumeMounts`의 `data`가 아래쪽 PVC 양식의 이름과 같습니다. 두 파드의 컨테이너 안에서 볼륨을 붙일 경로는 모두 `/data`입니다. 그런데 설정 어디에도 `data-db-1`은 없습니다.
 
 `show_claim`은 파드 설정에서 이름이 `data`인 볼륨의 `claimName`을 읽습니다. 내 PC의 같은 Bash에서 [파드가 생길 때까지 기다린 뒤](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_wait/) 파드 이름과 PVC 이름을 나란히 출력합니다.
 
@@ -152,8 +151,7 @@ show_claim() {
   lab_kubectl get pod "$1" -o jsonpath="{.metadata.name} $field" && echo
 }
 for pod in db-0 db-1; do
-  lab_kubectl wait --for=create "pod/$pod" || exit 1
-  show_claim "$pod" || exit 1
+  lab_kubectl wait --for=create "pod/$pod" && show_claim "$pod" || break
 done
 ```
 
@@ -172,15 +170,16 @@ db-1 data-db-1
 get_uid() {
   lab_kubectl get "$1" -o jsonpath='{.metadata.uid}'
 }
-old_pod=$(get_uid pod/db-1) || exit 1
-old_pvc=$(get_uid pvc/data-db-1) || exit 1
-lab_kubectl delete pod db-1 || exit 1
-lab_kubectl wait --for=create pod/db-1 || exit 1
-show_claim db-1 || exit 1
-new_pod=$(get_uid pod/db-1) || exit 1
-new_pvc=$(get_uid pvc/data-db-1) || exit 1
-[[ "$old_pod" != "$new_pod" ]] && echo '파드 UID가 바뀌었습니다.'
-[[ "$old_pvc" == "$new_pvc" ]] && echo 'PVC UID는 같습니다.'
+old_pod=$(get_uid pod/db-1) &&
+old_pvc=$(get_uid pvc/data-db-1) &&
+lab_kubectl delete pod db-1 &&
+lab_kubectl wait --for=create pod/db-1 &&
+show_claim db-1 &&
+new_pod=$(get_uid pod/db-1) &&
+new_pvc=$(get_uid pvc/data-db-1) && {
+  [[ "$old_pod" != "$new_pod" ]] && echo '파드 UID가 바뀌었습니다.'
+  [[ "$old_pvc" == "$new_pvc" ]] && echo 'PVC UID는 같습니다.'
+}
 ```
 
 [공식 실습의 파드 교체 과정](https://kubernetes.io/docs/tutorials/stateful-application/basic-stateful-set/#writing-to-stable-storage)을 따른 출력 예시입니다. 마지막 두 줄은 위 스크립트가 UID를 비교한 뒤 찍는 문구입니다.
@@ -204,7 +203,7 @@ PVC UID는 같습니다.
 | 복제 수를 2에서 1로 축소 | `whenScaled` | 둘 다 유지 | `db-1` 종료 후 `data-db-1`만 삭제 |
 | 파드가 둘인 상태에서 StatefulSet 삭제 | `whenDeleted` | 둘 다 유지 | 파드 종료 후 양식으로 만든 PVC 둘 다 삭제 |
 
-`whenScaled`가 기본값이면 다시 두 개로 늘릴 때 새 `db-1`이 남겨 둔 `data-db-1`을 씁니다.
+`whenScaled`가 기본값인 `Retain`이면 다시 두 개로 늘릴 때 새 `db-1`이 남겨 둔 `data-db-1`을 씁니다.
 
 ## 디스크까지 지워지는지 확인합니다
 
@@ -230,6 +229,6 @@ Delete
 이 설정으로 StatefulSet을 바로 지우면 `whenDeleted: Retain`이라 PVC가 남습니다. 그런데 먼저 파드를 하나로 줄이면 **`whenScaled: Delete`**가 적용됩니다. `data-db-1`이 지워진 뒤 볼륨을 어떻게 처리할지는 `pv-orders`의 회수 정책에 달려 있습니다.
 
 > [!WARNING]
-> 위처럼 PV도 `Delete`이고 스토리지 드라이버가 삭제를 지원하면 실제 볼륨과 그 안의 주문도 지워집니다. 다시 두 개로 늘려도 새 PVC에 `data-db-1`이라는 이름이 붙을 뿐입니다.
+> 위처럼 PV도 `Delete`이고 스토리지 드라이버가 삭제를 지원하면 실제 볼륨과 그 안의 주문도 지워집니다. 다시 두 개로 늘려도 새 PVC에 `data-db-1`이라는 이름이 붙을 뿐입니다. 막으려면 복제 수를 줄이기 전에 [PV 회수 정책을 `Retain`으로 바꿉니다](/posts/pv-reclaim/).
 
 PV의 회수 정책이 `Retain`이면 볼륨에 주문이 남습니다. 그래도 기존 PVC가 지워지면 PV는 관리자가 회수할 때까지 `Released` 상태로 남습니다. 같은 이름의 새 PVC가 이 PV를 자동으로 이어받지는 못합니다.

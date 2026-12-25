@@ -4,14 +4,14 @@ description: "컨테이너의 /data에서 파일이 가려지는 과정을 따�
 category: linux
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "컨테이너의 `/data`에 PC의 빈 폴더를 바인드 마운트하면 원래 파일은 지워지지 않고 가려집니다."
   - "연결한 동안 `/data/new.txt`를 새로 만들면 PC 쪽 폴더에 생깁니다."
   - "컨테이너 안에서 `findmnt -T /data`를 실행하면 지금 `/data`에 무엇을 연결했는지 알 수 있습니다."
 tags: [마운트, 바인드 마운트, findmnt, mountinfo, Docker]
 needs: [disk-filesystem]
-next: [fstab-uuid, fs-grow]
+next: [fstab-uuid, fs-grow, namespaces]
 sources:
   - { t: "Docker 공식 문서, 기존 파일이 있는 폴더에 바인드 마운트하기", u: "https://docs.docker.com/engine/storage/bind-mounts/" }
   - { t: "util-linux 매뉴얼, mount(8)", u: "https://man7.org/linux/man-pages/man8/mount.8.html" }
@@ -29,14 +29,13 @@ Docker는 프로그램과 실행에 필요한 파일을 이미지로 묶습니�
 실습에는 Docker Engine이 설치된 리눅스 PC를 씁니다. 이 PC에서 Docker를 쓸 수 있는 계정으로 Bash 터미널을 엽니다. 빈 작업 폴더를 만들고 그 안에 이미지 만드는 방법을 적은 `Dockerfile`을 저장합니다.
 
 ```bash
-work=$(mktemp -d /tmp/demo.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-mkdir uploads || exit 1
-cat > Dockerfile <<'EOF'
+work=$(mktemp -d /tmp/demo.XXXXXXXX) && cd "$work" &&
+mkdir uploads &&
+cat > Dockerfile <<'EOF' &&
 FROM debian:bookworm-slim
 RUN mkdir /data /uploads && touch /data/note.txt
 EOF
-image=$(docker build -q .) || exit 1
+image=$(docker build -q .) &&
 bind="type=bind,src=$work/uploads,dst=/data"
 ```
 
@@ -101,7 +100,7 @@ TARGET SOURCE
 
 `TARGET`은 마운트 지점이고 `SOURCE`는 원본입니다. `SOURCE`에서 장치 이름 `/dev/sda2` 뒤의 대괄호 안에 원본 폴더 경로가 나옵니다.
 
-이 경로는 **해당 파일 시스템의 맨 위 폴더**에서 시작합니다. 예를 들어 다른 디스크의 ext4를 통째로 PC의 `/tmp`에 마운트했다면 그 파일 시스템은 `/tmp`부터 시작합니다. 이때 대괄호 안에는 `/demo/uploads`만 나옵니다.
+이 경로는 **해당 파일 시스템의 맨 위 폴더**에서 시작합니다. 예를 들어 다른 디스크의 ext4를 통째로 PC의 `/tmp`에 마운트했다면 그 파일 시스템은 `/tmp`부터 시작합니다. 이때 대괄호 안에는 `/demo/uploads`만 나옵니다. [Debian 13부터 기본값](https://www.debian.org/releases/trixie/release-notes/issues.en.html)인 tmpfs `/tmp`도 이 경우입니다. 그런 PC에서는 `SOURCE`가 `tmpfs[/demo/uploads]`로 나오고, 아래 `mountinfo`의 `-` 뒤에도 `tmpfs`가 나옵니다.
 
 `/proc/self/mountinfo`에는 이 파일을 읽는 프로그램이 볼 수 있는 마운트 목록이 나옵니다. 같은 PC 터미널에서 컨테이너 안의 `grep`으로 `/data`가 있는 줄을 고릅니다. 출력은 proc_pid_mountinfo(5)의 형식에 맞춰 일부를 `...`로 줄인 예시입니다.
 
@@ -142,3 +141,9 @@ TARGET   SOURCE
 ```
 
 `/data`에 `note.txt`가 다시 보입니다. `new.txt`는 옮기지 않았는데도 이제 `/uploads`에서 열립니다. `TARGET`만 바뀌고 `SOURCE`는 그대로이기 때문입니다.
+
+실습을 마치면 PC의 같은 터미널에서 만든 이미지와 작업 폴더를 지웁니다. `debian:bookworm-slim` 이미지는 다른 곳에서 쓸 수도 있으니 남겨 둡니다.
+
+```bash
+cd ~ && docker rmi "$image" && rm -r "$work"
+```

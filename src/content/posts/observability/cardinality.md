@@ -4,14 +4,14 @@ description: "요청 경로를 라벨에 넣으면 시계열이 얼마나 늘어
 category: observability
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "요청 수가 같아도 사용자 ID가 든 경로를 라벨로 쓰면 사용자마다 시계열이 따로 생깁니다."
   - "배포 전후 같은 Prometheus의 메모리 사용량과 Head 시계열 수가 함께 늘었는지 봅니다."
   - "사용자별 경로 때문에 시계열이 늘었다면 앱에서 /users/:id로 묶어 셉니다."
 tags: [Prometheus, 카디널리티, 시계열, 라벨, PromQL, promtool]
 needs: [metric-types]
-next: [gorilla-tsdb]
+next: [staleness, promql-match]
 sources:
   - { t: "Prometheus 계측 지침과 라벨 비용", u: "https://prometheus.io/docs/practices/instrumentation/" }
   - { t: "Prometheus HTTP API의 TSDB 통계", u: "https://prometheus.io/docs/prometheus/3.17/querying/api/#tsdb-stats" }
@@ -24,12 +24,14 @@ sources:
 
 ## 요청 네 건을 몇 줄로 기록할까
 
-사용자 정보를 조회한 요청 네 건을 파일에 적습니다. 왼쪽은 URL 경로, 오른쪽은 HTTP 상태 코드입니다. 내 리눅스 PC의 Bash에서 빈 작업 폴더를 만들고 같은 줄끼리 모읍니다. 출력은 GNU `uniq -c`의 형식에 맞춰 네 건을 센 예시입니다.
+사용자 정보를 조회한 요청 네 건을 파일에 적습니다. 왼쪽은 URL 경로, 오른쪽은 HTTP 상태 코드입니다. 내 리눅스 PC의 Bash에서 빈 작업 폴더를 만들고 같은 줄끼리 모읍니다. 출력은 GNU `uniq -c`의 형식에 맞춰 네 건을 센 예시입니다. 첫 줄이 오류를 내면 다음 줄을 실행하지 않고 멈춥니다.
+
+```bash
+work=$(mktemp -d) && cd "$work" &&
+  printf '%s\n' '/users/7 200' '/users/8 200' '/users/7 200' '/users/9 404' > requests
+```
 
 ```console
-$ work=$(mktemp -d) || exit 1
-$ cd "$work" || exit 1
-$ printf '%s\n' '/users/7 200' '/users/8 200' '/users/7 200' '/users/9 404' > requests
 $ LC_ALL=C sort requests | uniq -c
       2 /users/7 200
       1 /users/8 200
@@ -79,7 +81,7 @@ prometheus_tsdb_head_series{job="prometheus"}
 
 첫 그래프는 Prometheus 프로세스가 차지하는 물리 메모리의 크기(바이트)를 보여 줍니다. 두 번째는 Head에 있는 시계열 수입니다. 두 그래프만으로 메모리가 늘어난 원인을 단정할 수는 없습니다. 메모리가 두 배가 되고 시계열도 늘었다면 메트릭별로 증가량을 봅니다.
 
-TSDB status에서 시계열이 많은 메트릭과 값의 종류가 많은 라벨을 찾습니다. 메트릭은 `http_requests_total`, 라벨은 `path`가 눈에 띈다고 해 봅니다. 라벨 목록은 Head 전체를 집계하므로 다른 메트릭의 `path`가 많을 수도 있습니다.
+조회 화면 위쪽의 Status 메뉴에서 TSDB status를 엽니다. 여기서 시계열이 많은 메트릭과 값의 종류가 많은 라벨을 찾습니다. 메트릭은 `http_requests_total`, 라벨은 `path`가 눈에 띈다고 해 봅니다. 라벨 목록은 Head 전체를 집계하므로 다른 메트릭의 `path`가 많을 수도 있습니다.
 
 내 PC에서 조회 화면으로 돌아가 다음 두 쿼리(PromQL)를 각각 표로 봅니다. 배포 직전과 배포 후 첫 수집이 끝난 시각을 비교합니다. 예시에서는 앱 한 대만 `http_requests_total`을 내보냅니다.
 
@@ -151,7 +153,7 @@ metric_relabel_configs:
     regex: started_at
 ```
 
-Prometheus는 앱에서 수집한 값을 저장하기 직전에 `started_at`을 뺍니다. 이 규칙은 Prometheus가 만드는 `up` 같은 시계열에는 적용되지 않습니다. 서버에서 `promtool check config prometheus.yml`로 설정을 검사한 뒤 적용합니다. 다음 수집이 끝나면 내 PC의 조회 화면에서 같은 메트릭을 표로 봅니다. 새 표본에는 `started_at`이 없어야 합니다.
+Prometheus는 앱에서 수집한 값을 저장하기 직전에 `started_at`을 뺍니다. 이 규칙은 Prometheus가 만드는 `up` 같은 시계열에는 적용되지 않습니다. 서버에서 바꾸기 전 `prometheus.yml`을 다른 이름으로 복사해 두고, `promtool check config prometheus.yml`로 설정을 검사한 뒤 적용합니다. 문제가 생기면 복사본으로 되돌리고 다시 읽힙니다. 다음 수집이 끝나면 내 PC의 조회 화면에서 같은 메트릭을 표로 봅니다. 새 표본에는 `started_at`이 없어야 합니다.
 
 > [!WARNING]
-> 처음 예시에서 `path`만 지우면 200으로 끝난 두 줄을 구별할 수 없습니다. `labeldrop`은 두 줄의 2건과 1건을 더해 주지 않습니다. 성공 3건을 기록하려면 앱에서 경로를 묶은 뒤 세어야 합니다.
+> 처음 예시에서 `path`만 지우면 200으로 끝난 두 줄을 구별할 수 없습니다. `labeldrop`은 두 줄의 2건과 1건을 더해 주지 않습니다. 한 번의 수집에 라벨이 같은 표본이 둘 생기고, Prometheus는 하나만 저장한 뒤 나머지를 중복 표본으로 버립니다. 버린 수는 `prometheus_target_scrapes_sample_duplicate_timestamp_total`에 쌓입니다([v3.17.0 소스](https://github.com/prometheus/prometheus/blob/v3.17.0/scrape/scrape.go#L2821-L2822)). 성공 3건을 기록하려면 앱에서 경로를 묶은 뒤 세어야 합니다.

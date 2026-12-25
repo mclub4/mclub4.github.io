@@ -4,7 +4,7 @@ description: "디스크 사용률이 95%를 넘은 두 구간에서 초당 쓰�
 category: linux
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "iostat의 %util은 디스크가 바빴던 시간의 비율이고, await는 요청 한 건이 끝나기까지 걸린 평균 시간입니다."
   - "여러 요청을 동시에 처리하는 SSD나 RAID는 %util이 100%여도 초당 처리량이 더 늘 수 있습니다."
@@ -17,7 +17,7 @@ sources:
   - { t: "리눅스 커널 문서, I/O statistics fields", u: "https://docs.kernel.org/admin-guide/iostats.html" }
   - { t: "리눅스 커널 문서, 섹터 크기와 요청별 시간 합계", u: "https://docs.kernel.org/block/stat.html" }
   - { t: "sysstat 11.5.7 소스, iostat의 요약 출력과 상세 출력", u: "https://github.com/sysstat/sysstat/blob/v11.5.7/iostat.c#L951-L980" }
-  - { t: "sysstat 소스, iostat의 요청별 평균 시간과 평균 큐 길이 계산", u: "https://github.com/sysstat/sysstat/blob/master/iostat.c" }
+  - { t: "sysstat 12.8.1 소스, iostat의 평균 큐 길이 계산", u: "https://github.com/sysstat/sysstat/blob/v12.8.1/iostat.c#L1211-L1214" }
 ---
 
 파일을 하나씩 복사하는데 디스크 사용률이 벌써 100%입니다. 그런데 두 개씩 동시에 복사하니 1초에 쓰는 데이터가 늘었습니다. 100%라는 숫자는 무엇을 잰 걸까요?
@@ -53,7 +53,7 @@ disk_diff() {
 }
 ```
 
-같은 셸에서 `sdd`를 확인할 장치 이름으로 바꿔 실행합니다. 같은 장치를 여러 번 재서 연달아 나온 두 구간을 골랐습니다.
+같은 셸에서 `sdd`를 확인할 장치 이름으로 바꿔 실행합니다. 아래 두 줄은 복사 작업을 따로 돌리지 않고, 서버가 평소처럼 디스크에 쓰는 동안 1초 구간을 50번 잰 기록에서 연달아 나온 두 구간입니다. 도입의 복사와 같은 작업은 아니고, 뒤에서 보듯 두 구간은 한 건의 크기도 다릅니다.
 
 ```console
 $ disk_diff sdd

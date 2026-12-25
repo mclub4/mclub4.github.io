@@ -4,14 +4,14 @@ description: "응모자 수를 확인하려고 명단 전체를 읽으면 다른
 category: data
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Redis는 요청이 들어온 연결을 골라 처리합니다. 메모리의 해시 테이블에서 키를 바로 찾으므로 짧은 문자열 값은 금방 돌려줍니다."
   - "Redis의 메인 스레드는 `SMEMBERS`로 큰 집합을 조회할 때 원소를 하나씩 응답에 담습니다. 그동안 같은 서버의 다른 연결에서 보낸 `GET`도 기다려야 합니다."
   - "집합에 원소가 몇 개 있는지만 궁금하면 `SCARD`를 씁니다."
 tags: [Redis, 이벤트 루프, I/O 스레드, GET, SMEMBERS, SCARD]
 needs: [latency-numbers]
-next: [redis-encoding, redis-scan, redis-pipeline]
+next: [redis-encoding, redis-scan, redis-pipeline, redis-exec]
 sources:
   - { t: "Redis 운영 문서, 느린 명령과 다른 요청의 대기 시간", u: "https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/" }
   - { t: "Redis 8.12.2 소스, 키를 찾는 과정", u: "https://github.com/redis/redis/blob/8.12.2/src/dict.c#L766-L802" }
@@ -28,7 +28,7 @@ Redis는 값에 이름을 붙여 저장합니다. 그 이름을 키라고 합니
 
 같은 계정으로 두 번 응모해도 한 명으로 세려고 명단은 집합으로 만듭니다. 집합에는 같은 값이 한 번만 들어갑니다. 이 집합의 원소 하나가 응모자 한 명의 아이디입니다.
 
-내 PC에서 기본 설정으로 실행 중인 테스트용 Redis 8.12를 씁니다. 이 서버에는 아직 데이터가 없습니다. 같은 PC의 터미널에서 [`redis-cli`](https://redis.io/docs/latest/develop/tools/cli/)로 Redis에 명령을 보냅니다. 아래는 Redis 공식 문서의 [문자열](https://redis.io/docs/latest/commands/get/)과 [집합](https://redis.io/docs/latest/develop/data-types/sets/) 출력 형식을 따른 예시입니다.
+내 PC에서 기본 설정으로 실행 중인 테스트용 Redis 8.12.2를 씁니다. 이 서버에는 아직 데이터가 없습니다. 같은 PC의 터미널에서 [`redis-cli`](https://redis.io/docs/latest/develop/tools/cli/)로 Redis에 명령을 보냅니다. 아래는 Redis 공식 문서의 [문자열](https://redis.io/docs/latest/commands/get/)과 [집합](https://redis.io/docs/latest/develop/data-types/sets/) 출력 형식을 따른 예시입니다.
 
 ```console
 $ redis-cli SET demo:state open NX
@@ -56,10 +56,10 @@ Redis는 키와 값을 해시 테이블이라는 표에 보관합니다. 키를 
 
 관리 화면과 이벤트 페이지가 둘 다 Redis에 연결돼 있습니다. 지금 요청을 보낸 쪽은 이벤트 페이지뿐입니다. 리눅스에서는 [`epoll`](/posts/epoll/)이 어느 연결에서 지금 데이터를 읽을 수 있는지 알려 줍니다. Redis는 준비된 연결을 처리하고 다시 알림을 기다립니다. 이 반복문이 이벤트 루프입니다.
 
-프로그램 안에서 일을 실행하는 단위를 스레드라고 합니다. Redis에서는 메인 스레드가 `GET` 같은 명령을 실행합니다. 시간이 오래 걸리는 일부 작업은 [백그라운드 스레드](https://github.com/redis/redis/blob/8.12.2/redis.conf#L1423-L1425)가 맡습니다. 예를 들어 `UNLINK`로 지운 큰 값이 차지하던 메모리를 회수하거나 디스크 입출력을 처리합니다.
+프로그램 안에서 일을 실행하는 단위를 스레드라고 합니다. Redis에서는 메인 스레드가 `GET` 같은 명령을 실행합니다. 시간이 오래 걸리는 일부 작업은 [백그라운드 스레드](https://github.com/redis/redis/blob/8.12.2/redis.conf#L1423-L1425)가 맡습니다. 예를 들어 `UNLINK`로 지운 큰 값이 차지하던 메모리를 회수하거나, [파일 닫기와 AOF의 `fsync`](https://github.com/redis/redis/blob/8.12.2/src/bio.c#L1-L12) 같은 느린 디스크 작업을 처리합니다.
 
 ```cycle
-title: Redis 8.12 기본 설정에서 이벤트 페이지만 요청을 보낸 경우
+title: Redis 8.12.2 기본 설정에서 이벤트 페이지만 요청을 보낸 경우
 center: 메인 스레드의 이벤트 루프
 steps:
   - 연결 선택 | 이벤트 페이지에서만 요청이 왔습니다
@@ -93,15 +93,21 @@ foot: 명령 실행 순서를 보려고 관리 화면으로 명단을 보내는 
 
 Redis는 명단을 응답에 다 담으면 `GET`을 실행할 수 있습니다. 관리 화면이 명단을 다 받을 때까지 기다릴 필요는 없습니다. Redis는 응답을 한 번에 다 보내기 어려우면 [남은 부분을 나중에 보냅니다](https://github.com/redis/redis/blob/8.12.2/src/networking.c#L3118-L3125).
 
+내 서버에서도 이런 명령이 있었는지 확인할 수 있습니다. 실행에 [10,000마이크로초(10밀리초)](https://github.com/redis/redis/blob/8.12.2/redis.conf#L2160-L2163)보다 오래 걸린 명령은 기본 설정에서 [느린 명령 기록](https://redis.io/docs/latest/commands/slowlog-get/)에 남습니다. 관리자 권한이 있는 계정으로 최근 기록 다섯 개를 읽습니다.
+
+```bash
+redis-cli SLOWLOG GET 5
+```
+
+항목마다 번호, 실행 시각, 실행 시간(마이크로초), 명령과 인자, 클라이언트 주소, 클라이언트 이름 순서로 나옵니다. 인자 칸에 `SMEMBERS`와 `demo:entries`가 보이면 그 명령이 실행되는 동안 다른 요청이 기다렸다는 뜻입니다. 이 시간에는 응답을 보내는 시간이 빠져 있습니다.
+
 ## I/O 스레드를 늘리면 달라질까
 
 소켓은 두 프로그램이 데이터를 주고받는 연결의 한쪽 끝입니다. Redis 6.0부터는 소켓에서 요청을 읽고 응답을 쓰는 입출력(I/O)을 별도 스레드에 맡길 수 있습니다.
 
-[Redis 6.0](https://github.com/redis/redis/blob/6.0.0/src/networking.c#L3091-L3154)에서 I/O 스레드가 요청을 읽는 일까지 맡았을 때의 동작을 살펴봅니다. 메인 스레드는 읽을 데이터가 있는 연결을 모아 I/O 스레드에 나눠 줬습니다. 다들 자기 몫을 다 읽을 때까지 기다렸다가 명령을 실행했습니다.
-
 Redis 8.0부터는 I/O 스레드마다 이벤트 루프가 있습니다. 각 스레드는 맡은 연결에서 요청을 읽으면 명령(`GET`)과 키(`demo:state`)를 구분해 메인 스레드에 넘깁니다. 메인 스레드가 응답을 만들면 I/O 스레드가 소켓에 씁니다.
 
-Redis 8.12의 [기본 설정](https://github.com/redis/redis/blob/8.12.2/redis.conf#L1434-L1449)은 `io-threads 1`입니다. 이때는 메인 스레드가 입출력도 맡습니다. 이 값을 늘리면 메인 스레드가 명단을 읽는 동안 I/O 스레드가 `GET` 요청을 미리 읽어 둘 수 있습니다. 그래도 두 명령을 실행하는 메인 스레드는 하나입니다.
+Redis 8.12.2의 [기본 설정](https://github.com/redis/redis/blob/8.12.2/redis.conf#L1434-L1449)은 `io-threads 1`입니다. 이때는 메인 스레드가 입출력도 맡습니다. 이 값을 늘리면 메인 스레드가 명단을 읽는 동안 I/O 스레드가 `GET` 요청을 미리 읽어 둘 수 있습니다. 그래도 두 명령을 실행하는 메인 스레드는 하나입니다.
 
 ## 인원수만 필요하면 숫자만 받습니다
 

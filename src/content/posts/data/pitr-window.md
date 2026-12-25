@@ -4,14 +4,14 @@ description: "PostgreSQL 19에서 같은 백업을 두 번 복구해 설정 한 
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "삭제 전에 끝난 물리 백업과 백업 시작부터 삭제 확정까지 끊김 없이 이어지는 변경 기록(WAL)이 필요합니다."
   - "PostgreSQL 19에서 `recovery_target_time`에 삭제를 확정한 시각과 시간대를 정확히 적습니다."
   - "`recovery_target_inclusive`를 `off`로 두면 그 시각보다 먼저 확정한 주문은 살리고 삭제는 뺍니다."
 tags: [PostgreSQL, PITR, WAL, 물리 백업, 시점 복구]
 needs: [backup-restore, page-cache-fsync]
-next: [postmortem]
+next: [slot-wal, postmortem]
 sources:
   - { t: "PostgreSQL 19 매뉴얼, WAL 보관과 시점 복구", u: "https://www.postgresql.org/docs/19/continuous-archiving.html" }
   - { t: "PostgreSQL 19 매뉴얼, 복구 목표와 도달했을 때의 동작", u: "https://www.postgresql.org/docs/19/runtime-config-wal.html#RUNTIME-CONFIG-WAL-RECOVERY-TARGET" }
@@ -86,7 +86,7 @@ recovery_target_time = '2026-12-24 14:03:00.800+09:00'
 recovery_target_inclusive = off
 ```
 
-첫 줄에는 삭제를 커밋한 시각을 소수점 아래까지 그대로 씁니다. [시간대를 생략하면](https://www.postgresql.org/docs/19/datatype-datetime.html#DATATYPE-DATETIME-INPUT-TIME-STAMPS) 같은 시각을 입력해도 서버의 `TimeZone` 설정에 따라 실제 복구 시점이 달라질 수 있습니다.
+첫 줄에는 삭제를 커밋한 시각을 소수점 아래까지 그대로 씁니다. [시간대를 생략하면](https://www.postgresql.org/docs/19/datatype-datetime.html#DATATYPE-DATETIME-INPUT-TIME-STAMPS) 같은 시각을 입력해도 서버의 `TimeZone` 설정에 따라 실제 복구 시점이 달라질 수 있습니다. 커밋 시각은 마이크로초까지 기록되므로 로그나 `pg_waldump`에 나온 값을 자르지 않고 씁니다. 실제 값이 `.800123`인데 `.800`만 적으면 아래 표의 `on`에서도 삭제 커밋이 목표보다 늦은 기록이 되어 102번이 남습니다.
 
 둘째 줄에서는 목표 시각과 **정확히 같은 시각**에 커밋한 변경 사항을 복구에 반영할지 정합니다. PostgreSQL은 WAL을 순서대로 읽으며 커밋이나 취소 기록에 찍힌 시각을 목표와 비교합니다.
 
@@ -107,8 +107,7 @@ recovery_target_inclusive = off
 도커를 쓸 수 있는 PC의 Bash에서 빈 폴더를 만듭니다. 아래부터 같은 터미널에서 실습 파일 `drill.sh`를 세 번에 나눠 작성합니다.
 
 ```bash
-work=$(mktemp -d /tmp/pitr.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/pitr.XXXXXXXX) && cd "$work" &&
 cat > drill.sh <<'SCRIPT'
 set -eu
 work=$(mktemp -d /tmp/orders.XXXXXXXX) || exit 1
@@ -167,6 +166,8 @@ SCRIPT
 ```
 
 [`track_commit_timestamp`](https://www.postgresql.org/docs/19/runtime-config-replication.html#GUC-TRACK-COMMIT-TIMESTAMP)의 기본값은 `off`입니다. 사고 뒤에 켜도 `pg_xact_commit_timestamp()`로 예전 커밋 시각을 알아낼 수는 없습니다. 실습에서는 원본을 처음 띄울 때부터 켜 뒀습니다.
+
+켜 두지 않은 서버라면 보관한 WAL 파일을 [`pg_waldump`](https://www.postgresql.org/docs/19/pgwaldump.html)로 읽어 삭제 트랜잭션의 커밋 시각을 찾습니다. `--rmgr=Transaction`을 주면 트랜잭션 기록만 나옵니다. 각 줄의 `tx:`가 트랜잭션 번호이고, 커밋 기록의 `desc:`에는 `COMMIT` 뒤에 [커밋 시각](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/access/rmgrdesc/xactdesc.c#L340-L345)이 찍힙니다. 102번을 지운 `Heap` 기록의 `tx:` 번호와 같은 번호의 `COMMIT` 줄을 찾습니다.
 
 103번은 삭제 뒤에 들어온 주문입니다. 이 주문을 커밋한 기록이 있어야 `on`으로 복구할 때도 목표보다 늦은 시각을 만납니다.
 

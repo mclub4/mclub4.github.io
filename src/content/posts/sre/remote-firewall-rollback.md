@@ -42,7 +42,7 @@ msgs:
   - { from: web-01 방화벽, to: sshd, t: 버림, lost: true, tone: red }
 ```
 
-`established` 허용 규칙을 빼더라도 관리 PC 주소가 22번 포트 허용 목록에 있으면 기존 연결은 유지됩니다. 아래 예시처럼 기본 정책이 `drop`이면 방화벽은 어느 규칙도 허용하지 않은 패킷을 버립니다. 이때는 기존 세션에서도 응답이 끊길 수 있습니다. 어느 쪽이든 확인은 새 접속으로 해야 합니다.
+`established` 허용 규칙이 없으면 기존 연결의 패킷도 22번 포트 규칙을 다시 거칩니다. 관리 PC 주소가 목록에 있으면 기존 연결은 유지됩니다. 목록에서 빠졌다면 아래 예시처럼 기본 정책이 `drop`일 때 기존 세션도 응답이 끊깁니다. 어느 경우든 확인은 새 접속으로 합니다.
 
 ## 콘솔로 로그인해 보고 현재 규칙을 저장합니다
 
@@ -54,16 +54,17 @@ msgs:
 `web-01`의 SSH 세션에서 빈 폴더를 만들고 현재 규칙을 `before.nft`에 저장합니다. `nft list ruleset` 출력 앞에 `flush ruleset`을 넣습니다. 나중에 `nft -f`로 이 파일을 읽으면 기존 규칙을 지우고 저장한 규칙을 불러오는 작업을 한 번에 처리합니다.
 
 ```bash
-work=$(mktemp -d "$HOME/fw-change.XXXXXXXX") || exit 1
-cd "$work" || exit 1
-{ echo 'flush ruleset' && sudo nft list ruleset; } > before.nft || exit 1
+work=$(mktemp -d "$HOME/fw-change.XXXXXXXX") && cd "$work" &&
+{ echo 'flush ruleset' && sudo nft list ruleset; } > before.nft
 ```
 
-백업에 실패하면 `flush ruleset`만 남을 수 있어 `|| exit 1`로 작업을 중단합니다. 복구가 끝나거나 예약을 취소할 때까지 폴더와 파일은 그대로 둡니다.
+백업에 실패하면 `flush ruleset`만 남을 수 있으니, 오류가 보이면 다음 단계로 가지 않습니다. 복구가 끝나거나 예약을 취소할 때까지 폴더와 파일은 그대로 둡니다.
 
 같은 폴더에 `new.nft`를 만듭니다. nftables 위키의 서버 예시를 줄이고 SSH를 허용할 IPv4 주소 목록(`admin`)을 추가했습니다. **예시 주소는 서버에서 보이는 관리 PC의 출발지 주소로 바꿉니다.**
 
 `icmpv6`로 시작하는 줄은 IPv6에서 이웃 장비를 찾는 데 쓰는 패킷을 허용합니다. IPv6를 쓰는 서버라면 이웃 탐색 패킷을 받아야 하므로 그 줄도 남깁니다.
+
+이 예시의 `admin` 집합은 IPv4 주소(`ipv4_addr`)만 담고 SSH 허용 규칙도 `ip saddr`만 봅니다. 적용하면 IPv6로 들어오는 SSH는 모두 막힙니다. IPv6로도 접속한다면 `ipv6_addr` 집합과 `ip6 saddr` 규칙을 더하고, 아래 접속 시험을 `ssh -6`로도 합니다.
 
 ```bash
 cat > new.nft <<'EOF'
@@ -90,9 +91,8 @@ EOF
 
 nft(8) 매뉴얼에 따르면 `-c`는 규칙을 적용하지 않고 검사만 합니다. 같은 폴더에서 두 파일을 모두 검사합니다. 되돌릴 파일이 틀리면 예약이 실행돼도 복구되지 않기 때문입니다. 두 명령 모두 종료 코드가 0이면 다음 단계로 넘어갑니다.
 
-```console
-$ sudo nft -c -f before.nft
-$ sudo nft -c -f new.nft
+```bash
+sudo nft -c -f before.nft && sudo nft -c -f new.nft
 ```
 
 ## 새 규칙을 적용하기 전에 자동 복구를 예약합니다
@@ -118,8 +118,8 @@ Will run service as unit: fw-rollback.service
 
 예약에 실패했거나 접속을 시험할 시간이 부족하면 여기서 멈춥니다. 준비가 끝나면 서버의 작업 폴더에서 새 규칙을 적용합니다. nft(8) 매뉴얼에 따르면 이 명령은 성공할 때 0으로 끝납니다.
 
-```console
-$ sudo nft -f new.nft
+```bash
+sudo nft -f new.nft
 ```
 
 적용에 실패하면 접속 시험을 멈추고 서버에서 `sudo nft list ruleset`으로 현재 규칙을 확인합니다.

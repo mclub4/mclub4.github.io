@@ -4,7 +4,7 @@ description: "디스크가 찼을 때 어디부터 살펴볼지, 리눅스 폴�
 category: linux
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "파일을 용도에 따라 나눠 서버 설정은 주로 /etc에, 배포판의 프로그램은 /usr에, 로그는 /var/log에 둡니다."
   - "디스크가 차면 서버에서 df로 어느 파일 시스템이 찼는지 확인합니다. 그런 다음 du -x로 그 안에서 용량이 큰 폴더를 찾습니다."
@@ -29,11 +29,10 @@ sources:
 여유 공간이 있는 리눅스 연습 서버에서 시작합니다. 아래 명령은 Bash와 GNU Coreutils를 기준으로 합니다. [`mktemp -d -p "$HOME"`](https://man7.org/linux/man-pages/man1/mktemp.1.html)로 홈 폴더 아래에 빈 작업 폴더를 만듭니다. 배포판에 따라 `/tmp`는 메모리를 쓰는 tmpfs라서 폴더 크기가 다르게 나오기 때문입니다. 폴더를 만들거나 이동하는 데 실패하면 멈춥니다.
 
 ```bash
-work=$(mktemp -d -p "$HOME") || exit 1
-cd "$work" || exit 1
-mkdir -p var/log var/lib var/cache || exit 1
-head -c 8M /dev/zero > var/log/sample || exit 1
-head -c 2M /dev/zero > var/lib/sample || exit 1
+work=$(mktemp -d -p "$HOME") && cd "$work" &&
+mkdir -p var/log var/lib var/cache &&
+head -c 8M /dev/zero > var/log/sample &&
+head -c 2M /dev/zero > var/lib/sample
 ```
 
 `head -c`로 `/dev/zero`에서 값이 0인 바이트를 읽습니다. 접속 기록 대신 `var/log`에 8MiB를 쓰고 `var/lib`에 2MiB를 씁니다. `var/cache`는 비워 둡니다.
@@ -51,6 +50,8 @@ $ du -xk --max-depth=1 var | sort -nr
 `-k`를 쓰면 1KiB(1,024바이트) 단위로 표시합니다. 1MiB는 1,024KiB입니다. `var/log`는 8 × 1,024 + 4 = 8,196KiB를 씁니다. 맨 위의 `var` 전체는 8,196 + 2,052 + 4 + 4 = 10,256KiB입니다. `var/log` 하나가 전체의 5분의 4쯤을 차지합니다.
 
 `--max-depth=1`은 바로 아래 폴더까지만 따로 보여 달라는 뜻입니다. 더 깊이 들어 있는 파일도 합계에는 들어갑니다. 파이프(`|`)는 왼쪽 명령의 출력을 오른쪽 명령에 입력으로 건넵니다. 여기서는 `sort -nr`이 `du`가 출력한 줄을 숫자가 큰 순서로 정렬합니다.
+
+연습이 끝나면 같은 셸에서 `cd ~ && rm -r -- "$work"`로 작업 폴더를 지웁니다.
 
 ## 웹 서버 파일은 왜 여러 폴더에 흩어져 있을까
 
@@ -92,7 +93,7 @@ Filesystem      Size  Used Avail Use% Mounted on
 ...
 ```
 
-`Use%`는 사용률이고 `Mounted on`은 파일 시스템을 연결한 경로입니다. `/`는 20GiB 중 10GiB를 써서 50%입니다. `/var`는 10GiB를 다 써서 **100%**입니다. 연습 폴더의 `var`와 달리 `/var`는 맨 위 폴더 바로 아래에 있습니다.
+`Use%`는 사용률이고 `Mounted on`은 파일 시스템을 연결한 경로입니다. `/`는 20GiB 중 10GiB를 써서 50%입니다. `/var`는 10GiB를 다 써서 **100%**입니다. 연습 폴더의 `var`는 홈 폴더 안에 만든 흉내이고, 실제 `/var`는 `/` 바로 아래에 있습니다.
 
 같은 웹 서버에서 관리자 권한으로 `/var`를 살펴봅니다. 아래 예시에서는 로그가 10GiB 중 8GiB를 차지합니다. 출력 형식은 앞의 `du` 예시와 같습니다.
 
@@ -110,7 +111,7 @@ $ sudo du -xh --max-depth=1 /var | sort -hr
 
 ## /proc에 보이는 파일도 디스크를 쓸까
 
-리눅스 서버에서 `cat`으로 `/proc/uptime`을 두 번 읽어 봅니다. 아래는 커널 소스의 출력 형식을 따른 예시입니다.
+커널은 CPU와 메모리, 장치를 관리하는 리눅스의 핵심 부분입니다. 리눅스 서버에서 `cat`으로 `/proc/uptime`을 두 번 읽어 봅니다. 아래는 커널 소스의 출력 형식을 따른 예시입니다.
 
 ```console
 $ cat /proc/uptime
@@ -121,8 +122,6 @@ $ cat /proc/uptime
 ```
 
 첫 번째 숫자는 부팅한 뒤 몇 초가 지났는지 보여 줍니다. `sleep 1`로 1초 기다린 사이에 약 1초 늘었습니다. 두 번째 숫자는 각 CPU가 쉬었던 시간을 초 단위로 더한 값입니다. 여러 CPU가 동시에 쉬면 이 값이 첫 번째 숫자보다 클 수 있습니다.
-
-커널은 CPU와 메모리, 장치를 관리하는 리눅스의 핵심 부분입니다.
 
 ```seq
 title: /proc/uptime의 숫자는 언제 바뀔까
@@ -146,3 +145,10 @@ msgs:
 실행 중인 프로그램에 붙는 번호를 PID라고 합니다. 웹 서버는 시작할 때 자기 PID를 `/run` 아래 파일에 적어 두기도 합니다.
 
 부팅을 관리하는 systemd는 보통 `/run`에 tmpfs를 연결합니다. tmpfs는 메모리에 파일을 저장하는 파일 시스템입니다. 재부팅하면 그 안에 둔 파일은 사라집니다.
+
+리눅스 서버에서 `/run`에 연결된 파일 시스템의 종류를 확인합니다. [findmnt(8)](https://man7.org/linux/man-pages/man8/findmnt.8.html)의 `-o FSTYPE`은 종류만 보여 줍니다. systemd가 `/run`을 연결한 서버라면 아래처럼 나옵니다.
+
+```console
+$ findmnt -n -o FSTYPE /run
+tmpfs
+```

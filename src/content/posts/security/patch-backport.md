@@ -4,7 +4,7 @@ description: "Ubuntu에서 glibc 2.43에 뜬 보안 경고 두 건을 비교해 
 category: security
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "배포판이 보안 패치를 이전 버전에 옮겨 넣으면 프로그램 버전은 그대로일 수 있습니다."
   - "배포판 공식 패키지라면 해당 취약점 공지에서 같은 배포판 버전과 패키지 이름을 찾고, 설치한 전체 버전이 수정 버전 이상인지 비교합니다."
@@ -89,7 +89,7 @@ Ubuntu와 RHEL 모두 버전 맨 앞에 숫자와 콜론이 붙을 수 있습니
 
 ## 업데이트한 뒤에도 2.43입니다
 
-두 번째 비교에서 1이 나왔다면 `libc6`를 업데이트합니다. 나중에 파일 목록을 읽을 때는 [`mawk`](https://packages.ubuntu.com/resolute/mawk)를 씁니다. 이 이미지에 이미 설치돼 있습니다. 앞서 열어 둔 Ubuntu 26.04 LTS 컨테이너의 root 셸에서 [apt-get](https://manpages.ubuntu.com/manpages/resolute/man8/apt-get.8.html)을 실행합니다. 바뀔 패키지 목록을 확인하고 진행합니다.
+두 번째 비교에서 1이 나왔다면 `libc6`를 업데이트합니다. 앞서 열어 둔 Ubuntu 26.04 LTS 컨테이너의 root 셸에서 [apt-get](https://manpages.ubuntu.com/manpages/resolute/man8/apt-get.8.html)을 실행합니다. 바뀔 패키지 목록을 확인하고 진행합니다.
 
 ```bash
 apt-get update && apt-get install libc6
@@ -132,7 +132,7 @@ Bash와 `mawk`는 둘 다 glibc의 `libc.so.6`을 불러옵니다. 파일을 교
 
 리눅스의 [`maps` 파일](https://man7.org/linux/man-pages/man5/proc_pid_maps.5.html)에는 프로세스가 메모리에 불러온 파일 목록이 나옵니다. 여섯째 칸(`$6`)에서 경로가 `libc.so.6`으로 끝나는 줄을 찾습니다. 넷째 칸은 장치 번호, 다섯째 칸은 그 장치에서 파일을 구별하는 [아이노드 번호](https://man7.org/linux/man-pages/man7/inode.7.html)입니다. 두 번호가 모두 같으면 같은 파일입니다.
 
-실습용 컨테이너의 같은 Bash에서 비교할 코드를 변수에 담습니다. `export`를 붙여서 다음에 실행할 Bash에서도 이 변수를 쓰게 합니다.
+파일 목록은 이 이미지에 이미 설치된 [`mawk`](https://packages.ubuntu.com/resolute/mawk)로 읽습니다. 실습용 컨테이너의 같은 Bash에서 비교할 코드를 변수에 담습니다. `export`를 붙여서 다음에 실행할 Bash에서도 이 변수를 쓰게 합니다.
 
 ```bash
 export libc_check='
@@ -162,3 +162,5 @@ $ mawk "$libc_check" /proc/$$/maps /proc/self/maps
 ```
 
 이제 Bash도 업데이트 뒤에 시작한 `mawk`와 같은 파일을 씁니다. 컨테이너에서 `exit`를 입력하면 실습 중 바꾼 파일도 컨테이너와 함께 사라집니다.
+
+실제 서버에서는 셸 하나가 아니라 옛 `libc.so.6`을 쥐고 있는 서비스를 모두 찾아야 합니다. Ubuntu 서버에서 [`sudo needrestart -r l`](https://manpages.ubuntu.com/manpages/resolute/man1/needrestart.1.html)을 실행하면 다시 시작할 서비스 목록만 보여 주고 아무것도 재시작하지 않습니다. glibc처럼 거의 모든 프로세스가 쓰는 라이브러리라면 서비스를 하나씩 다시 시작하기보다 재부팅을 계획합니다.

@@ -4,7 +4,7 @@ description: "강좌 신청자가 한 명인데도 명단이 비어 있는 이�
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Redis가 `EXEC`로 명령을 실행하는 동안 다른 연결의 명령은 끼어들 수 없습니다."
   - "실행 중에 자료형 오류가 나면 Redis는 앞서 성공한 변경을 그대로 두고 뒤의 명령도 실행합니다."
@@ -32,20 +32,20 @@ Redis에서 값을 찾을 때 쓰는 이름을 키라고 합니다. 세 명령�
 - [`RPUSH`](https://redis.io/docs/latest/commands/rpush/)로 신청자 명단인 `demo:names` 끝에 이름을 붙입니다. 이렇게 여러 값을 순서대로 담는 자료형을 리스트라고 합니다.
 - [`INCR`](https://redis.io/docs/latest/commands/incr/)로 `demo:count`에 적힌 신청 인원을 1만큼 늘립니다.
 
-실습에는 내 PC에서 기본 설정으로 실행 중인 Redis 8.12 한 대를 씁니다. 이 Redis에는 키가 하나도 없습니다. 터미널 A에서 [`redis-cli`](https://redis.io/docs/latest/develop/tools/cli/)를 실행합니다. 이 도구로 Redis에 명령을 보냅니다. 입력할 줄은 `$`로 표시했습니다. `$` 뒤의 명령만 한 줄씩 입력하고 연결을 유지합니다.
+실습에는 내 PC에서 기본 설정으로 실행 중인 Redis 8.12.2 한 대를 씁니다. 이 Redis에는 키가 하나도 없습니다. 터미널 A에서 [`redis-cli`](https://redis.io/docs/latest/develop/tools/cli/)를 실행합니다. 이 도구로 Redis에 명령을 보냅니다. 입력할 줄은 `redis-cli`의 실제 프롬프트 `127.0.0.1:6379>`로 표시했습니다. `MULTI` 뒤에는 프롬프트에 [`(TX)`가 붙습니다](https://github.com/redis/redis/blob/8.12.2/src/redis-cli.c#L321-L345). 프롬프트 뒤의 명령만 한 줄씩 입력하고 연결을 유지합니다.
 
 터미널 A의 `redis-cli`에서 `SET`과 `RPUSH`에 같은 키를 넣어 봅니다. 출력은 [Redis 트랜잭션 문서](https://redis.io/docs/latest/develop/using-commands/transactions/)와 [redis-cli의 표시 형식](https://github.com/redis/redis/blob/8.12.2/src/redis-cli.c#L1906-L2021)을 따른 예시입니다.
 
 ```console
-$ MULTI
+127.0.0.1:6379> MULTI
 OK
-$ SET demo:last mina
+127.0.0.1:6379(TX)> SET demo:last mina
 QUEUED
-$ RPUSH demo:last mina
+127.0.0.1:6379(TX)> RPUSH demo:last mina
 QUEUED
-$ INCR demo:count
+127.0.0.1:6379(TX)> INCR demo:count
 QUEUED
-$ EXEC
+127.0.0.1:6379(TX)> EXEC
 1) OK
 2) (error) WRONGTYPE Operation against a key holding the wrong kind of value
 3) (integer) 1
@@ -56,6 +56,8 @@ $ EXEC
 **실행 결과는 `EXEC` 아래에 명령을 보낸 순서대로 나옵니다.** 첫 번째 `SET`이 `demo:last`에 문자열 `mina`를 저장했습니다. 두 번째 `RPUSH`는 이제 그 문자열에 이름을 붙이려고 합니다. `RPUSH`는 리스트에만 쓸 수 있어서 `WRONGTYPE`이라는 자료형 오류가 납니다.
 
 오류 바로 아래에 세 번째 `INCR`의 답이 있습니다. `demo:count`가 없으면 `INCR`는 0에서 시작합니다. `0 + 1 = 1`이므로 정수 1을 돌려줬습니다.
+
+`EXEC` 응답 자체는 오류가 아니므로, 앱은 결과 배열의 항목마다 오류인지 확인해야 합니다. 그래야 명단이 빠진 신청을 그 자리에서 찾을 수 있습니다.
 
 ## 다른 연결에서는 언제 보일까
 
@@ -89,11 +91,11 @@ foot: "빈 Redis에서 SET과 RPUSH에 같은 키를 쓴 경우입니다."
 `GET`으로 문자열을 읽고 [`LRANGE`](https://redis.io/docs/latest/commands/lrange/)로 리스트에서 원하는 구간을 읽습니다. `0`은 첫 항목, `-1`은 마지막 항목입니다. 터미널 A의 `redis-cli`에서 세 키를 차례로 조회합니다. 아래 출력 예시는 [키가 없을 때의 LRANGE 처리](https://github.com/redis/redis/blob/8.12.2/src/t_list.c#L924-L935)와 `redis-cli`의 표시 형식을 따랐습니다.
 
 ```console
-$ GET demo:last
+127.0.0.1:6379> GET demo:last
 "mina"
-$ LRANGE demo:names 0 -1
+127.0.0.1:6379> LRANGE demo:names 0 -1
 (empty array)
-$ GET demo:count
+127.0.0.1:6379> GET demo:count
 "1"
 ```
 
@@ -105,13 +107,13 @@ $ GET demo:count
 이 실습에서는 신청이 한 건뿐이라 명단에 추가할 이름은 `mina` 하나입니다. 터미널 A의 `redis-cli`에서 이 이름만 넣고 같은 세 키를 다시 읽습니다. 출력은 [RPUSH의 반환값](https://redis.io/docs/latest/commands/rpush/)과 redis-cli 형식을 따른 예시입니다.
 
 ```console
-$ RPUSH demo:names mina
+127.0.0.1:6379> RPUSH demo:names mina
 (integer) 1
-$ GET demo:last
+127.0.0.1:6379> GET demo:last
 "mina"
-$ LRANGE demo:names 0 -1
+127.0.0.1:6379> LRANGE demo:names 0 -1
 1) "mina"
-$ GET demo:count
+127.0.0.1:6379> GET demo:count
 "1"
 ```
 
@@ -124,19 +126,19 @@ $ GET demo:count
 터미널 A의 `redis-cli`에서 어느 줄에 오류가 처음 뜨는지 확인합니다. 출력은 Redis 소스의 [인자 개수 오류](https://github.com/redis/redis/blob/8.12.2/src/server.c#L4669-L4678)와 [EXECABORT 메시지](https://github.com/redis/redis/blob/8.12.2/src/server.c#L2312-L2313)를 따른 예시입니다.
 
 ```console
-$ MULTI
+127.0.0.1:6379> MULTI
 OK
-$ SET demo:last joon
+127.0.0.1:6379(TX)> SET demo:last joon
 QUEUED
-$ RPUSH demo:names
+127.0.0.1:6379(TX)> RPUSH demo:names
 (error) ERR wrong number of arguments for 'rpush' command
-$ INCR demo:count
+127.0.0.1:6379(TX)> INCR demo:count
 QUEUED
-$ EXEC
+127.0.0.1:6379(TX)> EXEC
 (error) EXECABORT Transaction discarded because of previous errors.
-$ GET demo:last
+127.0.0.1:6379> GET demo:last
 "mina"
-$ GET demo:count
+127.0.0.1:6379> GET demo:count
 "1"
 ```
 
@@ -151,19 +153,19 @@ Redis 2.2.0부터 쓸 수 있는 [`WATCH`](https://redis.io/docs/latest/commands
 터미널 A의 `redis-cli`에서 접수 상태를 `open`으로 정하고 `joon`의 신청을 준비합니다. 아직 `EXEC`는 입력하지 않습니다. 출력은 [Redis 공식 문서의 WATCH 예시](https://redis.io/docs/latest/develop/using-commands/transactions/#optimistic-locking-using-check-and-set)와 redis-cli 형식을 따랐습니다.
 
 ```console
-$ SET demo:signup open
+127.0.0.1:6379> SET demo:signup open
 OK
-$ WATCH demo:signup
+127.0.0.1:6379> WATCH demo:signup
 OK
-$ GET demo:signup
+127.0.0.1:6379> GET demo:signup
 "open"
-$ MULTI
+127.0.0.1:6379> MULTI
 OK
-$ SET demo:last joon
+127.0.0.1:6379(TX)> SET demo:last joon
 QUEUED
-$ RPUSH demo:names joon
+127.0.0.1:6379(TX)> RPUSH demo:names joon
 QUEUED
-$ INCR demo:count
+127.0.0.1:6379(TX)> INCR demo:count
 QUEUED
 ```
 
@@ -177,15 +179,15 @@ OK
 터미널 A에서 열어 둔 `redis-cli`로 돌아와 실행을 요청합니다. 출력은 [EXEC 공식 문서](https://redis.io/docs/latest/commands/exec/)와 redis-cli 형식을 따른 예시입니다.
 
 ```console
-$ EXEC
+127.0.0.1:6379(TX)> EXEC
 (nil)
-$ GET demo:signup
+127.0.0.1:6379> GET demo:signup
 "closed"
-$ GET demo:last
+127.0.0.1:6379> GET demo:last
 "mina"
-$ LRANGE demo:names 0 -1
+127.0.0.1:6379> LRANGE demo:names 0 -1
 1) "mina"
-$ GET demo:count
+127.0.0.1:6379> GET demo:count
 "1"
 ```
 

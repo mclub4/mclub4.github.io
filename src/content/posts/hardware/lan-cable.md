@@ -4,7 +4,7 @@ description: "랜선에서 갈색 선 한 가닥만 끊어지면 왜 1Gbps는 �
 category: hardware
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "받는 쪽은 두 가닥의 전압 차이로 신호를 읽어 양쪽에 똑같이 섞인 잡음을 지웁니다."
   - "1Gbps로 통신하는 1000BASE-T는 이런 쌍을 네 개 쓰니 구리선이 여덟 가닥 필요합니다."
@@ -99,13 +99,13 @@ panels:
 
 그보다 열 배 빠른 1Gbps 규격인 1000BASE-T는 데이터를 네 쌍에 나눠 보냅니다. 게다가 **각 쌍에서 동시에 보내고 받습니다.** 랜카드는 자신이 보낸 신호가 수신 신호에 섞인 만큼을 빼서 상대편 신호를 읽습니다.
 
-8번 선이 끊어지면 갈색 쌍을 쓸 수 없어 1Gbps로 연결하지 못합니다. 이때 장비에 따라 100Mbps로 다시 연결을 시도하기도 합니다. 아예 연결이 안 될 수도 있습니다.
+8번 선이 끊어지면 갈색 쌍을 쓸 수 없어 1Gbps로 연결하지 못합니다. 이때 장비에 따라 100Mbps로 다시 연결을 시도하기도 합니다. 이렇게 낮은 속도로 내려가 연결하는 것을 다운시프트(downshift)라고 합니다. 아예 연결이 안 될 수도 있습니다.
 
 ## 지금 몇 Mbps로 연결됐을까
 
 랜카드와 반대편 장비 사이의 연결을 링크라고 합니다. 링크 속도를 보려면 리눅스 PC에 `iproute2`와 `ethtool`이 필요합니다.
 
-내 PC에서 랜카드 이름을 찾습니다. 아래 예시는 [iproute2](https://github.com/iproute2/iproute2/blob/v6.12.0/ip/ipaddress.c#L909-L939)의 출력 형식에 맞춰 작성했습니다.
+내 PC에서 랜카드 이름을 찾습니다. 아래 예시는 [iproute2](https://github.com/iproute2/iproute2/blob/v7.4.0/ip/ipaddress.c#L851-L880)의 출력 형식에 맞춰 작성했습니다.
 
 ```console
 $ ip -br link
@@ -115,7 +115,7 @@ eth1             UP             ...
 
 `lo`는 PC 내부 통신용이고 이 예의 유선 랜카드는 `eth1`입니다. 헷갈리면 PC의 유선 네트워크 설정에서 이름을 확인합니다.
 
-내 PC에서 `eth1` 자리에 찾은 이름을 넣습니다. 아래는 리눅스 커널 문서의 출력입니다.
+내 PC에서 `eth1` 자리에 찾은 이름을 넣습니다. `-I`를 붙이면 링크가 끊긴 횟수 같은 통계도 함께 나옵니다. 아래는 리눅스 커널 문서의 출력입니다.
 
 ```console
 $ ethtool -I eth1
@@ -137,7 +137,14 @@ Settings for eth1:
 
 속도만으로는 선이 끊어졌는지 알 수 없습니다. `Supported link modes`는 내 랜카드가 지원하는 방식입니다. `Link partner advertised link modes`는 상대 장비가 쓸 수 있다고 알린 방식입니다. 둘 다 100Mbps까지만 나옵니다. 내 랜카드가 1Gbps를 지원하지 않으니 랜선만 바꿔서는 속도가 오르지 않습니다.
 
-양쪽 모두 1Gbps를 지원하는데도 100Mbps로 연결됐다면 같은 단자에 정상인 랜선을 꽂습니다. 내 PC에서 다시 확인합니다. 아래는 커널 문서에 나온 또 다른 출력 예시입니다.
+랜선이 의심되는 경우는 두 목록에 모두 `1000baseT/Full`이 있는데 `Speed`가 `100Mb/s`일 때입니다. 다운시프트를 알려 주는 드라이버라면 커널 로그에 그 표시가 남습니다. 내 PC에서 확인합니다. 아래는 [커널 문서](https://docs.kernel.org/6.13/networking/diagnostic/twisted_pair_layer1_diagnostics.html)의 예시에서 이름만 `eth1`로 바꿨습니다.
+
+```console
+$ sudo dmesg | grep 'Link is Up'
+eth1: Link is Up - 100Mbps/Full (downshifted) - flow control rx/tx
+```
+
+이때는 같은 단자에 정상인 랜선을 꽂고 내 PC에서 다시 확인합니다. 아래는 커널 문서에 나온 또 다른 출력 예시입니다.
 
 ```console
 $ ethtool eth1

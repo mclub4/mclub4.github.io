@@ -4,7 +4,7 @@ description: "배포 뒤 app 안에 app이 또 생긴 이유를 찾고, rsync �
 category: tools
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "대상 폴더 `site/app/`이 이미 있으면 `rsync -r app site/app/`은 `site/app/app/`에 파일을 복사합니다."
   - "원본 끝에 `/`를 붙인 `rsync -r app/ site/app/`은 `app` 안의 내용을 `site/app/`에 바로 복사합니다."
@@ -28,10 +28,9 @@ sources:
 rsync 3.5.2가 설치된 리눅스 PC의 Bash에서 임시 작업 폴더를 만듭니다. 파일 위치만 확인할 테니 `touch`로 빈 파일 두 개를 준비합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-mkdir -p app site/app || exit 1
-touch app/index.html site/app/notice.html || exit 1
+work=$(mktemp -d) && cd "$work" &&
+mkdir -p app site/app &&
+touch app/index.html site/app/notice.html
 ```
 
 `-r`은 하위 폴더까지 복사하는 옵션입니다. `--dry-run`을 붙이면 파일을 바꾸지 않고 어떤 일이 일어날지 미리 볼 수 있습니다. `--itemize-changes`는 바뀔 항목을 한 줄씩 보여 줍니다.
@@ -100,7 +99,14 @@ $ rsync -r --dry-run --itemize-changes --delete app/ site/app/
 ln -s index.html app/start.html
 ```
 
-`-r`만 쓰면 rsync는 원본 폴더 안의 심볼릭 링크를 건너뜁니다. 대문자 `-L`을 더하면 링크를 따라가서 파일을 복사합니다. 소문자 `-l`을 더하면 링크에 적힌 경로를 그대로 써서 링크를 만듭니다.
+작업 폴더에서 `-r`만 쓰면 rsync는 원본 폴더 안의 심볼릭 링크를 건너뛰고 아래 줄을 남깁니다. [rsync 3.5.2 소스](https://github.com/RsyncProject/rsync/blob/v3.5.2/generator.c#L2150-L2155)의 메시지 형식을 따른 예시입니다.
+
+```console
+$ rsync -r --dry-run app/ site/app/
+skipping non-regular file "start.html"
+```
+
+대문자 `-L`을 더하면 링크를 따라가서 파일을 복사합니다. 소문자 `-l`을 더하면 링크에 적힌 경로를 그대로 써서 링크를 만듭니다.
 
 공지 페이지를 남기기 위해 `--delete`는 뺍니다. 같은 PC의 작업 폴더에서 두 경우를 미리 봅니다. 출력은 rsync(1) 매뉴얼과 rsync 3.5.2 소스의 형식을 따른 예시입니다.
 
@@ -115,7 +121,7 @@ cL+++++++++ start.html -> index.html
 
 첫 명령에서는 `start.html` 앞에도 `>f`가 붙습니다. 일반 파일이 두 개라서 나중에 대상에서 `index.html`만 고치면 `start.html`에는 예전 내용이 남습니다.
 
-둘째 명령에서 `cL`은 새 링크를 뜻합니다. 화살표 오른쪽에는 링크가 가리킬 `index.html`이 보입니다. 두 이름으로 같은 파일을 열려면 이쪽이 맞습니다. 공지 페이지를 지우겠다는 표시도 사라졌습니다.
+둘째 명령에서 `cL`은 새 링크를 뜻합니다. 화살표 오른쪽에는 링크가 가리킬 `index.html`이 보입니다. 두 이름으로 같은 파일을 열려면 이쪽이 맞습니다.
 
 같은 PC의 임시 작업 폴더에서 둘째 명령의 `--dry-run`을 빼고 복사합니다. 이어서 `ls -1F`로 대상 폴더를 확인합니다. 아래는 rsync(1)과 POSIX `ls` 매뉴얼의 형식을 따른 예시입니다.
 

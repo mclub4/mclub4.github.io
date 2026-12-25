@@ -4,7 +4,7 @@ description: "앱 서버를 세 대에서 네 대로 늘릴 때 배포 중에 �
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "기존 서버는 열어 둔 DB 연결을 다시 씁니다. 일반 계정이 접속할 자리가 다 차면 새 서버는 연결을 열 수 없습니다."
   - "`max_connections`에서 두 종류의 예약분을 뺀 값이 일반 계정의 접속 한도입니다. 전체 연결 수가 이 한도에 이르면 PostgreSQL 19는 일반 계정의 새 접속을 거절합니다."
@@ -24,17 +24,19 @@ sources:
 
 ## 연결 100개를 다 쓰기 전에 막힙니다
 
-새 서버의 로그에 다음과 같은 영문 오류 메시지가 뜹니다. PostgreSQL 19의 [접속 처리 코드](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/init/postinit.c#L948-L973)에서 이 문구를 확인할 수 있습니다.
+DB 서버 로그에는 다음 문구가 `FATAL` 수준으로 남습니다. PostgreSQL 19의 [접속 처리 코드](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/init/postinit.c#L948-L973)에서 이 문구를 확인할 수 있습니다.
 
 ```text
 remaining connection slots are reserved for roles with the SUPERUSER attribute
 ```
 
+앱 쪽에서는 이 문구가 바로 찍히지 않습니다. HikariCP 7.1.0은 풀을 채우다 실패한 연결을 [`DEBUG` 수준으로만 남깁니다](https://github.com/brettwooldridge/HikariCP/blob/HikariCP-7.1.0/src/main/java/com/zaxxer/hikari/pool/HikariPool.java#L508-L517). 요청이 `connectionTimeout`(기본 30초) 동안 연결을 받지 못하면 `Connection is not available, request timed out after ...` 예외가 납니다. 위 문구는 [그 예외의 원인(cause)](https://github.com/brettwooldridge/HikariCP/blob/HikariCP-7.1.0/src/main/java/com/zaxxer/hikari/pool/HikariPool.java#L704-L720)으로 붙어 나옵니다.
+
 남은 자리는 최고 관리자만 쓸 수 있다는 뜻입니다. DB가 새 접속을 거절해도 이미 맺은 연결은 그대로 둡니다. 그래서 기존 서버는 그 연결로 주문 내역을 계속 읽을 수 있습니다.
 
 다만 HikariCP는 [`maxLifetime`(기본 30분)](https://github.com/brettwooldridge/HikariCP/blob/HikariCP-7.1.0/README.md?plain=1#L217-L224)이 지나면 기존 연결을 닫고 새 연결을 엽니다. 이때 DB에 빈자리가 없으면 기존 서버도 새 연결을 열지 못해 같은 접속 오류를 받습니다.
 
-DB 서버가 몇 자리를 남겨 두는지 확인해 봅니다. 접속이 막힌 뒤에는 조회용 계정도 들어가지 못할 수 있습니다. 여기서는 앱 서버를 늘리기 전에 조회용 연결을 하나 열어 둡니다.
+DB 서버가 몇 자리를 남겨 두는지 확인해 봅니다. 접속이 막힌 뒤에는 조회용 계정도 들어가지 못할 수 있습니다. 같은 상황을 시험 서버에서 다시 만들어 봅니다. 앱 서버를 늘리기 전에 조회용 연결을 하나 열어 둡니다.
 
 PostgreSQL 19 시험 서버와 접속 도구인 `psql` 19를 씁니다. 예시 주소와 DB 이름, 계정은 시험 서버에 맞게 바꿉니다. 조회 계정 `monitor`에는 다른 계정의 접속 정보도 볼 수 있는 `pg_read_all_stats` 권한이 있습니다.
 
@@ -90,16 +92,16 @@ monitor,1
 
 ## 배포 중에 한 대가 더 뜹니다
 
-앞으로 앱 서버를 네 대로 운영할 계획입니다. 배포할 때는 새 버전 한 대가 준비되면 이전 버전 한 대를 내린다고 해 봅니다. 이전 서버가 새 요청을 받지 않아도 풀을 닫기 전까지는 연결을 셉니다. 한 번에 한 대만 겹치면 앱의 풀은 최대 `(4 + 1) × 2 = 10`개입니다.
+앞으로 앱 서버를 네 대로 운영할 계획입니다. 배포할 때는 새 버전 한 대가 준비되면 이전 버전 한 대를 내린다고 해 봅니다. 이전 서버가 새 요청을 받지 않아도 풀을 닫기 전까지는 연결을 셉니다. 한 번에 한 대만 겹치면 앱 서버 다섯 대의 풀을 합쳐 `(4 + 1) × 2 = 10`개입니다.
 
 ```bars
 title: 같은 DB 서버에 직접 접속하는 풀을 다 채우려면
 desc: 앱 한 대에 풀 2개, 풀마다 상한 10개입니다. 배치 20개와 조회용 1개를 더합니다.
 rows:
-  - { t: 앱 3대, v: 81, label: 최대 81개, tone: blue }
+  - { t: 앱 3대 + 배치 + 조회, v: 81, label: 합계 최대 81개, tone: blue }
   - { t: 일반 계정 한도, v: 97, label: 97개, tone: ink }
-  - { t: 앱 4대, v: 101, label: 최대 101개, tone: orange }
-  - { t: 배포 중 5대, v: 121, label: 최대 121개, tone: red }
+  - { t: 앱 4대 + 배치 + 조회, v: 101, label: 합계 최대 101개, tone: orange }
+  - { t: 배포 중 5대 + 배치 + 조회, v: 121, label: 합계 최대 121개, tone: red }
 foot: 일반 계정만 접속하고 전체 100개 중 3개를 예약한 경우입니다. 97개를 넘는 만큼은 열 수 없습니다.
 ```
 

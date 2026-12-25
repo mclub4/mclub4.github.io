@@ -117,7 +117,7 @@ host  all  all  ::1/128       scram-sha-256
 ```
 
 > [!WARNING]
-> 위 두 줄은 서버 안에서 온 IPv4와 IPv6 연결에 암호 인증을 요구합니다. `trust` 규칙이 먼저 맞으면 서버는 암호를 검사하지 않습니다. 아래 `psql`의 `-W`는 이때도 암호를 묻습니다.
+> 위 두 줄은 서버 안에서 온 IPv4와 IPv6 연결에 암호 인증을 요구합니다. `trust` 규칙이 먼저 맞으면 서버는 암호를 검사하지 않습니다. 아래 `psql`의 `-W`는 서버가 요구하지 않아도 암호를 먼저 묻습니다. 그래서 암호를 물었다는 사실만으로 `trust` 규칙이 적용되지 않았다고 판단할 수 없습니다.
 
 ## 안과 밖에서 한 번씩 확인합니다
 
@@ -168,7 +168,7 @@ batch|pg_execute_server_program|SET|postgres
 
 두 단계 모두 `INHERIT`가 있으면 실행 권한을 자동으로 물려받습니다. 여기서는 두 번째 단계에 `INHERIT`가 없어 상속이 끊깁니다. 그래도 두 단계 모두 `SET`이 있습니다. `app`은 `SET ROLE`로 마지막 역할을 선택해 실행 권한을 쓸 수 있습니다.
 
-DB 관리자가 `batch`를 쓰는 작업을 확인합니다. 서버에서 프로그램을 실행할 필요가 없으면 관리자 계정으로 [`REVOKE pg_execute_server_program FROM batch;`](https://www.postgresql.org/docs/19/sql-revoke.html)를 실행해 `batch`에서 그 권한을 회수합니다. 집 노트북에서 같은 명령을 다시 실행합니다. 같은 시험의 출력 형식을 따른 예시입니다.
+DB 관리자가 `batch`를 쓰는 작업을 확인합니다. 서버에서 프로그램을 실행할 필요가 없으면 DB 서버에 로그인해 `sudo -u postgres psql -d orders`로 접속합니다. 거기서 [`REVOKE pg_execute_server_program FROM batch;`](https://www.postgresql.org/docs/19/sql-revoke.html)를 실행해 `batch`에서 그 권한을 회수합니다. 집 노트북에서 같은 명령을 다시 실행합니다. 같은 시험의 출력 형식을 따른 예시입니다.
 
 ```console
 $ psql -XAtW -h 127.0.0.1 -p 63333 -U app -d orders \

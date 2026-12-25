@@ -11,7 +11,7 @@ tldr:
   - "서버별 중앙값의 평균은 전체 작업의 중앙값과 다를 수 있습니다."
 tags: [Prometheus, 카운터, 게이지, 히스토그램, 서머리]
 needs: [logs-metrics-traces]
-next: [prometheus-rate, histogram-quantile-error, gc-sawtooth]
+next: [pull-vs-push, prometheus-rate, histogram-quantile-error, gc-sawtooth]
 sources:
   - { t: "Prometheus 메트릭의 종류", u: "https://prometheus.io/docs/concepts/metric_types/" }
   - { t: "Prometheus 메트릭과 라벨 이름 짓기", u: "https://prometheus.io/docs/practices/naming/" }
@@ -25,11 +25,10 @@ sources:
 Python 표준 라이브러리로 예제 앱을 만들어 봅니다. 앱은 시작할 때 작업 여섯 건을 접수합니다. 그중 먼저 마친 네 건의 처리 시간을 기록합니다. 내 PC에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
-이 폴더에 아래 코드를 `app.py`로 저장하고 `python3 app.py`로 실행합니다. 앱은 내 PC의 8000번 포트로 요청을 받습니다.
+이 폴더에 아래 코드를 `app.py`로 저장하고 `python3 app.py`로 실행합니다. 앱은 내 PC의 8000번 포트로 요청을 받습니다. 실습을 마치면 이 터미널에서 Ctrl+C로 앱을 멈춥니다.
 
 ```python
 from collections import deque
@@ -71,7 +70,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/take":
             return self.send_error(404)
-        queue.popleft()  # 대기열에서 다음 작업을 꺼냅니다
+        if queue:  # 대기열이 비었으면 꺼내지 않습니다
+            queue.popleft()  # 대기열에서 다음 작업을 꺼냅니다
         self.send_response(204)
         self.end_headers()
 
@@ -122,7 +122,7 @@ worker_jobs_queued 1
 
 첫 번째 응답에서 `histogram`이라고 적힌 줄을 봅니다. 히스토그램은 처리 시간 같은 값이 어떻게 분포하는지 보여 줍니다. 예제 앱은 클래식 히스토그램을 씁니다. 메트릭 이름 끝에 `_bucket`, `_sum`, `_count`를 붙여 여러 줄로 내보냅니다.
 
-`_count`는 시간을 잰 작업 수입니다. 처음에 기다리던 두 건은 빠집니다. `_sum`은 마친 네 건의 처리 시간을 모두 더한 값으로, 1.875초입니다.
+`_count`는 시간을 잰 작업 수입니다. 아직 대기열에 있는 두 건은 처리 시간을 재지 않았으니 빠집니다. `_sum`은 마친 네 건의 처리 시간을 모두 더한 값으로, 1.875초입니다.
 
 처리 시간이 정해 둔 값 이하인 작업을 세는 칸을 버킷(`_bucket`)이라고 합니다. `le`는 ‘이하’라는 뜻입니다. `le="0.5"`인 버킷에는 정확히 0.5초가 걸린 작업도 들어갑니다. `+Inf`는 상한이 없다는 뜻입니다. 이 버킷은 시간을 잰 작업을 모두 셉니다.
 

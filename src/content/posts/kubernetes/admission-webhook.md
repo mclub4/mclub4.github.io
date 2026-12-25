@@ -4,14 +4,14 @@ description: "파드 생성 오류에서 웹훅 이름을 찾고, 검사 서버�
 category: kubernetes
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "웹훅 호출이 실패하면 API 서버는 기본 설정(failurePolicy: Fail)에 따라 해당 파드의 생성 요청을 거절합니다."
-  - "failurePolicy가 Fail이고 검사 서버의 파드도 검사 대상이라고 가정합니다. 이때 응답할 검사 서버가 하나도 없으면 대체 파드도 만들 수 없습니다."
+  - "failurePolicy가 Fail이고 검사 서버의 파드도 검사 대상이면, 응답할 검사 서버가 하나도 없을 때 대체 파드도 만들 수 없습니다."
   - "namespaceSelector로 검사 서버 전용 네임스페이스를 검사 대상에서 빼면 그 안에 파드를 만들 때는 이 웹훅을 호출하지 않습니다."
 tags: [쿠버네티스, admission webhook, failurePolicy, namespaceSelector, EndpointSlice]
 needs: [reconcile-loop]
-next: [etcd-watch, policy-engine]
+next: [alb-ready, policy-engine]
 sources:
   - { t: "Amazon EKS 문제 해결 문서, 웹훅 호출 오류와 이벤트 확인", u: "https://docs.aws.amazon.com/eks/latest/userguide/control-plane-egress-troubleshooting.html" }
   - { t: "쿠버네티스 공식 문서, 웹훅 호출 조건과 실패 처리", u: "https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/" }
@@ -133,7 +133,7 @@ kubectl -n example-namespace get endpointslices \
 
 각 EndpointSlice의 `endpoints` 목록이 모두 비었다면 연결된 파드가 없습니다. 이때는 서비스의 `spec.selector`와 검사 서버 파드에 붙일 레이블도 대조합니다.
 
-주소가 있어도 `conditions.ready`가 전부 `false`라면 준비된 파드가 없습니다. 여기서는 서비스의 `publishNotReadyAddresses`를 꺼 둡니다. 이 옵션을 켜면 준비 전에도 `ready`가 참으로 표시됩니다.
+주소가 있어도 `conditions.ready`가 전부 `false`라면 준비된 파드가 없습니다. 이 예의 서비스는 `publishNotReadyAddresses`가 꺼져 있다고 봅니다. 이 옵션이 켜져 있으면 준비 전에도 `ready`가 `true`로 표시되므로 이 확인 방법을 쓸 수 없습니다.
 
 ## 검사 서버가 자기 파드까지 막습니다
 
@@ -161,8 +161,7 @@ steps:
 ```bash
 kubectl -n shop get pods
 kubectl -n batch get pods
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > my-resource.yaml <<'EOF'
 apiVersion: v1
 kind: Pod
@@ -172,7 +171,7 @@ metadata:
 spec:
   containers:
     - name: web
-      image: nginx
+      image: nginx:1.30.9
 EOF
 ```
 
@@ -187,11 +186,15 @@ kubectl -n batch create --dry-run=server -f my-resource.yaml
 
 ## 검사 서버가 있는 곳은 빼 둡니다
 
-실습용 클러스터에서 `example-namespace`가 검사 서버 전용인지 확인합니다. 앞에서 찾은 검증 웹훅 설정의 `metadata.name`이 `owner-policy`라고 해 봅니다. 수정 권한이 있다면 내 PC에서 해당 설정을 엽니다.
+실습용 클러스터에서 `example-namespace`가 검사 서버 전용인지 확인합니다. 앞에서 찾은 검증 웹훅 설정의 `metadata.name`이 `owner-policy`라고 해 봅니다. 수정 권한이 있다면 내 PC의 같은 작업 폴더에서 지금 설정을 저장한 뒤 엽니다. 되돌릴 때는 다시 `kubectl edit`로 열어 `namespaceSelector`를 저장한 파일의 값으로 고칩니다.
 
 ```bash
+kubectl get validatingwebhookconfiguration owner-policy -o yaml \
+  > owner-policy-before.yaml
 kubectl edit validatingwebhookconfiguration owner-policy
 ```
+
+웹훅을 Helm이나 Argo CD로 설치했다면 차트 값의 `namespaceSelector`를 고쳐야 합니다. 클러스터에서만 고치면 다음 동기화 때 되돌아갑니다.
 
 `owner.example.com` 항목에서 `namespaceSelector`를 찾습니다. 기본값인 `{}`는 모든 네임스페이스를 선택합니다. 값이 `{}`라면 아래 내용으로 바꾸고 저장합니다. 이미 조건이 있다면 그대로 두고 `matchExpressions` 목록에 아래 조건만 추가해 저장합니다.
 
@@ -216,7 +219,7 @@ $ kubectl -n batch create --dry-run=server -f my-resource.yaml
 pod/owner-test created (server dry run)
 ```
 
-두 팀까지 검사 대상에서 빠져도 위와 똑같이 나옵니다. 여기서는 `owner`가 없어도 웹훅을 부르고, 자동으로 채우는 규칙은 없습니다. 내 PC에서 레이블이 있는 줄만 빼고 두 요청을 다시 보냅니다. [API 서버 소스의 거절 문구](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/errors/statuserror.go#L28-L57)에서 웹훅 이름이 나오는 부분만 예로 들었습니다.
+성공 출력만으로는 웹훅이 호출됐는지 알 수 없습니다. `shop`과 `batch`가 실수로 검사 대상에서 빠졌어도 똑같이 나옵니다. 그래서 내 PC에서 레이블 줄을 뺀 파일을 한 번 더 보내 웹훅이 거절하는지 봅니다. [API 서버 소스의 거절 문구](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/errors/statuserror.go#L28-L57)에서 웹훅 이름이 나오는 부분만 예로 들었습니다.
 
 ```console
 $ sed '/^  labels:/d' my-resource.yaml | kubectl -n shop create --dry-run=server -f -

@@ -4,7 +4,7 @@ description: "공격자가 /tmp에 파일을 두는 이유와 파일을 지운 �
 category: security
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "웹 앱의 취약점으로 명령을 실행할 때 얻는 권한은 앱을 실행한 계정에 따라 달라집니다."
   - "앱 계정이 `/tmp`에 임시 파일을 만들 수 있다면 공격자도 그곳에 악성 파일을 둘 수 있습니다."
@@ -59,7 +59,7 @@ panels:
       - tmpfs의 파일은 재부팅하면 사라집니다
 ```
 
-`tmpfs`는 메모리에 파일을 두는 파일 시스템입니다. 설정에 따라 메모리의 일부 내용을 디스크 등에 옮겨 두는 스왑 공간도 씁니다.
+`tmpfs`는 메모리에 파일을 두는 파일 시스템입니다.
 
 ## 채굴기를 돌린 악성 프로그램이 남긴 흔적
 
@@ -79,7 +79,7 @@ steps:
   - 원본 삭제 | 처음 띄운 프로그램을 끝내고 원본을 지웁니다
 ```
 
-이 사례에서 지운 파일은 원본입니다. 리눅스에서는 **실행 중인 복사본까지 지워도** 프로그램이 계속 돌 수 있습니다. 폴더에서 이름이 사라져도 프로그램이 사용 중인 파일의 내용은 남기 때문입니다.
+리눅스에서는 **실행 중인 복사본까지 지워도** 프로그램이 계속 돌 수 있습니다. 폴더에서 이름이 사라져도 프로그램이 사용 중인 파일의 내용은 남기 때문입니다.
 
 ## 어디를 봐야 할까
 
@@ -93,11 +93,10 @@ $ findmnt -no TARGET,VFS-OPTIONS -T /tmp
 첫 칸의 `/`는 `/tmp`가 루트 파일 시스템에 속한다는 뜻입니다. `rw`가 보이면 읽기와 쓰기가 모두 가능합니다. 읽기 전용인 `ro`나 직접 실행을 막는 `noexec`가 보이면 실습을 건너뜁니다. 같은 시험 서버에서 빈 폴더를 만들고 `sleep`을 복사합니다.
 
 ```bash
-work=$(mktemp -d /tmp/XXXXXXXX) || exit 1
-cd "$work" || exit 1
-sample=$(mktemp "$work/sleep.XXXXXX") || exit 1
-cat /usr/bin/sleep > "$sample" || exit 1
-chmod u+x "$sample" || exit 1
+work=$(mktemp -d /tmp/XXXXXXXX) && cd "$work" &&
+sample=$(mktemp "$work/sleep.XXXXXX") &&
+cat /usr/bin/sleep > "$sample" &&
+chmod u+x "$sample"
 ```
 
 같은 셸에서 실행 권한이 하나라도 붙은 일반 파일을 찾습니다. 실제 점검할 때는 `find` 앞에 `sudo`를 붙이고 `"$work"` 자리에 `/tmp /var/tmp /dev/shm`을 넣습니다.
@@ -127,8 +126,7 @@ $ readlink "/proc/$pid/exe"
 **스크립트는 실행 인자도 봅니다.** 인자는 프로그램을 실행할 때 넘기는 값입니다. Bash에 스크립트 경로를 넘기면 `exe`는 Bash를 가리킵니다. 같은 시험 서버의 작업 폴더에서 실행 권한이 없는 스크립트로 확인합니다.
 
 ```console
-$ script=$(mktemp "$work/test.XXXXXX") || exit 1
-$ printf 'sleep 300\n' > "$script" || exit 1
+$ script=$(mktemp "$work/test.XXXXXX") && printf 'sleep 300\n' > "$script"
 $ stat -c '%A %n' "$script"
 -rw------- /tmp/omuYlI7v/test.ElktEx
 $ bash "$script" & pid=$!
@@ -155,7 +153,9 @@ $ ps -ww -eo pid,user,lstart,args | grep -E '[/]tmp/|[/]dev/shm/'
      36 app      Thu Dec 24 11:35:34 2026 bash /tmp/omuYlI7v/test.ElktEx
 ```
 
-`/tmp/`는 `/var/tmp/`에도 들어 있습니다. 두 번째 결과는 왼쪽부터 PID, 계정, 시작 시각, 실행 명령입니다. PID가 36인 Bash는 실행 인자에만 임시 경로가 보입니다. 일반 계정으로는 다른 계정의 `exe`를 읽을 수 없습니다. 그래서 실제 점검할 때는 `sudo`를 씁니다. 프로그램이 실행 인자를 바꿀 수도 있습니다. 경로만으로 악성 여부를 판단하지 않습니다.
+`/tmp/`는 `/var/tmp/`에도 들어 있습니다. 두 번째 결과는 왼쪽부터 PID, 계정, 시작 시각, 실행 명령입니다. PID가 36인 Bash는 실행 인자에만 임시 경로가 보입니다. 다른 계정의 `exe`는 일반 계정으로 읽을 수 없어 실제 점검에는 `sudo`를 씁니다. 프로그램이 실행 인자를 바꿀 수도 있습니다. 경로만으로 악성 여부를 판단하지 않습니다.
+
+실습 프로세스는 `kill %1 %2`로 끝냅니다. 스크립트가 띄운 `sleep`은 300초 뒤 저절로 끝납니다.
 
 > [!WARNING]
 > 침해가 의심되면 파일을 지우거나 재부팅하기 전에 대응 절차에 따라 서버를 격리합니다. PID는 다른 프로세스가 다시 쓸 수 있습니다. 증거 수집 직전에 시작 시각과 실행 경로를 다시 대조합니다. 접근을 제한한 별도 저장소에 새 폴더를 만들어 기존 증거를 덮어쓰지 않게 보관합니다.
@@ -164,11 +164,11 @@ $ ps -ww -eo pid,user,lstart,args | grep -E '[/]tmp/|[/]dev/shm/'
 
 마운트는 파일 시스템을 폴더에 연결하는 일입니다. `/tmp`를 따로 마운트한다면 `noexec` 옵션으로 그 안의 파일을 직접 실행하지 못하게 할 수 있습니다. 그래도 Bash는 읽기 권한이 있는 스크립트를 열어 명령을 실행할 수 있습니다.
 
-시험 서버의 같은 작업 폴더에서 마운트 설정 파일 두 개를 비교합니다. 실제 서버 설정은 바꾸지 않습니다.
+같은 작업 폴더에서 마운트 설정 파일 둘을 비교합니다. 실제 설정은 그대로 둡니다.
 
 ```console
-$ before=$(mktemp ./before.XXXXXX) || exit 1
-$ after=$(mktemp ./after.XXXXXX) || exit 1
+$ before=$(mktemp ./before.XXXXXX)
+$ after=$(mktemp ./after.XXXXXX)
 $ printf 'tmpfs /tmp tmpfs nosuid,nodev 0 0\n' > "$before"
 $ printf 'tmpfs /tmp tmpfs nosuid,nodev,noexec 0 0\n' > "$after"
 $ findmnt -sF "$before" -no TARGET,OPTIONS
@@ -177,6 +177,10 @@ $ findmnt -sF "$after" -no TARGET,OPTIONS
 /tmp nosuid,nodev,noexec
 ```
 
-두 번째 설정에만 `noexec`가 있습니다. 시험 서버에 적용한 뒤에는 실제 마운트 옵션도 확인합니다. `findmnt -no TARGET,VFS-OPTIONS -T /tmp`를 다시 실행해 `noexec`를 찾습니다. `/tmp`를 쓰는 설치 프로그램이 잘 동작하는지도 확인합니다.
+두 번째 설정에만 `noexec`가 있습니다. 이제 `cd ~ && rm -r "$work"`로 작업 폴더를 지웁니다.
 
-공격자가 처음 이용한 웹 앱의 취약점도 고칩니다. 취약점이 그대로면 파일을 지워도 다시 생길 수 있습니다.
+[데비안 13](https://www.debian.org/releases/trixie/release-notes/issues.en.html)처럼 systemd의 [`tmp.mount`](https://github.com/systemd/systemd/blob/v257/units/tmp.mount)가 `/tmp`를 마운트한다면 `sudo systemctl edit tmp.mount`로 추가 설정을 만듭니다. `[Mount]` 아래에 `systemctl cat tmp.mount`의 `Options=` 줄을 그대로 옮기고 끝에 `,noexec`를 붙입니다. `/etc/fstab`에 `/tmp` 줄이 있다면 그 줄의 옵션에 더합니다.
+
+설정은 다음 부팅부터 적용됩니다. `sudo mount -o remount,noexec /tmp`로 바로 바꾸면 `/tmp`에서 프로그램을 실행하던 설치 프로그램이나 서비스가 실패할 수 있습니다. 시험 서버에 먼저 적용하고 `findmnt -no TARGET,VFS-OPTIONS -T /tmp`를 다시 실행해 `noexec`를 찾습니다. 문제가 생기면 `sudo systemctl revert tmp.mount`로 추가 설정을 지우거나 fstab의 `noexec`를 뺍니다. 그다음 `sudo mount -o remount,exec /tmp`로 되돌립니다.
+
+취약점이 그대로면 파일을 지워도 다시 생길 수 있으니 공격자가 이용한 웹 앱도 고칩니다.

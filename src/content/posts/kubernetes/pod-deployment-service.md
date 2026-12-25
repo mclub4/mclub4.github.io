@@ -4,14 +4,14 @@ description: "웹 서버를 새 버전으로 바꿔도 다른 프로그램이 �
 category: kubernetes
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Pod는 컨테이너를 묶어 실행하는 단위입니다."
   - "Deployment는 ReplicaSet을 만들어 파드 수를 맞추고 새 버전으로 교체합니다."
   - "기본 유형인 ClusterIP Service를 그대로 두면 파드가 바뀌어도 클러스터 안에서 같은 이름과 IP를 씁니다."
 tags: [Pod, Deployment, ReplicaSet, Service, 레이블, 셀렉터]
 needs: [reconcile-loop]
-next: [pod-status, probes, cluster-ip]
+next: [label-selector, pod-status, probes, cluster-ip]
 sources:
   - { t: "쿠버네티스 실습: Service로 애플리케이션 연결하기", u: "https://kubernetes.io/docs/tutorials/services/connect-applications-service/" }
   - { t: "쿠버네티스 문서: Deployment", u: "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/" }
@@ -127,7 +127,7 @@ root:
 ```console
 $ kubectl get svc my-nginx -o custom-columns=CLUSTER-IP:.spec.clusterIP
 CLUSTER-IP
-192.0.2.20
+198.51.100.20
 $ kubectl exec deploy/my-nginx -- curl -sS http://my-nginx | grep '<title>'
 <title>Welcome to nginx!</title>
 ```
@@ -148,12 +148,12 @@ IP
 192.0.2.8
 $ kubectl get svc my-nginx -o custom-columns=CLUSTER-IP:.spec.clusterIP
 CLUSTER-IP
-192.0.2.20
+198.51.100.20
 $ kubectl exec deploy/my-nginx -- curl -sS http://my-nginx | grep '<title>'
 <title>Welcome to nginx!</title>
 ```
 
-이 예에서 파드 주소는 둘 다 바뀌었습니다. Service 주소는 여전히 `192.0.2.20`입니다. 같은 이름으로 다시 접속하니 새 파드에서도 Nginx가 답합니다.
+이 예에서 파드 주소는 둘 다 바뀌었습니다. Service 주소는 여전히 `198.51.100.20`입니다. 파드 주소와 Service 주소는 서로 다른 대역에서 나옵니다. 같은 이름으로 다시 접속하니 새 파드에서도 Nginx가 답합니다.
 
 ## 파드가 둘 다 떠 있는데 연결이 안 된다면
 
@@ -178,7 +178,7 @@ panels:
 
 Deployment 맨 위의 `metadata.labels`는 Deployment 자체에 붙는 표시입니다. 파드에 붙는 표시는 `spec.template.metadata.labels`에 있습니다.
 
-내 PC에서 실습용 Service의 조건을 봅니다. 공식 실습의 출력 형식으로 왼쪽 경우를 나타냈습니다.
+내 PC에서 실습용 Service의 조건을 봅니다. 위 실습대로 만들었다면 `run=my-nginx`가 나옵니다. 아래는 셀렉터를 `app=my-nginx`로 잘못 적었을 때(그림의 왼쪽)의 화면을 공식 실습의 출력 형식으로 나타낸 것입니다.
 
 ```console
 $ kubectl describe svc my-nginx | grep '^Selector:'
@@ -199,3 +199,5 @@ Selector:            run=my-nginx
 $ kubectl exec deploy/my-nginx -- curl -sS http://my-nginx | grep '<title>'
 <title>Welcome to nginx!</title>
 ```
+
+실습을 마치면 내 PC에서 `kubectl delete deployment,service my-nginx`로 만든 두 자원을 지웁니다. 파드는 Deployment와 함께 지워집니다.

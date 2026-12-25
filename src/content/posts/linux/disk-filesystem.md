@@ -4,7 +4,7 @@ description: "디스크와 파티션을 구별하고, ext4에 여섯 바이트�
 category: linux
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "디스크가 장치 목록에 보여도 그 안에 파일을 저장할 경로가 생긴 건 아닙니다."
   - "빈 디스크에는 ext4 같은 파일 시스템을 바로 만들 수도 있고, 파티션을 나눠 그 안에 만들 수도 있습니다."
@@ -72,13 +72,12 @@ panels:
 PC 터미널에서 빈 작업 폴더를 만들고 `truncate`로 이미지 크기를 64MiB로 잡습니다. 출력은 영어로 맞춥니다.
 
 ```bash
-work=$(mktemp -d /tmp/disk-fs.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-export LC_ALL=C
-truncate -s 64M disk.img || exit 1
+work=$(mktemp -d /tmp/disk-fs.XXXXXXXX) && cd "$work" &&
+export LC_ALL=C &&
+truncate -s 64M disk.img
 ```
 
-슈퍼블록(superblock)은 파일 시스템 전체의 정보를 담는 곳입니다. 같은 터미널에서 `dumpe2fs -h`로 이미지의 슈퍼블록을 읽어 봅니다.
+슈퍼블록(superblock)은 파일 시스템 전체의 정보를 담는 곳입니다. 같은 터미널에서 `dumpe2fs -h`로 이미지의 슈퍼블록을 읽어 봅니다. 이 글의 출력은 e2fsprogs 1.47.0이 든 리눅스 PC에서 직접 실행한 결과입니다. 다른 판에서는 첫 줄의 판 번호와 날짜가 다르고, 빈 블록과 inode 수는 배포판의 `/etc/mke2fs.conf` 기본값에 따라 달라질 수 있습니다.
 
 ```console
 $ dumpe2fs -h disk.img
@@ -157,4 +156,27 @@ steps:
 $ debugfs -R 'cat /note.txt' disk.img
 debugfs 1.47.0 (5-Feb-2023)
 hello
+```
+
+## 이미지를 폴더에 연결해 봅니다
+
+관리자 권한을 쓸 수 있는 PC라면 같은 작업 폴더에서 이미지를 실제로 마운트해 봅니다. `-o loop`는 일반 파일을 블록 장치처럼 연결하는 옵션입니다. 이 절의 출력은 직접 실행한 것이 아니라 앞에서 만든 이미지의 내용대로 적은 예시입니다. `lost+found`는 `mke2fs`가 만들어 둔 폴더입니다.
+
+```console
+$ mkdir mnt
+$ sudo mount -o loop disk.img mnt
+$ ls mnt
+lost+found  note.txt
+$ cat mnt/note.txt
+hello
+$ sudo umount mnt
+```
+
+마운트한 동안에는 `mnt/note.txt`라는 평범한 경로로 이미지 속 파일을 읽었습니다. 실제 디스크도 같습니다. `lsblk -f`로 대상 장치와 파일 시스템을 먼저 확인한 뒤 빈 폴더에 마운트합니다. 재부팅한 뒤에도 연결하는 방법은 [마운트 글](/posts/mount-path/)에 있습니다.
+
+실습이 끝나면 같은 터미널에서 정리합니다. `rmdir`은 아직 마운트된 폴더를 지우지 못하고 멈추므로 이미지 속 파일을 지울 일이 없습니다. 마운트 실습을 건너뛰었다면 첫 줄은 빼고 실행합니다.
+
+```bash
+rmdir mnt &&
+  rm disk.img note.txt && cd / && rmdir "$work"
 ```

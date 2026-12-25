@@ -4,14 +4,14 @@ description: "파드의 ndots:5 설정과 CoreDNS 로그를 대조해 외부 API
 category: kubernetes
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "파드에서 ndots:5를 쓰면 glibc는 점이 두 개인 api.example.com에 검색 도메인을 먼저 붙입니다."
   - "검색 도메인 세 곳에 이름이 없으면 원래 이름까지 네 개를 조회하고, 각각 A와 AAAA를 한 번씩 물으면 총 여덟 번입니다."
   - "glibc는 `api.example.com.`처럼 끝에 점을 찍으면 검색 목록을 건너뜁니다."
 tags: [CoreDNS, ndots, resolv.conf, DNS]
 needs: [dns-ttl, cluster-ip]
-next: [cilium-kpr]
+next: [dns-cache-layers]
 sources:
   - { t: "쿠버네티스 공식 문서, 파드의 DNS 검색 목록과 dnsConfig", u: "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/" }
   - { t: "glibc 2.43 소스, 점 개수와 마지막 점에 따른 조회 순서", u: "https://sourceware.org/git/?p=glibc.git;a=blob;f=resolv/res_query.c;hb=refs/tags/glibc-2.43#l378" }
@@ -78,9 +78,11 @@ IPv4 주소를 묻는 A 질의만 세면 네 번입니다. IPv6 주소를 묻는
 
 ## CoreDNS 로그에서 이름 끝을 봅니다
 
-내 PC에서 실습용 클러스터의 CoreDNS 설정을 엽니다.
+내 PC에서 새 작업 폴더에 실습용 클러스터의 지금 CoreDNS 설정을 저장한 뒤 엽니다. 편집이 잘못되면 이 파일과 견주어 되돌립니다.
 
 ```bash
+work=$(mktemp -d) && cd "$work" &&
+  kubectl -n kube-system get configmap coredns -o yaml > coredns-before.yaml
 kubectl -n kube-system edit configmap coredns
 ```
 
@@ -102,7 +104,9 @@ $ kubectl -n kube-system logs -l k8s-app=kube-dns --tail=-1 |
 A kubernetes.default.svc.cluster.local. NOERROR
 ```
 
-이 줄이 보이면 외부 이름인 `example.com`을 찾습니다. `getent ahosts`는 IPv4와 IPv6 주소를 함께 찾을 수 있습니다. `-A`를 붙이면 파드에 IPv6 주소가 없어도 glibc가 AAAA 질의를 보냅니다. 이 옵션은 glibc 2.37에서 처음 도입됐습니다. 데비안 bookworm에서는 glibc 2.36 패키지로도 `-A`를 쓸 수 있습니다.
+이 줄이 보이면 외부 이름인 `example.com`을 찾습니다. `getent ahosts`는 IPv4와 IPv6 주소를 함께 찾을 수 있습니다. `-A`를 붙이면 파드에 IPv6 주소가 없어도 glibc가 AAAA 질의를 보냅니다.
+
+`-A`는 glibc 2.37에서 처음 도입됐습니다. 데비안 bookworm의 glibc 2.36 패키지에는 이 옵션이 미리 들어가 있어서 `-A`를 쓸 수 있습니다([데비안 소스](https://sources.debian.org/data/main/g/glibc/2.36-8/nss/getent.c)).
 
 내 PC의 Bash에서 다음 함수를 정의합니다. 앞선 실험과 초 단위 시각이 겹치지 않도록 잠시 기다렸다가 시작 시각을 기록합니다. 파드 안에서 주소를 찾은 뒤 그 시각부터 쌓인 로그만 읽습니다.
 

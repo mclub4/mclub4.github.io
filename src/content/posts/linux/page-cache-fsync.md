@@ -4,7 +4,7 @@ description: "저장 직후에 다시 읽은 파일도 정전 뒤에는 옛 내�
 category: linux
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "리눅스에서 일반 파일에 쓴 데이터가 아직 메모리에만 있어도 `write()`는 성공할 수 있습니다."
   - "정전 뒤에도 내용이 남아야 한다면 파일을 다 쓴 뒤 `fsync()`가 성공했는지 확인합니다."
@@ -16,7 +16,7 @@ sources:
   - { t: "Linux 매뉴얼: fsync(2)", u: "https://man7.org/linux/man-pages/man2/fsync.2.html" }
   - { t: "Linux 매뉴얼: mkstemp(3)", u: "https://man7.org/linux/man-pages/man3/mkstemp.3.html" }
   - { t: "Linux 매뉴얼: rename(2)", u: "https://man7.org/linux/man-pages/man2/rename.2.html" }
-  - { t: "GNU Coreutils 소스: dd의 시간 측정과 동기화", u: "https://raw.githubusercontent.com/coreutils/coreutils/master/src/dd.c" }
+  - { t: "GNU Coreutils 소스: dd의 시간 측정과 동기화", u: "https://raw.githubusercontent.com/coreutils/coreutils/v9.13/src/dd.c" }
   - { t: "Linux 6.12 커널 소스: 디스크 쓰기 기본값", u: "https://raw.githubusercontent.com/torvalds/linux/v6.12/mm/page-writeback.c" }
 ---
 
@@ -26,11 +26,10 @@ sources:
 
 GNU `dd`로 파일 두 개에 각각 1MiB씩 32번 씁니다. 두 번째 `dd`에만 `fsync`를 더합니다. 마지막에 `fsync()`를 호출해서 디스크가 쓰기를 마칠 때까지 기다리라는 뜻입니다. `excl`은 같은 이름의 파일이 있으면 쓰기를 막습니다.
 
-GNU Coreutils와 `strace`가 설치된 리눅스 서버에서 실습합니다. `/var/tmp`가 로컬 디스크에 있고 32MiB짜리 파일 세 개를 쓸 여유가 있는지 확인합니다. 서버에서 빈 작업 폴더를 만들고 그 안에서 실행합니다. 출력은 GNU `dd` 소스의 형식을 따른 예시입니다.
+GNU Coreutils와 `strace`가 설치된 리눅스 서버에서 실습합니다. `/var/tmp`가 로컬 디스크에 있고 32MiB짜리 파일 세 개를 쓸 여유가 있는지 확인합니다. 서버에서 빈 작업 폴더를 만들고 그 안에서 실행합니다. 첫 줄은 `mktemp`가 성공했을 때만 `cd`합니다. 오류가 나오면 다음 명령을 실행하지 않고 멈춥니다. 출력은 GNU `dd` 소스의 형식을 따른 예시입니다.
 
 ```console
-$ work=$(mktemp -d /var/tmp/XXXXXXXXXX) || exit 1
-$ cd "$work" || exit 1
+$ work=$(mktemp -d /var/tmp/XXXXXXXXXX) && cd "$work"
 $ LC_ALL=C dd if=/dev/zero of=first bs=1M count=32 conv=excl
 32+0 records in
 32+0 records out
@@ -52,6 +51,8 @@ fsync(1)                                = 0 <...>
 ```
 
 `dd`는 표준 출력(1번)을 `third` 파일에 연결합니다. 그래서 `fsync(1)`이 찍힙니다. 뒤의 `= 0`은 호출이 성공했다는 뜻입니다. `-T`를 붙이면 꺾쇠 안에 이 호출에 걸린 시간이 초 단위로 나옵니다.
+
+실습을 마치면 같은 셸에서 `cd ~ && rm -r -- "$work"`로 작업 폴더와 32MiB 파일 세 개를 지웁니다.
 
 ## 다시 읽었을 때도 왜 세 시였을까
 
@@ -146,11 +147,11 @@ foot: A는 열어 둔 파일에서 두 시를 읽고 B는 세 시를 읽습니�
 
 이번에는 일정표를 데이터베이스에 저장합니다. 시간순으로 일정을 빨리 찾으려고 색인도 만들어 뒀습니다. 두 시를 세 시로 바꾸면 일정표와 색인이 함께 바뀝니다. PostgreSQL은 둘 다 디스크에 쓰기 전에도 저장 완료를 알릴 수 있습니다.
 
-무엇을 어떻게 바꿨는지 로그에 먼저 적기 때문입니다. 이 로그를 [WAL(Write-Ahead Log)](https://www.postgresql.org/docs/current/wal-intro.html)이라고 합니다. 회의 시간을 세 시로 바꾼 기록에 이어 변경을 확정한 기록도 남깁니다. [기본 설정](https://www.postgresql.org/docs/current/runtime-config-wal.html)에서는 **변경을 확정한 기록**이 디스크에 남을 때까지 기다립니다.
+무엇을 어떻게 바꿨는지 로그에 먼저 적기 때문입니다. 이 로그를 [WAL(Write-Ahead Log)](https://www.postgresql.org/docs/19/wal-intro.html)이라고 합니다. 회의 시간을 세 시로 바꾼 기록에 이어 변경을 확정한 기록도 남깁니다. [기본 설정](https://www.postgresql.org/docs/19/runtime-config-wal.html)에서는 **변경을 확정한 기록**이 디스크에 남을 때까지 기다립니다.
 
 정전 뒤에 일정표에 두 시가 남아 있어도 WAL에는 세 시로 바꾼 기록이 있습니다. PostgreSQL은 다시 시작할 때 이 기록을 읽어 빠진 변경을 적용합니다.
 
 > [!WARNING]
 > 디스크 쓰기 오류로 `fsync()`가 실패했다면 같은 호출을 반복해 0이 나와도 안심할 수 없습니다. 커널이 쓰지 못한 페이지를 이미 버렸다면 두 번째 호출 때는 쓸 데이터가 없을 수 있습니다.
 >
-> 새 내용이 WAL에만 남아 있을 수 있습니다. 그래서 PostgreSQL 11에서는 [11.2부터](https://www.postgresql.org/docs/release/11.2/) 데이터 파일 동기화에 실패하면 기본적으로 서버를 멈춥니다. 다시 시작할 때 WAL로 복구합니다.
+> 새 내용이 WAL에만 남아 있을 수 있습니다. 그래서 PostgreSQL은 [2019년 2월 마이너 릴리스](https://www.postgresql.org/docs/release/11.2/)부터 데이터 파일 동기화에 실패하면 기본적으로 서버를 멈춥니다. 이 변경은 그때 지원하던 9.4.21, 9.5.16, 9.6.12, 10.7, 11.2에 함께 들어갔습니다. 다시 시작할 때 WAL로 복구합니다.

@@ -4,13 +4,13 @@ description: "Cilium이 파드의 라벨을 번호로 바꾸고, 그 번호로 �
 category: kubernetes
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Cilium은 기본적으로 제외 규칙에 걸리지 않는 라벨을 묶어 번호(identity)를 붙입니다."
   - "같은 클러스터에서 이 묶음이 같으면 IP가 다른 파드도 같은 번호를 씁니다."
   - "번호가 달라져도 새 파드가 수신 정책의 라벨 조건에 맞으면 Cilium이 그 번호를 해당 포트의 허용 목록에 추가합니다."
 tags: [Cilium, identity, 라벨, CiliumNetworkPolicy, ipcache, 기본 거부]
-needs: [cilium-kpr]
+needs: [policy-match]
 next: [hubble-drops, cilium-host-firewall]
 sources:
   - { t: "Cilium 공식 실습, 파드 목록과 착륙 요청을 받는 정책", u: "https://docs.cilium.io/en/v1.20/gettingstarted/demo/" }
@@ -78,33 +78,36 @@ Cilium은 파드마다 통신을 관리할 항목을 만듭니다. 이 항목을
 
 파드에는 `org=empire`처럼 이름과 값을 짝지어 붙일 수 있습니다. 이 한 쌍을 라벨이라고 합니다. 여기서 `org`는 소속입니다.
 
-내 PC에서 같은 Cilium 파드에 명령을 내려 번호별로 라벨을 확인합니다. 공식 실습에 나온 번호와 라벨을 [Cilium 1.20.6의 출력 형식](https://github.com/cilium/cilium/blob/v1.20.6/cilium-dbg/cmd/identity_get.go#L24-L47)에 맞춰 적었습니다.
+내 PC에서 같은 Cilium 파드에 명령을 내려 번호별로 라벨을 확인합니다. 공식 실습에 나온 번호와 라벨에 1.20.6 앱 파일의 `app.kubernetes.io/name` 라벨을 더해 [Cilium 1.20.6의 출력 형식](https://github.com/cilium/cilium/blob/v1.20.6/cilium-dbg/cmd/identity_get.go#L24-L47)에 맞춰 적었습니다.
 
 ```console
 $ kubectl -n kube-system exec ds/cilium -- cilium-dbg identity list
 ID      LABELS
 ...
-16530   k8s:class=deathstar
+16530   k8s:app.kubernetes.io/name=deathstar
+        k8s:class=deathstar
         k8s:io.cilium.k8s.policy.cluster=default
         k8s:io.cilium.k8s.policy.serviceaccount=default
         k8s:io.kubernetes.pod.namespace=default
         k8s:org=empire
 ...
-22654   k8s:class=xwing
+22654   k8s:app.kubernetes.io/name=xwing
+        k8s:class=xwing
         ...
         k8s:org=alliance
 ...
-31028   k8s:class=tiefighter
+31028   k8s:app.kubernetes.io/name=tiefighter
+        k8s:class=tiefighter
         ...
         k8s:org=empire
 ...
 ```
 
-`ID` 칸이 비어 있으면 위에서 마지막으로 본 번호에 딸린 라벨입니다. `k8s:`는 쿠버네티스에서 가져왔다는 표시입니다. 공식 실습 출력에서는 16530 옆의 첫 줄부터 다섯 줄이 한 묶음입니다. 앞서 쓴 1.20.6 앱 파일에는 `app.kubernetes.io/name` 라벨도 있습니다.
+`ID` 칸이 비어 있으면 위에서 마지막으로 본 번호에 딸린 라벨입니다. `k8s:`는 쿠버네티스에서 가져왔다는 표시입니다. 16530 옆의 첫 줄부터 여섯 줄이 한 묶음입니다. Cilium은 [라벨을 이름순으로 정렬해](https://github.com/cilium/cilium/blob/v1.20.6/pkg/labels/labels.go#L293-L311) 보여 주므로 `app.kubernetes.io/name`이 맨 위에 옵니다.
 
 Cilium은 기본적으로 `pod-template-hash`처럼 제외 규칙에 걸리는 라벨을 뺍니다. 나머지는 지금 정책에 쓰지 않는 라벨까지 넣어 묶습니다. 이 묶음마다 붙이는 번호가 [identity](https://docs.cilium.io/en/v1.20/gettingstarted/terminology/#identity)입니다. **같은 클러스터에서 라벨 묶음 전체가 같으면 노드가 달라도 번호가 같습니다.**
 
-웹 서버와 우주선 `tiefighter`는 둘 다 `org=empire`인데 번호가 다릅니다. 첫 줄의 `class` 값이 한쪽은 `deathstar`, 다른 쪽은 `tiefighter`입니다.
+웹 서버와 우주선 `tiefighter`는 둘 다 `org=empire`인데 번호가 다릅니다. `class` 값이 한쪽은 `deathstar`, 다른 쪽은 `tiefighter`입니다.
 
 ## 라벨 하나로 여러 번호를 허용합니다
 
@@ -222,7 +225,7 @@ panels:
       - 서버의 정책 표 | 31028로 조회
 ```
 
-여러 노드 사이에서 터널 없이 직접 보낼 때 새 파드만 접속에 실패한다면 두 표를 맞춰 봅니다. [노드별 Cilium 파드 이름을 찾습니다](/posts/cilium-kpr/). `"$SRC"` 자리에는 보내는 노드의 Cilium 파드 이름을 넣습니다. `"$DST"` 자리에는 받는 노드의 Cilium 파드 이름을 넣습니다. 내 PC에서 두 파드에 차례로 목록을 요청합니다.
+여러 노드 사이에서 터널 없이 직접 보낼 때 새 파드만 접속에 실패한다면 두 표를 맞춰 봅니다. 내 PC에서 `kubectl get pod <파드> -o wide`로 두 파드의 노드를 보고, `kubectl -n kube-system get pods -l k8s-app=cilium -o wide`로 그 노드의 Cilium 파드 이름을 찾습니다. `"$SRC"` 자리에는 보내는 노드의 Cilium 파드 이름을 넣습니다. `"$DST"` 자리에는 받는 노드의 Cilium 파드 이름을 넣습니다. 내 PC에서 두 파드에 차례로 목록을 요청합니다.
 
 ```bash
 kubectl -n kube-system exec "$SRC" -- cilium-dbg endpoint list
@@ -238,3 +241,10 @@ kubectl -n kube-system exec "$DST" -- cilium-dbg bpf ipcache list
 Cilium의 기본 설정에서는 정책이 없는 파드끼리 자유롭게 접속할 수 있습니다. 이 실습처럼 서버에 처음 수신 규칙을 적용하면 그때부터는 규칙에 맞는 연결만 받습니다. 이를 **기본 거부**라고 합니다. `xwing`은 소속이 `alliance`여서 따로 지목해 막지 않아도 접속할 수 없습니다.
 
 서버의 `egress`는 여전히 `Disabled`입니다. 기본 거부는 방향마다 따로 적용합니다. 이 서버가 새로 여는 연결에는 아직 나가는 쪽 제한이 없습니다. 이미 허용한 TCP 연결로 보내는 [응답은 별도 규칙 없이 통과합니다](https://docs.cilium.io/en/v1.20/security/network/policyenforcement/).
+
+실습이 끝나면 내 PC에서 만든 순서의 반대로 정책과 앱을 지웁니다.
+
+```bash
+kubectl -n default delete -f "$base/sw_l3_l4_policy.yaml"
+kubectl -n default delete -f "$base/http-sw-app.yaml"
+```

@@ -4,9 +4,9 @@ description: "etcd에서 옛 값을 읽어 보고, compaction 뒤에도 DB 파�
 category: kubernetes
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
-  - "etcd에서 같은 키만 고쳐도 옛 값이 쌓여 DB 파일 크기가 한도에 이를 수 있습니다."
+  - "etcd에서 같은 키만 고쳐도 옛 값이 쌓여 DB 파일 크기가 한도에 이를 수 있습니다. compaction으로 옛 값을 지워도 DB 파일은 줄지 않아 한도에 걸린 상태가 이어질 수 있습니다."
   - "compaction으로 생긴 빈자리가 많으면 멤버별로 defrag를 해서 DB 파일을 줄일 수 있습니다."
   - "멤버마다 새 값을 쓸 만큼 한도에 여유가 있고 NOSPACE만 남았을 때 알람을 풉니다."
 tags: [etcd, MVCC, revision, compaction, defrag, NOSPACE]
@@ -51,13 +51,12 @@ etcd의 `--quota-backend-bytes`로 이 한도를 정합니다. 기본값은 **2 
 
 ## 새 값을 쓴 뒤에도 옛 값을 읽을 수 있습니다
 
-Docker로 [실습용 컨테이너](https://etcd.io/docs/v3.7/op-guide/container/)를 따로 띄웁니다. 빈 저장소에서 시작해야 아래와 같은 번호가 나옵니다. 용량 변화를 보기 쉽게 [한 번에 정리할 기록 수](https://raw.githubusercontent.com/etcd-io/etcd/v3.7.5/server/embed/config.go)를 8개로 제한합니다.
+Docker로 [실습용 컨테이너](https://etcd.io/docs/v3.7/op-guide/container/)를 따로 띄웁니다. 빈 저장소에서 시작해야 아래와 같은 번호가 나옵니다.
 
-내 PC의 새 Bash 셸에서 컨테이너 ID를 `lab`에 담습니다. `labctl`은 그 안에서 `etcdctl`을 실행하는 함수입니다.
+내 PC의 새 Bash 셸에서 컨테이너 ID를 `lab`에 담습니다. `labctl`은 그 안에서 `etcdctl`을 실행하는 함수입니다. `docker run`이 오류를 내면 `lab`이 비어 있으니 거기서 멈춥니다.
 
 ```bash
-lab=$(docker run -d --rm gcr.io/etcd-development/etcd:v3.7.5 \
-  /usr/local/bin/etcd --compaction-batch-limit=8) || exit 1
+lab=$(docker run -d --rm gcr.io/etcd-development/etcd:v3.7.5 /usr/local/bin/etcd)
 labctl() { docker exec "$lab" /usr/local/bin/etcdctl "$@"; }
 labctl endpoint health
 ```
@@ -149,7 +148,7 @@ sizes() {
 sizes
 for ((i=1; i<=64; i++)); do
   printf '%065536d' "$i" |
-    docker exec -i "$lab" /usr/local/bin/etcdctl put foo || exit 1
+    docker exec -i "$lab" /usr/local/bin/etcdctl put foo || break
 done
 sizes
 labctl compact --physical 68 && sizes &&
@@ -174,7 +173,7 @@ etcd는 [새 값을 써도 될지 판단할 때](https://raw.githubusercontent.c
 
 처음에 쓰기가 막힌 클러스터로 돌아갑니다. 복구에 쓸 백업과 멤버별 디스크 여유를 확인합니다. defrag 중에는 [새 DB 파일을 만들 공간](https://raw.githubusercontent.com/etcd-io/etcd/v3.7.5/server/storage/backend/backend.go)도 필요합니다.
 
-불필요한 자원은 쿠버네티스 API로 지웁니다. [삭제 표시를 먼저 써야 하는 자원](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/)은 쓰기가 막혀 삭제에 실패할 수 있습니다. 그래도 etcd에서 키를 직접 지우지 않습니다. 쿠버네티스의 삭제 절차를 건너뛰기 때문입니다.
+불필요한 자원은 쿠버네티스 API로 지웁니다. [finalizer](/posts/finalizer-stuck/)가 있는 자원과 [유예 시간이 있는 파드](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination)는 삭제 표시를 먼저 쓰므로, 쓰기가 막혀 삭제에 실패할 수 있습니다. 그래도 etcd에서 키를 직접 지우지 않습니다. 쿠버네티스의 삭제 절차를 건너뛰기 때문입니다.
 
 이제 JSON에서 값을 꺼내는 `jq`가 필요합니다. 관리 서버에서 접속 정보를 설정해 둔 셸로 돌아갑니다. 멤버가 빠짐없이 응답하는지 봅니다.
 
@@ -189,7 +188,7 @@ etcdctl --endpoints="$endpoint" endpoint status --cluster -w table
 
 ```bash
 rev=$(etcdctl --endpoints="$endpoint" endpoint status -w json |
-  jq -er '.[0].Status.header.revision') || exit 1
+  jq -er '.[0].Status.header.revision') &&
 etcdctl --endpoints="$endpoint" compact --physical "$rev"
 ```
 

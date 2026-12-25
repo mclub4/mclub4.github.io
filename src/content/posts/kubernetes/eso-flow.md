@@ -4,7 +4,7 @@ description: "외부 저장소에서 비밀번호를 읽고도 주문 앱이 기
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "ESO의 Core Controller가 ExternalSecret에 지정한 외부 값을 읽고 생성 정책에 따라 Secret에 씁니다."
   - "ESO v3.0.0에서 생성 정책이 `Merge`이고 대상 Secret이 없으면 외부 조회에 성공해도 `Ready=True`와 `SecretMissing`이 함께 찍힙니다."
@@ -13,7 +13,7 @@ tags: [쿠버네티스, External Secrets Operator, ExternalSecret, SecretStore, 
 needs: [secret-mount, reconcile-loop]
 next: [eso-refresh, vault-dynamic-secrets]
 sources:
-  - { t: "ESO v3.0.0, Core Controller와 Webhook, Cert Controller", u: "https://external-secrets.io/v3.0.0/api/components/" }
+  - { t: "ESO v3.0.0, 구성 요소와 Core Controller", u: "https://external-secrets.io/v3.0.0/api/components/" }
   - { t: "ESO v3.0.0, ExternalSecret의 설정과 상태", u: "https://external-secrets.io/v3.0.0/api/externalsecret/" }
   - { t: "ESO 3.0 업그레이드 안내, v1 도입과 v1beta1 제거", u: "https://external-secrets.io/v3.0.0/guides/migration-3.0/" }
   - { t: "ESO v3.0.0 소스, 외부 값 조회와 Secret 생성 정책", u: "https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go" }
@@ -26,9 +26,9 @@ sources:
 
 외부 저장소에서 비밀번호를 가져오는 프로그램이 External Secrets Operator(ESO)입니다. 어디서 무엇을 가져와 어느 Secret에 넣을지 적어 둔 설정이 `ExternalSecret`입니다.
 
-쿠버네티스에서 자원을 나눠 두는 공간을 네임스페이스라고 합니다. `shop` 네임스페이스에 `db-sync`라는 ExternalSecret이 있습니다. 주문 앱이 같은 곳에서 [파일로 읽을 Secret](/posts/secret-mount/)의 이름은 `db-login`입니다.
+`shop` 네임스페이스에 `db-sync`라는 ExternalSecret이 있습니다. 주문 앱이 같은 곳에서 [파일로 읽을 Secret](/posts/secret-mount/)의 이름은 `db-login`입니다.
 
-ESO v3.0.0이 설치된 클러스터에서 `db-sync`의 상태를 봅니다. 쿠버네티스 명령 도구인 `kubectl`에 이 설정을 조회할 수 있는 계정을 연결해 둡니다.
+ESO v3.0.0이 설치된 클러스터에서 `db-sync`의 상태를 봅니다. `kubectl`에는 이 설정을 조회할 수 있는 계정을 연결해 둡니다.
 
 내 PC의 Bash에서 `-n shop`으로 네임스페이스를 고릅니다. `fmt`에는 상태 항목마다 이름, 판정, 이유를 출력하는 형식을 담습니다. [ESO 시험 코드](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller_test.go#L603-L635)의 상태를 [kubectl 출력 형식](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/)에 맞춘 예시입니다.
 
@@ -108,26 +108,32 @@ msgs:
 
 `Merge`는 기존 Secret에 항목을 합치라는 뜻입니다. 대상 Secret이 없으면 컨트롤러는 새로 만들지 않습니다. 이 경우에도 [처리를 마쳤다고 기록합니다](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L549-L558). 그래서 `Ready`만 봐서는 비밀번호를 저장했는지 알 수 없습니다.
 
-ESO의 [Webhook](/posts/admission-webhook/)은 이보다 앞서 설정을 검사합니다. Webhook을 켜 두면 쿠버네티스 API 서버가 `db-sync`를 저장하기 전에 검사를 요청합니다. Cert Controller는 Webhook의 신원을 증명할 TLS 인증서를 만듭니다. API 서버가 이 인증서를 검증하는 데 쓸 정보도 등록합니다.
-
-## 어느 네임스페이스에서 쓸 수 있을까
-
-[`SecretStore`](https://external-secrets.io/v3.0.0/api/secretstore/)는 같은 네임스페이스의 ExternalSecret만 쓸 수 있습니다. 예를 들어 `billing`에서 `shop-store`를 지정하면 컨트롤러는 `billing` 안에서 그 이름을 찾습니다.
-
-여러 네임스페이스가 연결 설정을 함께 쓰려면 [`ClusterSecretStore`](https://external-secrets.io/v3.0.0/api/clustersecretstore/)를 씁니다. `spec.conditions`가 비어 있으면 네임스페이스 제한이 없습니다. 조건을 여럿 적으면 하나라도 맞는 네임스페이스에서 쓸 수 있습니다. 이때도 컨트롤러가 Secret을 만드는 곳은 ExternalSecret과 같은 네임스페이스입니다.
-
-가령 `billing` 팀에도 이 연결 설정을 허용했다고 해 봅니다. 팀원이 ExternalSecret을 만들 수 있으면 AWS에 직접 로그인하지 않고도 ESO에 조회를 맡길 수 있습니다.
-
-> [!WARNING]
-> 연결 설정을 나눠도 두 설정이 같은 AWS 역할을 쓰면 그 역할로 읽을 수 있는 값은 같습니다. [팀별로 읽을 범위](https://external-secrets.io/v3.0.0/guides/multi-tenancy/)가 다르면 AWS 역할과 허용할 비밀번호를 따로 정합니다. 쿠버네티스에서는 연결 설정과 ExternalSecret을 만들거나 바꿀 사람을 제한합니다.
-
 ## db-login을 누가 만들지 정합니다
 
 다른 프로그램이 `db-login`을 만들고 ESO는 비밀번호만 채워야 한다면 `Merge`가 맞습니다. 이때는 그 프로그램이 `shop`에 Secret을 만들었는지부터 확인합니다. Secret이 나중에 생겨도 다른 변경이 없으면 컨트롤러는 `refreshInterval`(기본 1시간)이 지난 뒤에 다시 확인합니다.
 
-여기서는 `db-login`을 따로 만들어 줄 프로그램이 없습니다. Core Controller가 쿠버네티스에 요청을 보낼 때 쓰는 계정을 서비스 계정이라고 합니다. 이 계정에 `shop`의 Secret을 만들고 수정할 권한이 있는지 확인합니다.
+다른 프로그램이 Secret을 만들 수도, 안 만들 수도 있다면 [`CreateOrMerge`](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L559-L569)를 씁니다. Secret이 없으면 만들고, 있으면 기존 키를 남긴 채 합칩니다. 소유자를 기록하지 않으므로 ExternalSecret을 지워도 Secret은 남습니다.
 
-`db-sync`의 `creationPolicy`를 `Merge`에서 [기본값인 `Owner`](https://github.com/external-secrets/external-secrets/blob/v3.0.0/config/crds/bases/external-secrets.io_externalsecrets.yaml#L563-L574)로 바꿉니다. 이제 컨트롤러는 `password`를 담은 `db-login`을 [API 서버에 만들어 달라고 요청합니다](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L1027-L1053). 새 Secret의 소유자는 `db-sync`입니다. 나중에 `db-sync`를 삭제하면 `db-login`도 함께 삭제됩니다.
+여기서는 `db-login`을 따로 만들어 줄 프로그램이 없습니다. Core Controller가 쿠버네티스에 요청을 보낼 때 쓰는 계정을 서비스 계정이라고 합니다. 이 계정에 `shop`의 Secret을 만들고 수정할 권한이 있는지 내 PC에서 확인합니다. 다른 계정으로 묻는 `--as`는 사용자 가장(impersonate) 권한이 있어야 쓸 수 있습니다. 두 명령 모두 `yes`가 나와야 합니다.
+
+```bash
+sa=system:serviceaccount:<ESO 네임스페이스>:<서비스 계정 이름>
+kubectl auth can-i create secrets -n shop --as="$sa"
+kubectl auth can-i update secrets -n shop --as="$sa"
+```
+
+`db-sync`의 `creationPolicy`를 `Merge`에서 [기본값인 `Owner`](https://github.com/external-secrets/external-secrets/blob/v3.0.0/config/crds/bases/external-secrets.io_externalsecrets.yaml#L563-L574)로 바꿉니다. 내 PC에서 지금 설정을 작업 폴더에 저장해 두고 바꿉니다. 되돌릴 때는 같은 명령에서 `Owner`를 `Merge`로 바꿔 실행합니다. 그러면 컨트롤러가 `db-login`의 소유자 기록을 지우지만 [Secret은 남습니다](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L884-L890).
+
+```bash
+work=$(mktemp -d) && cd "$work" &&
+  kubectl -n shop get externalsecret db-sync -o yaml > db-sync-before.yaml
+kubectl -n shop patch externalsecret db-sync --type merge \
+  -p '{"spec":{"target":{"creationPolicy":"Owner"}}}'
+```
+
+Argo CD 같은 GitOps 도구로 `db-sync`를 관리한다면 Git의 설정을 고칩니다. 클러스터에서만 바꾸면 다음 동기화 때 되돌아갑니다.
+
+이제 컨트롤러는 `password`를 담은 `db-login`을 [API 서버에 만들어 달라고 요청합니다](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L1027-L1053). 새 Secret의 소유자는 `db-sync`입니다. 나중에 `db-sync`를 삭제하면 `db-login`도 함께 삭제됩니다.
 
 컨트롤러가 변경을 반영한 뒤 내 PC의 같은 Bash에서 다시 조회합니다. 아래는 [컨트롤러가 Secret을 만든 뒤 기록한 상태](https://github.com/external-secrets/external-secrets/blob/v3.0.0/pkg/controllers/externalsecret/externalsecret_controller.go#L627-L628)를 앞과 같은 형식으로 보여 주는 예시입니다.
 

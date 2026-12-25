@@ -4,9 +4,9 @@ description: "재고 DB가 10초 동안 느려졌을 때 liveness 검사 세 번
 category: kubernetes
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
-  - "liveness는 앱을 다시 띄우면 해결될 문제만 검사합니다."
+  - "liveness에는 앱을 다시 띄우면 해결될 문제만 넣습니다."
   - "여러 파드가 liveness에서 같은 DB를 조회하다 연속 실패 기준에 이르면 재시작 정책에 따라 앱이 한꺼번에 다시 뜰 수 있습니다."
   - "startup을 설정하면 처음 성공할 때까지 liveness와 readiness 검사를 미룹니다."
 tags: [liveness probe, readiness probe, startup probe, kubelet, 컨테이너 재시작]
@@ -15,7 +15,7 @@ next: [graceful-shutdown-502, retry-storm]
 sources:
   - { t: "Kubernetes 문서: Liveness, Readiness, and Startup Probes", u: "https://kubernetes.io/docs/concepts/workloads/pods/probes/" }
   - { t: "Kubernetes 실습: Configure Liveness, Readiness and Startup Probes", u: "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/" }
-  - { t: "kubelet 소스: 검사 간격과 연속 실패 횟수", u: "https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/kubelet/prober/worker.go" }
+  - { t: "kubelet 소스: 검사 간격과 연속 실패 횟수", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/kubelet/prober/worker.go" }
   - { t: "Kubernetes 문서: EndpointSlice의 준비 상태", u: "https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/" }
   - { t: "Kubernetes 블로그: TCP 연결 단위로 부하를 나누는 방식", u: "https://kubernetes.io/blog/2018/11/07/grpc-load-balancing-on-kubernetes-without-tears/" }
 ---
@@ -113,13 +113,11 @@ livenessProbe:
   failureThreshold: 3
 ```
 
-앱 코드도 함께 바꿉니다. 초기화를 마치면 `/livez`는 재고를 조회하지 않고 200을 돌려줍니다. 검사 전용 스레드가 답하면 상품을 처리하는 스레드가 모두 교착 상태에 빠져도 검사는 성공할 수 있습니다.
+앱 코드도 함께 바꿉니다. 초기화를 마치면 `/livez`는 재고를 조회하지 않고 200을 돌려줍니다.
 
-그래서 이 앱은 상품 요청을 처리하는 스레드에 `/livez`도 맡깁니다. 이 스레드들이 모두 멈추면 `/livez`도 1초 안에 답하지 못합니다.
+검사 주소만 바꾼 효과는 두 파드를 견주면 보입니다. 두 파드 모두 liveness 간격을 그림과 같은 2초로 두고, 하나는 `/healthz`를, 하나는 `/livez`를 검사합니다. DB가 10초 동안 느려지면 `/healthz` 파드는 그림처럼 5초에 재시작이 결정됩니다. `/livez`는 DB를 조회하지 않아 매번 1초 안에 답하므로 이 파드에는 재시작 기록이 남지 않습니다.
 
-검사 주소만 바꾼 효과를 보려면 위 설정에서 liveness 간격을 그림과 같은 2초로 맞춥니다. DB가 느려진 10초 동안 `/livez`가 매번 1초 안에 200을 보내면 검사는 한 번도 실패하지 않습니다.
-
-그림처럼 2초마다 검사하면 `/healthz`를 쓰는 파드에만 재시작 기록이 남습니다. kubelet이 5초 만에 컨테이너 재시작을 결정하기 때문입니다.
+검사 전용 스레드를 따로 두면 상품 스레드가 모두 교착 상태에 빠져도 검사는 성공합니다. 그래서 이 앱은 상품 요청을 처리하는 스레드가 `/livez`에도 답하게 합니다. 이 스레드들이 모두 멈추면 `/livez`도 1초 안에 답하지 못합니다.
 
 `/readyz`는 상품 설명을 보여 줄 수 있으면 200을 돌려줍니다. 파일을 다시 읽느라 상품을 하나도 보여 줄 수 없으면 503을 돌려줍니다. kubelet은 HTTP 응답 코드가 200 이상 400 미만이면 검사가 성공했다고 봅니다.
 

@@ -4,7 +4,7 @@ description: "주문 서버가 보낸 traceparent와 결제 서버가 받은 값
 category: observability
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "결제 서버가 새 trace-id로 추적을 시작하면 주문 한 건이 트레이스 두 개로 보입니다."
   - "같은 트레이스에서 호출마다 스팬을 만들면 trace-id는 유지하고 parent-id는 새 호출 스팬의 ID로 바꿉니다."
@@ -79,9 +79,18 @@ foot: W3C와 OpenTelemetry 예시의 ID를 앞 네 자리만 따서 배치했습
 
 ## 두 조각으로 갈라진 곳을 찾습니다
 
-처음 장면에서는 결제 서버부터 `trace-id`가 달라졌습니다. 결제 서버 앞에 외부 요청을 받는 게이트웨이가 있다면 설정부터 확인합니다. 게이트웨이가 외부에서 받은 ID를 신뢰하지 않으면 내부에서 새 트레이스를 시작할 수 있습니다. 이때는 게이트웨이가 새로 만든 ID부터 따라갑니다.
+처음 장면에서는 결제 서버부터 `trace-id`가 달라졌습니다. 위 그림에는 없지만 결제 서버 앞에 외부 요청도 받는 게이트웨이를 두는 구성이 있습니다. 그런 구성이라면 게이트웨이 설정부터 확인합니다. 게이트웨이가 외부에서 받은 ID를 신뢰하지 않으면 내부에서 새 트레이스를 시작할 수 있습니다. 이때는 게이트웨이가 새로 만든 ID부터 따라갑니다.
 
 주문 서버와 결제 서버 사이에서 추적을 이어 가야 한다면 같은 호출의 양쪽 로그를 대조합니다. 시험 환경에서 한 번에 한 건씩 주문을 보냅니다. 주문 서버에서는 HTTP 클라이언트가 헤더를 채운 직후에 `traceparent`를 기록합니다. 결제 서버에서는 요청을 받아 추적 정보를 읽기 직전에 같은 헤더를 기록합니다.
+
+두 서버 사이에 nginx 프록시가 있다면 접근 로그에도 이 헤더를 남깁니다. [nginx 문서](https://nginx.org/en/docs/http/ngx_http_core_module.html#var_http_)에 따르면 요청 헤더는 `$http_` 뒤에 소문자 헤더 이름을 붙인 변수로 읽습니다. 프록시 설정의 `http` 블록에 다음 두 줄을 넣습니다. 같은 단계에 [`access_log`를 여러 개 둘 수 있으므로](https://nginx.org/en/docs/http/ngx_http_log_module.html#access_log) 기존 접근 로그는 그대로 두고 새 파일에 따로 남깁니다.
+
+```nginx
+log_format trace '$remote_addr "$request" $status tp="$http_traceparent"';
+access_log /var/log/nginx/traceparent.log trace;
+```
+
+해당 `server` 블록에 `access_log`가 따로 있으면 `http` 블록의 값을 물려받지 않으니 둘째 줄은 그 블록에 넣습니다. 설정 파일을 복사해 둔 뒤 `nginx -t`로 검사하고, 프록시 한 대에서 먼저 `nginx -s reload`로 다시 읽힙니다. `traceparent.log`의 시험 주문 줄에 `tp=`가 찍히는지 봅니다. 되돌릴 때는 복사본을 되살리고 같은 순서로 다시 읽힌 뒤 `traceparent.log`를 지웁니다.
 
 앞에서 쓴 `v`는 헤더를 읽는 연습에만 씁니다. 같은 ID를 다시 보내면 서로 다른 주문이 한 트레이스에 섞일 수 있습니다. 시험 주문마다 새 `trace-id`로 시작합니다.
 
@@ -92,10 +101,9 @@ foot: W3C와 OpenTelemetry 예시의 ID를 앞 네 자리만 따서 배치했습
 Python 3.10 이상과 `venv`가 필요합니다. 내 리눅스 PC의 Bash에서 새 가상 환경을 만들고 OpenTelemetry를 설치합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-python3 -m venv env || exit 1
-env/bin/python -m pip install opentelemetry-sdk || exit 1
+work=$(mktemp -d) && cd "$work" &&
+python3 -m venv env &&
+env/bin/python -m pip install opentelemetry-sdk
 ```
 
 `inject`는 추적 정보를 헤더에 넣고 `extract`는 받은 헤더에서 꺼냅니다. `check`를 부를 때마다 주문 스팬이 새 트레이스를 시작합니다. 내 PC의 같은 셸에서 허용 목록을 비웠을 때와 `traceparent`를 넣었을 때를 차례로 확인합니다.

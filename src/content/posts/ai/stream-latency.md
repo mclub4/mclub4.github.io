@@ -4,7 +4,7 @@ description: "토큰당 지연이 똑같이 100ms인 두 답변 중 하나만 9.
 category: ai
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "첫 토큰을 받기까지 걸린 시간(TTFT)과 전체 응답 시간이 같아도 나머지 답이 끝에 몰려오면 화면은 멈춰 보입니다."
   - "첫 토큰을 받고 9.9초 뒤에 99토큰을 한꺼번에 받으면 NVIDIA GenAI-Perf의 계산법으로는 토큰당 지연이 100ms입니다."
@@ -92,10 +92,18 @@ A와 B가 동시에 요청을 보내 같은 10초 동안 각각 100개를 받았
 
 클라이언트의 기록만으로는 서버가 두 번째 토큰을 언제 만들었는지 모릅니다. [vLLM 서버의 토큰 간격 지표](/posts/llm-serving/)도 여러 요청의 값을 모아 두므로 B 한 건의 간격을 골라낼 수 없습니다.
 
-서버에서는 답변을 내보낼 때마다, 클라이언트에서는 받을 때마다 시각을 남깁니다. 그런 다음 양쪽에서 [같은 요청의 기록](/posts/logs-metrics-traces/)을 찾습니다. 서버가 보낸 간격과 클라이언트가 받은 간격을 각각 구해 견줍니다.
+서버에서는 답변을 내보낼 때마다, 클라이언트에서는 받을 때마다 시각을 남깁니다. 클라이언트 쪽은 리눅스 PC의 Bash 5 이상에서 `curl`로 확인할 수 있습니다. `-N`은 받은 내용을 모아 두지 않고 바로 내보내라는 옵션입니다. `$EPOCHREALTIME`은 Bash가 마이크로초 단위로 알려 주는 현재 시각(초)입니다. `request.json`에는 `"stream": true`를 넣은 요청 본문을 둡니다.
+
+```bash
+curl -sN https://api.example.com/v1/chat/completions \
+  -H 'Content-Type: application/json' -d @request.json |
+  while IFS= read -r line; do printf '%s %s\n' "$EPOCHREALTIME" "$line"; done
+```
+
+줄마다 앞에 받은 시각이 붙으므로, 이웃한 두 줄의 시각을 빼면 도착 간격이 나옵니다. 그런 다음 양쪽에서 [같은 요청의 기록](/posts/logs-metrics-traces/)을 찾습니다. 서버가 보낸 간격과 클라이언트가 받은 간격을 각각 구해 견줍니다.
 
 서버도 첫 토큰을 보낸 뒤 9.9초 동안 다음 내용을 보내지 않았다면 서버에서 토큰을 만든 시각을 확인합니다. 토큰을 만들고도 모아 뒀다가 보냈을 수 있습니다.
 
-서버가 100ms마다 답을 보냈다면 중간에서 응답을 전달하는 프록시를 확인합니다. 예를 들어 nginx는 [응답 버퍼링](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering) 기능으로 서버에서 받은 내용을 잠시 저장할 수 있습니다. 이 기능은 기본으로 켜져 있습니다. 프록시가 응답을 받은 간격과 내보낸 간격을 비교합니다.
+서버가 100ms마다 답을 보냈다면 중간에서 응답을 전달하는 프록시를 확인합니다. 예를 들어 nginx는 [응답 버퍼링](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering) 기능으로 서버에서 받은 내용을 잠시 저장할 수 있습니다. 이 기능은 기본으로 켜져 있습니다. 프록시가 응답을 받은 간격과 내보낸 간격을 비교합니다. 버퍼링이 원인이면 스트리밍 경로의 `location`에 `proxy_buffering off;`를 두거나, 서버가 응답 헤더 `X-Accel-Buffering: no`를 보내게 합니다.
 
 클라이언트까지 100ms마다 도착했는데 화면만 멈췄다면 답을 표시한 시각을 봅니다. 앱이 마지막 묶음을 받은 뒤에야 화면을 갱신했다면 사용자는 그때까지 기다려야 합니다.

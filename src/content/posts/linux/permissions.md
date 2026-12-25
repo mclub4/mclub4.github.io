@@ -4,7 +4,7 @@ description: "ls -l에 찍힌 rwxr-xr-x를 755로 읽고, 파일과 폴더에 �
 category: linux
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "일반 파일의 읽기(r), 쓰기(w), 실행(x)을 이진수 세 자리로 쓰면 각 자리의 값은 4, 2, 1입니다."
   - "소유자, 그룹, 나머지 사용자 순으로 각 묶음을 8진수 한 자리로 적습니다."
@@ -27,10 +27,9 @@ sources:
 서버의 Bash에서 빈 작업 폴더와 `hello`를 출력할 파일을 만듭니다. 권한을 바꾸는 명령인 `chmod`로 실행 권한을 빼 둡니다.
 
 ```bash
-work=$(mktemp -d "$HOME/permissions.XXXXXX") || exit 1
-cd "$work" || exit 1
-printf '%s\n' '#!/bin/sh' 'echo hello' > hello.sh || exit 1
-chmod 644 hello.sh || exit 1
+work=$(mktemp -d "$HOME/permissions.XXXXXX") && cd "$work" &&
+printf '%s\n' '#!/bin/sh' 'echo hello' > hello.sh &&
+chmod 644 hello.sh
 ```
 
 서버의 같은 폴더에서 파일을 실행하고 권한을 봅니다. `execve`와 `ls` 매뉴얼을 따른 예시입니다.
@@ -93,7 +92,7 @@ rows:
       - { n: 3, t: "4 + 1 = 5", tone: orange }
 ```
 
-쓰기 권한은 소유자에게만 있습니다. 파일이 `755`여도 다른 일반 계정은 이 경로로 실행할 수 없습니다. `mktemp -d`로 만든 폴더에는 소유자만 들어갈 수 있기 때문입니다.
+`755`에서도 쓰기 권한은 소유자에게만 있습니다. 실행 권한은 셋 다 있지만, 파일이 `755`여도 다른 일반 계정은 이 경로로 실행할 수 없습니다. `mktemp -d`로 만든 폴더에는 소유자만 들어갈 수 있기 때문입니다.
 
 아래에서 실행 권한을 세 군데 다 빼 보세요. 각 자리에서 1씩 빠져 `644`가 됩니다. 맨 처음에 본 `rw-r--r--`입니다.
 
@@ -112,9 +111,9 @@ value: 755
 서버의 작업 폴더에서 `box` 폴더를 만들고 안에 `note`를 씁니다. 파일은 소유자가 읽고 쓸 수 있게 둡니다.
 
 ```bash
-mkdir -m 700 box || exit 1
-printf 'hello\n' > box/note || exit 1
-chmod 600 box/note || exit 1
+mkdir -m 700 box &&
+printf 'hello\n' > box/note &&
+chmod 600 box/note
 ```
 
 서버의 같은 폴더에서 `box`의 권한만 바꿉니다. `ls -ld`로 폴더 자체의 권한을, `ls -1`로 이름 목록을 봅니다. `command ls`는 셸에서 `ls`에 미리 붙여 둔 색상 옵션 등을 건너뜁니다.
@@ -185,15 +184,15 @@ drwxrwxrwt ... /tmp
 
 소유자를 바꾸는 명령은 `chown`입니다. 일반 계정에는 파일 소유자를 바꿀 권한이 없습니다. 여기서는 `sudo`로 허가받은 명령을 `root` 권한으로 실행합니다.
 
-시험 서버에서 `app` 계정과 그룹을 쓰고 `sudo chown`이 허용된 경우만 따라 합니다. 같은 작업 폴더에 새 메모를 만듭니다.
+시험 서버에서 `sudo chown`이 허용된 경우만 따라 합니다. 같은 작업 폴더에 새 메모를 만듭니다.
 
 ```bash
-printf 'hello\n' > note || exit 1
-chmod 600 note || exit 1
-sudo chown root:root note || exit 1
+printf 'hello\n' > note &&
+chmod 600 note &&
+sudo chown root:root note
 ```
 
-서버의 작업 폴더에서 `app`으로 메모를 읽어 봅니다. `ls`와 `cat` 매뉴얼의 형식을 따른 예시입니다.
+서버의 작업 폴더에서 일반 계정으로 메모를 읽어 봅니다. `ls`와 `cat` 매뉴얼의 형식을 따른 예시입니다.
 
 ```console
 $ ls -l note
@@ -202,10 +201,10 @@ $ cat note
 cat: note: Permission denied
 ```
 
-`600`의 첫 자리 6은 `root`의 권한입니다. 서버의 같은 폴더에서 소유자와 그룹을 바꾸고 다시 읽습니다. `app:app`에서 앞은 새 소유자, 뒤는 새 그룹입니다. `ls` 매뉴얼과 메모 내용을 따른 예시입니다.
+`600`의 첫 자리 6은 `root`의 권한입니다. 서버의 같은 폴더에서 소유자와 그룹을 지금 계정으로 바꾸고 다시 읽습니다. `id -un`과 `id -gn`은 지금 계정과 기본 그룹의 이름을 출력합니다. 콜론 앞이 새 소유자, 뒤가 새 그룹입니다. 계정 이름이 `app`일 때 `ls` 매뉴얼과 메모 내용을 따른 예시입니다.
 
 ```console
-$ sudo chown app:app note
+$ sudo chown "$(id -un):$(id -gn)" note
 $ ls -l note
 -rw------- ... app app ... note
 $ cat note
@@ -213,6 +212,8 @@ hello
 ```
 
 권한은 그대로 `600`이지만 이제 `app`이 메모를 읽고 고칠 수 있습니다.
+
+실습을 마치면 같은 셸에서 `cd ~ && rm -r -- "$work"`로 작업 폴더를 지웁니다.
 
 > [!WARNING]
 > 공유 폴더에서 `hello.sh`에 `777`을 주면 파일에 접근할 수 있는 다른 계정도 내용을 고칠 수 있습니다. 누군가 명령을 한 줄 더 넣으면 다음에 실행할 때 그 명령도 내 권한으로 돌아갑니다.

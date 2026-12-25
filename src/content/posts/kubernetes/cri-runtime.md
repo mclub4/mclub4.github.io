@@ -4,13 +4,13 @@ description: "nginx를 다시 띄우기 전후에 crictl로 파드 샌드박스 
 category: kubernetes
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "리눅스 노드에서 containerd가 파드 전용 네트워크를 준비하면 IP는 그 네트워크에 붙습니다."
   - "파드 샌드박스와 네트워크가 그대로인 채 앱 컨테이너만 다시 만들면 컨테이너 ID는 바뀌어도 IP는 그대로입니다."
   - "샌드박스까지 새로 만들면 같은 파드라도 IP가 달라질 수 있습니다."
 tags: [kubelet, CRI, containerd, runc, crictl, 파드 IP]
-needs: [container-is-a-process]
+needs: [container-is-a-process, pod-unit]
 next: [pod-status]
 sources:
   - { t: "kind v0.33.0 문서, 클러스터 만들기와 노드 접근", u: "https://github.com/kubernetes-sigs/kind/blob/v0.33.0/site/content/docs/user/quick-start.md" }
@@ -26,14 +26,12 @@ sources:
 
 쿠버네티스에서 컨테이너를 묶어 실행하는 단위가 파드입니다. 파드를 실행하는 컴퓨터를 노드라고 합니다. 내 PC에서 kind로 실습용 클러스터를 만듭니다. 여기서는 Docker 컨테이너 하나가 노드 역할을 합니다.
 
-Docker를 실행하고 kind와 kubectl을 설치해 둡니다. `cri-lab`은 아직 쓰지 않는 클러스터 이름이어야 합니다. 기존 접속 설정을 건드리지 않도록 새 폴더에 설정을 저장합니다. 내 PC에서 새 터미널을 열고 아래 명령을 한 줄씩 실행합니다. 명령이 실패하면 다음 줄로 넘어가지 않습니다.
+Docker를 실행하고 kind와 kubectl을 설치해 둡니다. `cri-lab`은 아직 쓰지 않는 클러스터 이름이어야 합니다. 기존 접속 설정을 건드리지 않도록 새 폴더에 설정을 저장합니다. 내 PC에서 새 터미널을 열고 아래 명령을 한 줄씩 실행합니다. 오류가 나면 거기서 멈추고 다음 줄을 실행하지 않습니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-export KUBECONFIG="$work/config"
+work=$(mktemp -d) && cd "$work" && export KUBECONFIG="$work/config"
 KIND_EXPERIMENTAL_PROVIDER=docker kind create cluster --name cri-lab
-kubectl --context kind-cri-lab -n default run nginx --image=nginx --restart=Always
+kubectl --context kind-cri-lab -n default run nginx --image=nginx:1.30.9 --restart=Always
 kubectl --context kind-cri-lab -n default wait --for=condition=Ready pod/nginx --timeout=180s
 docker exec -it cri-lab-control-plane sh
 ```
@@ -88,7 +86,7 @@ msgs:
 
 ## 파드는 nginx가 뜨기 전에 IP를 받습니다
 
-containerd가 `RunPodSandbox` 요청을 받았을 때로 돌아가 봅니다. 여기서는 노드와 별도로 파드가 자기 IP를 받는 경우를 다룹니다.
+containerd가 `RunPodSandbox` 요청을 받았을 때로 돌아가 봅니다. 여기서는 `hostNetwork: true`를 쓰지 않아 파드가 노드와 다른 자기 IP를 받는 경우를 다룹니다.
 
 containerd는 먼저 파드의 네트워크 네임스페이스를 만듭니다. 리눅스에서 네트워크 장치와 IP 주소, 포트 등을 따로 관리하는 공간입니다. 여기에 네트워크 장치를 연결하고 IP를 붙이는 일은 CNI 플러그인이 맡습니다. CNI는 런타임이 네트워크 설정 프로그램을 부를 때 따르는 규약입니다.
 
@@ -151,3 +149,5 @@ sandbox-a nginx-b 192.0.2.10
 `crictl ps`는 기본으로 실행 중인 컨테이너만 보여 줍니다. 둘째 칸이 비었으면 잠시 기다렸다가 다시 조회합니다. [컨테이너가 계속 종료되면 직전 로그를 확인합니다.](/posts/pod-status/)
 
 둘째 칸만 `nginx-a`에서 `nginx-b`로 바뀌었습니다. 첫 칸이 여전히 `sandbox-a`이므로 새 nginx도 같은 샌드박스에서 실행 중입니다. 마지막 칸의 IP도 `192.0.2.10` 그대로입니다.
+
+실습이 끝나면 노드 셸에서 `exit`로 나옵니다. 처음 연 터미널에서 `kind delete cluster --name cri-lab`을 실행해 노드 컨테이너와 접속 설정을 지웁니다.

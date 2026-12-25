@@ -4,7 +4,7 @@ description: "Docker에 지정한 256m을 cgroup v2에서 찾고, 파일을 쓸 
 category: linux
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "cgroup v2에서 컨테이너의 메모리 한도는 해당 그룹의 `memory.max`에, 사용량은 `memory.current`에 나옵니다."
   - "`memory.max`가 `max`여도 상위 그룹에 한도가 있으면 그 한도는 적용됩니다."
@@ -19,7 +19,7 @@ sources:
   - { t: "Docker Engine API, 컨테이너 상태와 OOMKilled", u: "https://docs.docker.com/reference/api/engine/version/v1.57/schemas/ContainerState/" }
 ---
 
-컨테이너 안에서 `free -h`로 확인하니 메모리가 몇 기가바이트나 남아 있습니다. 그런데 큰 파일을 처리하던 프로그램이 갑자기 끝났습니다. Docker의 종료 기록에는 메모리가 부족했다고 나옵니다.
+`docker run -m 256m`으로 띄운 컨테이너가 있습니다. 컨테이너 안에서 `free -h`로 확인하니 메모리가 몇 기가바이트나 남아 있습니다. 그런데 큰 파일을 처리하던 프로그램이 갑자기 끝났습니다. Docker의 종료 기록에는 메모리가 부족했다고 나옵니다.
 
 ## 256m은 어디서 찾을까
 
@@ -31,9 +31,11 @@ sources:
 docker run --rm -it -m 256m --cgroupns=private debian:bookworm-slim sh
 ```
 
-한도는 [프로세스가 속한 그룹(cgroup)](/posts/container-is-a-process/)마다 따로 적혀 있습니다. 호스트에서 [`/proc/self/cgroup`](https://man7.org/linux/man-pages/man5/proc_self.5.html)을 읽으면 그 파일을 읽은 프로세스의 그룹이 나옵니다. 그래서 실습은 컨테이너 안에서 이어 갑니다.
+한도는 [프로세스가 속한 그룹(cgroup)](/posts/container-is-a-process/)마다 따로 적혀 있습니다. 호스트에서 [`/proc/self/cgroup`](https://man7.org/linux/man-pages/man5/proc_self.5.html)을 읽으면 컨테이너가 아니라 그 파일을 읽은 호스트 셸의 그룹이 나옵니다. 호스트에서 컨테이너의 그룹을 찾으려면 컨테이너 프로세스의 PID로 `/proc/<PID>/cgroup`을 읽어야 합니다. 여기서는 더 간단하게 컨테이너 안에서 읽습니다.
 
-`--cgroupns=private`을 쓰면 컨테이너 안에서 `/sys/fs/cgroup`이 자기 그룹을 가리킵니다. cgroup v2에서 Docker의 기본값은 `--cgroupns=private`입니다. 방금 열린 컨테이너 셸에서 한도를 읽습니다.
+`--cgroupns=private`을 쓰면 컨테이너 안에서 `/sys/fs/cgroup`이 자기 그룹을 가리킵니다. cgroup v2에서 Docker의 기본값은 `--cgroupns=private`입니다. 기본값을 바꾼 서버에서도 같은 결과가 나오도록 명령에 적었습니다.
+
+이 글의 출력에서 `268435456`과 `33554432`는 설정한 한도와 쓴 파일 크기로 정해지는 값입니다. `memory.current`와 `anon` 같은 나머지 숫자는 실행할 때마다 달라지는 예시입니다. 방금 열린 컨테이너 셸에서 한도를 읽습니다.
 
 ```console
 $ cat /sys/fs/cgroup/memory.max
@@ -63,13 +65,13 @@ file 0
 
 여기서 본 `memory.current`, `anon`, `file`의 단위는 바이트입니다. `memory.stat`에는 페이지 폴트가 몇 번 났는지 세는 `pgfault` 같은 항목도 있습니다.
 
-같은 컨테이너 셸에서 빈 폴더를 만들고 `dd`로 1MiB씩 32번 씁니다. 파일을 쓰기 전과 후의 `file` 값이 얼마나 차이 나는지 봅니다.
+같은 컨테이너 셸에서 빈 폴더를 만들고 `dd`로 1MiB씩 32번 씁니다. 파일을 쓰기 전과 후의 `file` 값이 얼마나 차이 나는지 봅니다. 한 줄이라도 오류가 나면 다음 줄로 넘어가지 말고 거기서 멈춥니다.
 
 ```console
-$ work=$(mktemp -d /tmp/XXXXXXXXXX) || exit 1
-$ cd "$work" || exit 1
+$ work=$(mktemp -d /tmp/XXXXXXXXXX)
+$ cd "$work"
 $ before=$(awk '$1 == "file" {print $2}' "$cg/memory.stat")
-$ dd if=/dev/zero of=data bs=1M count=32 conv=excl status=none || exit 1
+$ dd if=/dev/zero of=data bs=1M count=32 conv=excl status=none
 $ after=$(awk '$1 == "file" {print $2}' "$cg/memory.stat")
 $ echo "$((after - before))"
 33554432
@@ -129,7 +131,7 @@ oom_kill 0
 
 실습용 컨테이너 셸에서 `exit`를 입력합니다. 앞에서 `--rm`을 붙였으므로 컨테이너와 실습 파일이 함께 지워집니다.
 
-처음에 종료된 컨테이너가 `web`이라는 이름으로 남아 있다면 호스트에서 종료 기록을 봅니다.
+처음 문제가 된 컨테이너의 이름이 `web`이고 아직 지워지지 않았다면 호스트에서 종료 기록을 봅니다.
 
 ```bash
 docker inspect -f '{{.State.OOMKilled}}' web

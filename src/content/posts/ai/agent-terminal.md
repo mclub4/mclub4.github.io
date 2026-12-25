@@ -26,9 +26,8 @@ sources:
 내 리눅스 PC에서 새 터미널을 열고 Bash에서 다음 명령을 실행합니다. 예시는 GNU grep과 GNU Coreutils를 씁니다. `mktemp -d`로 빈 임시 폴더를 만들고 그 안으로 이동합니다. `LC_ALL=C`로 오류 문구가 영어로 나오게 하고 `printf`로 오류 기록을 세 줄 씁니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-export LC_ALL=C
+work=$(mktemp -d) && cd "$work" &&
+export LC_ALL=C &&
 printf '%s\n' 'ERROR timeout' 'ERROR disk full' 'ERROR timeout' > app.log.1
 ```
 
@@ -96,6 +95,7 @@ title: 두 timeout 사이에 다른 줄이 끼면 어떻게 될까
 panels:
   - t: 바로 세면
     tone: orange
+    sub: "`grep ERROR app.log.1 | uniq -c`"
     code: |
       1 ERROR timeout
       1 ERROR disk full
@@ -103,6 +103,7 @@ panels:
     note: timeout이 두 군데로 갈립니다.
   - t: 정렬하고 세면
     tone: green
+    sub: "`grep ERROR app.log.1 | sort | uniq -c`"
     code: |
       1 ERROR disk full
       2 ERROR timeout

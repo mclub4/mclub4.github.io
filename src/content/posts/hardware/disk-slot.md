@@ -4,14 +4,14 @@ description: "리눅스에서 sdb로 보이는 디스크의 일련번호를 RAID
 category: hardware
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "`sdb`는 리눅스가 붙인 이름이라 앞면 슬롯 번호를 알려 주지 않습니다."
   - "물리 디스크가 하나씩 보이면 알림 당시의 일련번호로 컨트롤러에서 슬롯을 찾고, 장비의 배치도와 대조합니다."
   - "하드웨어 RAID가 논리 디스크만 보여 주면 먼저 컨트롤러의 장애 기록에서 고장 난 물리 디스크를 찾습니다."
 tags: [디스크 교체, lsblk, WWN, StorCLI, RAID, SES]
-needs: [raid-not-backup]
-next: [ssd-lifespan, san-path]
+needs: [raid-not-backup, disk-interfaces]
+next: [ssd-lifespan, raid-rebuild]
 sources:
   - { t: "IBM Storage Scale Erasure Code Edition 5.2.1, 디스크 일련번호와 슬롯 대조", u: "https://www.ibm.com/docs/SS8QUM_5.2.1/pdf/scale_ece.pdf#page=68" }
   - { t: "리눅스 매뉴얼 lsblk(8), 장치 정보와 출력 열 선택", u: "https://man7.org/linux/man-pages/man8/lsblk.8.html" }
@@ -24,9 +24,21 @@ sources:
 
 ## 6번에는 sdc가 꽂혀 있습니다
 
-그렇게 세면 멀쩡한 디스크를 뽑을 수 있습니다. 디스크를 끼우는 자리를 슬롯이라고 합니다. 리눅스에서 물리 디스크가 하나씩 보이는 서버의 슬롯 목록을 봅니다.
+그렇게 세면 멀쩡한 디스크를 뽑을 수 있습니다. 디스크를 끼우는 자리를 슬롯이라고 합니다. 리눅스에서 물리 디스크가 하나씩 보이는 서버를 봅니다.
 
-이 서버에는 IBM Storage Scale Erasure Code Edition이 설치돼 있습니다. 서버 앞면에 표시된 슬롯 번호도 미리 등록해 뒀습니다. 서버에서 `tslsenclslot`으로 슬롯 목록을 조회한 뒤 `mmyfields`로 필요한 열만 고릅니다. 아래는 IBM 안내서에 나온 출력입니다.
+어느 리눅스 서버에서나 `lsblk`로 장치 이름, 일련번호, WWN을 볼 수 있습니다. 아래는 다음 출력에 나오는 IBM 안내서의 값을 [lsblk(8)](https://man7.org/linux/man-pages/man8/lsblk.8.html)의 열 형식에 넣은 예시입니다.
+
+```console
+$ lsblk -d -o NAME,SERIAL,WWN
+NAME SERIAL               WWN
+sda  WFJ0GBST0000E843NRY0 0x5000c500b8620ccf
+sdb  WFJ0GVQA0000E8447RZ5 0x5000c500b8632787
+sdc  WFJ0GWSD0000J746RSZ9 0x5000c500b862fafb
+```
+
+여기에는 슬롯 번호가 없습니다. 장치가 알려 주지 않는 값은 빈칸으로 남기도 합니다.
+
+슬롯 번호까지 등록해 둔 서버의 예를 봅니다. 이 서버에는 IBM Storage Scale Erasure Code Edition이 설치돼 있고, 앞면의 슬롯 번호도 미리 등록해 뒀습니다. 서버에서 `tslsenclslot`으로 슬롯 목록을 조회한 뒤 `mmyfields`로 필요한 열만 고릅니다. 아래는 IBM 안내서에 나온 출력입니다.
 
 ```console
 $ sudo tslsenclslot -ad | mmyfields LocationCode Devices LogicalUnits DiskSerial
@@ -41,11 +53,9 @@ J1005749-7 /dev/sdb naa.5000C500B8632787 WFJ0GVQA0000E8447RZ5
 
 ## 일련번호로 같은 디스크를 찾습니다
 
-마지막 칸은 제조사가 디스크에 붙인 일련번호입니다. 그 앞의 `naa.`로 시작하는 값은 WWN(World Wide Name)입니다. 리눅스가 읽고 쓰는 저장 장치를 구별하는 고유 번호입니다.
+마지막 칸은 제조사가 디스크에 붙인 일련번호입니다. 그 앞의 `naa.`로 시작하는 값은 WWN(World Wide Name)입니다. 리눅스가 읽고 쓰는 저장 장치를 구별하는 고유 번호입니다. `lsblk`는 같은 값을 `0x`로 시작해 보여 줍니다.
 
-IBM 도구가 없어도 리눅스 서버에서 `lsblk -d -o NAME,SERIAL,WWN`으로 세 열을 볼 수 있습니다. 장치 이름 옆에 일련번호와 WWN이 나옵니다. 장치가 알려 주지 않는 값은 빈칸으로 남을 수 있습니다.
-
-평소에 서버마다 이 목록과 조회 시각을 함께 기록해 둡니다. 알림에 `sdb`만 적혀 있어도 장애 직전 목록에서 `sdb`의 일련번호를 찾을 수 있습니다. 지금 목록에서는 **같은 일련번호**를 찾습니다. 양쪽에 WWN도 있다면 그 값까지 대조합니다.
+평소에 서버마다 `lsblk` 목록과 조회 시각을 함께 기록해 둡니다. 알림에 `sdb`만 적혀 있어도 장애 직전 목록에서 `sdb`의 일련번호를 찾을 수 있습니다. 지금 목록에서는 **같은 일련번호**를 찾습니다. 양쪽에 WWN도 있다면 그 값까지 대조합니다.
 
 ## 일련번호 위에 슬롯 번호가 있습니다
 
@@ -58,7 +68,7 @@ $ sudo storcli64 /call/eall/sall show all j | grep -E 'SN|Detailed Information'
         "SN" : "WFJ0GVQA0000E8447RZ5"
 ```
 
-`j`를 붙여 JSON 형식으로 받은 결과에서 `grep`으로 위치와 일련번호(`SN`)를 골랐습니다. `SN`이 첫 번째 출력의 `/dev/sdb` 줄 끝에 적힌 `WFJ0GVQA0000E8447RZ5`와 일치합니다.
+`j`를 붙여 JSON 형식으로 받은 결과에서 `grep`으로 위치와 일련번호(`SN`)를 골랐습니다. `SN`이 `tslsenclslot` 출력의 `/dev/sdb` 줄 끝에 적힌 `WFJ0GVQA0000E8447RZ5`와 일치합니다.
 
 바로 윗줄의 `/c0/e134/s7`을 왼쪽부터 읽습니다. 컨트롤러 0번에 연결된 인클로저 134번의 7번 슬롯입니다. 인클로저(enclosure)는 여러 디스크를 꽂는 장치입니다. 인클로저가 둘이면 양쪽에 7번이 있을 수 있어 세 번호를 함께 적습니다.
 
@@ -90,7 +100,25 @@ panels:
       - 인클로저 252번의 슬롯 4번
 ```
 
-두 번 다 물리 디스크는 같은 자리에 있습니다. 그런데 리눅스 장치 이름을 보여 주는 `OS Drive Name`은 `/dev/sdb`에서 `/dev/sdd`로 바뀌었습니다.
+설정을 켰을 때의 출력에서 238번 부분만 남겼습니다. xFusion 안내서 281쪽에 나온 출력입니다.
+
+```console
+$ sudo storcli64 /c0/vall show all
+...
+/c0/v238 :
+...
+PDs for VD 238 :
+==============
+...
+EID:Slt DID State DG     Size Intf Med SED PI SeSz Model                      Sp Type
+...
+252:4    57 Onln   1 1.745 TB SATA SSD Y   N  512B SAMSUNG MZ7L31T9HBLT-00B7C U  -
+...
+OS Drive Name = /dev/sdb
+...
+```
+
+두 번 다 물리 디스크는 같은 자리에 있습니다. 그런데 리눅스 장치 이름을 보여 주는 `OS Drive Name`은 끄고 재부팅한 뒤의 출력(283~285쪽)에서 `/dev/sdd`로 바뀌었습니다.
 
 StorCLI에서 논리 디스크는 VD, 물리 디스크는 PD로 줄여 씁니다. `PDs for VD 238` 아래를 보면 이 예에서는 물리 디스크가 한 줄뿐입니다. `EID:Slt` 열의 `252:4`가 인클로저와 슬롯 번호입니다. 여러 줄이 나오면 컨트롤러의 장애 기록과 대조해 그중 어느 슬롯에 문제가 생겼는지 확인합니다.
 
@@ -102,3 +130,5 @@ StorCLI에서 논리 디스크는 VD, 물리 디스크는 PD로 줄여 씁니다
 
 > [!WARNING]
 > 정상 디스크를 지정해도 위치 표시등은 켜집니다. 장애 당시의 `sdb`가 어느 디스크였는지 확인할 수 없거나 예상과 다른 자리에 불이 들어오면 손잡이를 당기지 않습니다.
+>
+> 하드웨어 RAID가 이미 디스크 하나를 잃은 상태에서 같은 묶음의 다른 디스크를 뽑으면 묶음 전체를 잃을 수 있습니다. 뽑기 전에 `sudo storcli64 /c0/vall show all`로 논리 디스크의 `State`(성능이 떨어진 상태면 `Dgrd`)와 `PDs for VD` 아래 다른 디스크가 `Onln`인지 확인합니다. 교체 뒤의 재구성은 [RAID 재구성 글](/posts/raid-rebuild/)에서 다룹니다.

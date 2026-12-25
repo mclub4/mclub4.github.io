@@ -4,13 +4,13 @@ description: "15초마다 잰 온도 12.0도, 12.0도, 12.5도를 프로메테�
 category: cs
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Gorilla는 실제 모니터링 데이터를 두 시간씩 묶어 시각과 값 한 쌍을 16바이트에서 평균 1.37바이트로 줄였습니다."
   - "같은 시계열의 한 블록 안에서 수집 간격이 직전과 같으면 시각을 1비트로 적습니다."
   - "같은 블록의 직전 값과 비트가 모두 같으면 1비트로 표시하고, 다르면 XOR 결과에서 바뀐 비트를 포함하는 구간을 적습니다."
 tags: [시계열 DB, Gorilla, Prometheus, XOR, delta-of-delta, 압축]
-needs: [deflate, metric-types]
+needs: [entropy, metric-types]
 next: [cardinality]
 sources:
   - { t: "Gorilla 논문 4.1절과 그림 3·5·6, VLDB 2015", u: "https://www.vldb.org/pvldb/vol8/p1816-teller.pdf" }
@@ -67,14 +67,14 @@ rows:
 
 ## 달라진 한 비트를 어디에 적을까
 
-프로메테우스(Prometheus)도 Gorilla처럼 연달아 잰 두 값을 XOR합니다. 같은 시계열의 표본 여러 개를 한데 묶어 저장합니다. 이 묶음을 청크(chunk)라고 합니다. 프로메테우스 3.17.0의 새 `XOR` 청크에 세 온도를 차례로 적어 봅니다.
+프로메테우스(Prometheus)도 Gorilla처럼 연달아 잰 두 값을 XOR합니다. 같은 시계열의 표본 여러 개를 한데 묶어 저장합니다. 이 묶음을 청크(chunk)라고 합니다. 프로메테우스 3.17.0의 비어 있는 `XOR` 청크에 세 온도를 차례로 적어 봅니다.
 
 첫 값 12.0은 비교할 값이 없으니 64비트를 그대로 씁니다. 두 번째 값부터는 [`xorWrite` 함수](https://github.com/prometheus/prometheus/blob/v3.17.0/tsdb/chunkenc/xor.go#L469-L507)가 현재 값과 직전 값을 비교합니다. 12.0과 12.0을 XOR하면 64자리가 전부 0입니다. 이때는 ‘앞 값과 같다’는 표시로 `0` 한 비트만 씁니다.
 
 세 번째 값 12.5는 한 자리만 바뀌었습니다. 그런데 `1`만 적어 두면 나중에 어느 자리를 바꿔야 할지 알 수 없습니다. 그래서 앞에 0이 몇 개 있는지, 거기서부터 몇 비트를 읽으면 되는지도 적습니다.
 
 ```bits
-title: 새 XOR 청크에 12.0도를 두 번 적은 뒤 12.5도를 적는 14비트
+title: 비어 있는 XOR 청크에 12.0도를 두 번 적은 뒤 12.5도를 적는 14비트
 rows:
   - label: 앞의 7비트
     cells: [1, 1, 0, 1, 1, 1, 1]
@@ -180,6 +180,7 @@ PY
 
 > [!NOTE]
 > 프로메테우스 3.17.0은 기본적으로 `XOR` 청크를 씁니다. 설정에서 `XOR2` 청크를 선택하면 세 번째 표본부터 시각과 값을 함께 표시할 수 있습니다. 수집 간격과 값이 모두 직전과 같으면 둘을 합쳐 `0` 한 비트만 씁니다.
+> [설정 문서](https://github.com/prometheus/prometheus/blob/v3.17.0/docs/configuration/configuration.md)에 따르면 `XOR2`로 쓴 블록은 이 형식을 모르는 옛 버전이 읽지 못합니다. Thanos sidecar처럼 블록을 장기 저장소로 올리는 도구도 읽지 못할 수 있습니다. 옛 버전으로 내리려면 그 블록을 직접 지워야 하므로, 바꾸기 전에 함께 쓰는 도구가 지원하는지 확인합니다.
 
 ## Gorilla는 왜 두 시간씩 묶었을까
 

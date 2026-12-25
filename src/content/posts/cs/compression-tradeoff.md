@@ -4,7 +4,7 @@ description: "같은 로그 50만 줄로 압축한 크기와 압축 속도, 해�
 category: cs
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "이 로그 50만 줄을 스레드 하나로 압축했을 때 xz로 만든 파일이 가장 작았고, lz4가 압축과 해제 모두 가장 빨랐습니다."
   - "새 로그를 보관할 때는 한 번 압축하는 시간에 읽을 때마다 푸는 시간을 더해 비교합니다."
@@ -14,8 +14,8 @@ needs: [deflate]
 next: [zstd-dictionary, http-compression]
 sources:
   - { t: "Bash 매뉴얼, 출력 리다이렉션", u: "https://man7.org/linux/man-pages/man1/bash.1.html#REDIRECTION" }
-  - { t: "Python 3.12, 외부 명령 실행과 출력 처리", u: "https://docs.python.org/3.12/library/subprocess.html#subprocess.run" }
-  - { t: "Python 3.12, perf_counter로 경과 시간 재기", u: "https://docs.python.org/3.12/library/time.html#time.perf_counter" }
+  - { t: "Python 3.15, 외부 명령 실행과 출력 처리", u: "https://docs.python.org/3.15/library/subprocess.html#subprocess.run" }
+  - { t: "Python 3.15, perf_counter로 경과 시간 재기", u: "https://docs.python.org/3.15/library/time.html#time.perf_counter" }
   - { t: "Zstandard 1.5.5 매뉴얼, 압축 레벨과 스레드 옵션", u: "https://github.com/meta/zstd/blob/v1.5.5/programs/zstd.1.md" }
   - { t: "RFC 8878, Zstandard가 압축을 풀 때 복사하는 방법", u: "https://www.rfc-editor.org/rfc/rfc8878.html#section-3.1.1.4" }
 ---
@@ -27,8 +27,7 @@ sources:
 Python 3.12와 gzip, zstd, lz4, xz가 설치된 리눅스 PC를 씁니다. Bash는 기본 설정에서 `>` 뒤에 적은 파일이 이미 있으면 내용을 비웁니다. 내 PC의 Bash에서 빈 작업 폴더를 만들고 그 안으로 이동합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 요청마다 상품 번호와 응답 시간이 달라지는 로그를 만듭니다. 아래 코드를 작업 폴더에 `make.py`로 저장합니다.
@@ -112,11 +111,11 @@ for options, suffix in [
 | `lz4 -1` | 6.84MB | 22.6% | 707 | 1,649 |
 | `xz -T1 -6` | 2.49MB | 8.3% | 1.2 | 189 |
 
-측정 환경은 Intel Core i7-12700H, Linux x86_64, Python 3.12.3입니다. 도구는 gzip 1.12, zstd 1.5.5, lz4 1.9.4, xz 5.4.5입니다. 로그 내용에 따라 크기와 속도가 달라집니다. 같은 컴퓨터에서도 다른 작업을 함께 실행하면 속도가 달라질 수 있습니다.
+측정 환경은 Intel Core i7-12700H, Linux x86_64, Python 3.12.3입니다. 도구는 gzip 1.12, zstd 1.5.5, lz4 1.9.4, xz 5.4.5입니다. 로그 내용에 따라 크기와 속도가 달라집니다. 같은 컴퓨터에서도 다른 작업을 함께 실행하면 속도가 달라질 수 있습니다. [zstd 변경 이력](https://github.com/meta/zstd/blob/v1.6.0/CHANGELOG#L63-L75)에 따르면 1.5.7부터 레벨 3의 압축률과 명령줄 도구의 기본 스레드 설정이 바뀌어 새 버전에서는 숫자가 다를 수 있습니다.
 
 ## 같은 로그를 열 번 풀면 얼마나 걸릴까
 
-어제 압축을 마쳤다면 오늘 아침에는 푸는 시간만 비교합니다. gzip으로 압축한 로그를 끝까지 열 번 풀면 약 969ms가 걸립니다. 원본 크기 30.222871MB를 해제 속도 312MB/s로 나누고 10을 곱하면 약 0.969초입니다.
+어제 압축을 마쳤다면 오늘 아침에는 푸는 시간만 비교합니다. gzip으로 압축한 로그를 끝까지 열 번 풀면 약 969ms가 걸립니다. 원본 약 30.22MB를 해제 속도 312MB/s로 나누면 약 0.097초이고, 열 번이면 약 0.969초입니다.
 
 ```bars
 title: 이미 압축한 로그 50만 줄을 열 번 푸는 시간

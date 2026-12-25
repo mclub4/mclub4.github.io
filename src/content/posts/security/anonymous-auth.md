@@ -27,10 +27,9 @@ sources:
 내 PC에 빈 작업 폴더를 만듭니다. 접속 설정 파일인 kubeconfig에서 CA 인증서만 꺼내 이 폴더에 저장합니다. CA 인증서는 API 서버가 보낸 인증서를 검증할 때만 씁니다. 클라이언트 인증서와 토큰은 보내지 않습니다. kubeconfig에 `certificate-authority-data` 대신 파일 경로가 있으면 해당 파일을 씁니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 kubectl config view --raw --minify \
-  -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > ca.crt
+  -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > ca.crt &&
 server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 ```
 
@@ -129,9 +128,8 @@ AuthenticationConfiguration 파일의 `anonymous` 항목에서 익명 요청을 
 컨트롤 플레인 노드 한 대에서 시작합니다. 노드의 작업 폴더에 공식 문서의 예제를 저장한 뒤 API 서버 설정 폴더로 옮깁니다. 현재 파드 설정 파일(매니페스트)은 `manifests` 폴더 밖에 백업합니다. kubelet이 폴더 안의 파일마다 static 파드를 만들기 때문입니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-cat > anonymous.yaml <<'EOF'
+work=$(mktemp -d) && cd "$work" &&
+cat > anonymous.yaml <<'EOF' &&
 apiVersion: apiserver.config.k8s.io/v1
 kind: AuthenticationConfiguration
 anonymous:
@@ -141,7 +139,7 @@ anonymous:
     - path: /readyz
     - path: /healthz
 EOF
-sudo install -D -m 0600 anonymous.yaml /etc/kubernetes/authn/anonymous.yaml
+sudo install -D -m 0600 anonymous.yaml /etc/kubernetes/authn/anonymous.yaml &&
 sudo cp /etc/kubernetes/manifests/kube-apiserver.yaml "$work/kube-apiserver.yaml.bak"
 ```
 
@@ -161,6 +159,13 @@ spec:
   volumes:
     - name: authn
       hostPath: { path: /etc/kubernetes/authn, type: Directory }
+```
+
+새 API 서버 컨테이너가 뜨지 않으면 같은 노드에서 백업한 매니페스트를 되돌립니다. kubelet이 이전 설정으로 파드를 다시 만듭니다. `crictl ps`에 `kube-apiserver`가 `Running`으로 다시 나오는지 봅니다.
+
+```bash
+sudo cp "$work/kube-apiserver.yaml.bak" /etc/kubernetes/manifests/kube-apiserver.yaml
+sudo crictl ps --name kube-apiserver
 ```
 
 API 서버가 다시 시작되면 내 PC에서 처음 만든 작업 폴더로 돌아갑니다. 부하 분산기 뒤에 여러 대가 있다면 `server`를 방금 설정한 노드 주소로 잠시 바꿉니다. `curl`로 `/version`과 `/readyz`를 확인합니다.

@@ -4,14 +4,14 @@ description: "두 기기가 같은 포트로 같은 웹 서버에 접속해도 �
 category: network
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "공유기는 출발지 IP를 하나의 공인 IPv4 주소로 바꾸고, 같은 IP와 포트로 동시에 가는 TCP 연결을 출발지 포트로 구분합니다."
   - "답이 오면 연결 추적 표에서 원래 기기의 주소와 포트를 찾습니다."
   - "수백 대가 함께 쓰려면 목적지별로 쓸 수 있는 포트와 표 전체의 빈자리가 모두 충분해야 합니다."
 tags: [NAT, conntrack, 포트 포워딩, CGNAT, keepalive]
 needs: [subnet-cidr]
-next: [cluster-ip, time-wait, masquerade-snat]
+next: [time-wait, masquerade-snat, nat-gateway-inbound, middlebox-idle-timeout]
 sources:
   - { t: "RFC 3022, 주소와 포트를 함께 변환하는 NAPT", u: "https://www.rfc-editor.org/rfc/rfc3022.html" }
   - { t: "Netfilter conntrack-tools 매뉴얼, 연결 목록 읽기", u: "https://conntrack-tools.netfilter.org/manual.html" }
@@ -28,7 +28,7 @@ sources:
 
 휴대폰과 노트북이 웹 서버에 각각 TCP 연결을 하나씩 엽니다. TCP는 데이터를 순서대로 주고받는 통신 방식입니다. 각 기기는 IP 주소에 포트 번호를 붙여서 연결을 구분합니다. `192.0.2.10:51000`에서 콜론 뒤의 `51000`이 포트 번호입니다.
 
-두 기기가 우연히 출발지 포트로 똑같이 `51000`을 고른 예입니다. 집 안에서는 IP가 다르니 문제가 없습니다. 표의 주소는 모두 문서용입니다.
+두 기기가 우연히 출발지 포트로 똑같이 `51000`을 고른 예입니다. 집 안에서는 IP가 다르니 문제가 없습니다. 표의 주소는 모두 문서용이고, 실제 집 안 주소는 보통 `192.168.0.0/16` 같은 사설 대역입니다.
 
 | 기기 | 집 안에서 본 출발지 | 웹 서버가 본 출발지 | TCP 목적지 |
 | --- | --- | --- | --- |
@@ -102,7 +102,7 @@ net.netfilter.nf_conntrack_max = 262144
 
 반대로 새로 접속하면 잘되는데 점심 전에 열어 둔 창만 먹통일 때도 있습니다. 패킷이 오가지 않는 시간이 NAT 장비의 제한을 넘으면 장비가 표에서 그 연결을 지웁니다.
 
-얼마나 기다리는지는 장비마다 다릅니다. AWS NAT 게이트웨이에서는 TCP 패킷이 350초 동안 오가지 않으면 항목이 만료됩니다. 그 뒤 안쪽 기기가 데이터를 보내면 게이트웨이가 연결을 끊으라는 신호(RST)를 돌려보냅니다.
+얼마나 기다리는지는 장비마다 다릅니다. 리눅스 커널의 conntrack은 연결이 맺어진 TCP 항목을 [기본 432,000초(5일)](https://docs.kernel.org/6.12/networking/nf_conntrack-sysctl.html) 동안 둡니다(`nf_conntrack_tcp_timeout_established`). 공유기 제품은 이 값을 줄이기도 합니다([OpenWrt 25.12](https://github.com/openwrt/openwrt/blob/v25.12.7/package/kernel/linux/files/sysctl-nf-conntrack.conf)는 7,440초). AWS NAT 게이트웨이에서는 TCP 패킷이 350초 동안 오가지 않으면 항목이 만료됩니다. 그 뒤 안쪽 기기가 데이터를 보내면 게이트웨이가 연결을 끊으라는 신호(RST)를 돌려보냅니다.
 
 TCP keepalive를 켜면 보낼 데이터가 없을 때도 상대가 응답하는지 확인하는 패킷을 보냅니다. 아래 두 연결 중 하나만 300초 뒤에 이 패킷을 보냅니다.
 
@@ -121,15 +121,22 @@ rows:
 foot: 아래쪽은 400초에 다시 쓸 때 마지막 패킷이 오간 지 100초밖에 안 됐습니다.
 ```
 
-이 예에서는 첫 확인 패킷을 350초 전에 보내야 합니다. 리눅스의 `tcp_keepalive_time` 기본값은 2시간(7,200초)입니다. 이 값을 그대로 쓰면 첫 확인 패킷을 보내기 전에 항목이 만료됩니다.
+이 예에서는 첫 확인 패킷을 350초 전에 보내야 합니다. 리눅스의 `tcp_keepalive_time` 기본값은 2시간(7,200초)이라 그대로 쓰면 그 전에 항목이 만료됩니다.
+
+[tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html)에 따르면 keepalive는 앱이 소켓에 `SO_KEEPALIVE`를 켠 연결에서만 나갑니다. 시작 시간은 소켓마다 `TCP_KEEPIDLE`로 정하거나, 서버 전체의 기본값 `tcp_keepalive_time`을 따릅니다. 앱이 keepalive를 켠다면 NAT 안쪽의 리눅스 서버에서 지금 값을 확인하고 300초로 줄입니다.
+
+```console
+$ sysctl net.ipv4.tcp_keepalive_time
+net.ipv4.tcp_keepalive_time = 7200
+$ sudo sysctl -w net.ipv4.tcp_keepalive_time=300
+net.ipv4.tcp_keepalive_time = 300
+```
+
+같은 서버에서 `ss -tno dst 198.51.100.8`을 실행해 그 연결 줄에 `timer:(keepalive,...)`가 보이는지 확인합니다. 없으면 앱이 keepalive를 켜지 않은 것이니 앱 설정부터 봅니다. `sysctl -w`로 바꾼 값은 재부팅하면 원래대로 돌아가고, 지금 되돌릴 때는 처음 확인한 값(여기서는 7200)을 넣습니다. 계속 쓰려면 `/etc/sysctl.d/` 아래 파일에 적습니다.
 
 ## 밖에서 먼저 집으로 접속하려면
 
-밖에서 집에 있는 웹 서버로 처음 접속하면 공유기 표에는 아직 그 연결이 없습니다. 그래서 받을 기기를 미리 지정합니다. 예를 들어 공인 IP의 TCP `8443`번으로 들어오면 집 안 서버의 `192.0.2.20:443`으로 보냅니다. 이 설정이 포트 포워딩입니다. 들어오는 패킷의 목적지를 바꾸므로 DNAT라고 합니다.
-
-설정을 마쳤는데도 접속이 안 되면 공유기 화면에서 인터넷 쪽 주소(WAN)를 봅니다. 이 주소가 `100.64.0.0/10` 대역에 속하면 통신사도 NAT를 쓰는지 확인합니다. [RFC 6598](https://www.rfc-editor.org/rfc/rfc6598.html)에서 통신사와 가입자 장비 사이에 쓰도록 정한 공유 주소 대역입니다.
-
-통신사가 여러 가입자에게 공인 IP를 나눠 쓰게 하는 방식을 CGNAT라고 합니다. 이때 밖에서 보낸 첫 패킷은 통신사 장비에 먼저 닿습니다. 통신사 장비에서 우리 집으로 패킷을 넘겨주지 않으면 집 공유기의 포트 포워딩 규칙은 쓰일 일이 없습니다.
+밖에서 처음 들어오는 연결은 표에 기록이 없어 받을 기기를 미리 정하는 포트 포워딩(DNAT)이 필요합니다. 방법과 확인은 [밖에서 사내 서버에 접속하는 글](/posts/nat-gateway-inbound/)에서 다룹니다. 공유기의 인터넷 쪽 주소가 [RFC 6598](https://www.rfc-editor.org/rfc/rfc6598.html)의 `100.64.0.0/10`에 속하면 통신사도 NAT(CGNAT)를 씁니다. 이때는 집 공유기의 포트 포워딩만으로 접속되지 않습니다.
 
 > [!WARNING]
 > NAT는 방화벽이 아닙니다. 포트 포워딩으로 받을 기기를 정했다면 누가 접속해도 되는지는 방화벽 규칙에서 따로 확인합니다.

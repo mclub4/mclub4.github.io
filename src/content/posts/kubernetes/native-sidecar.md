@@ -4,7 +4,7 @@ description: "배치 프로그램이 성공해도 로그 수집기가 계속 돌
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "배치와 로그 수집기를 둘 다 `containers`에 두면 수집기가 계속 도는 동안 파드가 성공으로 끝나지 않습니다."
   - "수집기를 `initContainers`로 옮기고 그 항목에 `restartPolicy: Always`를 적으면 앱 컨테이너가 모두 끝난 뒤 쿠버네티스가 수집기를 끕니다."
@@ -73,8 +73,7 @@ Containers:
 내 PC의 같은 창에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 아래 내용을 `report.yaml`로 저장합니다. [공식 Job 예제](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/#jobs-with-sidecar-containers)처럼 배치는 로그 한 줄만 쓰고 끝납니다. `#`으로 시작하는 두 줄은 주석입니다. 지금은 `batch`와 `collector`가 모두 `containers`에 속합니다.
@@ -115,15 +114,23 @@ spec:
 내 PC의 작업 폴더에서 [서버에 설정 검사를 요청](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/)한 뒤 Job을 만듭니다.
 
 ```bash
-kubectl create --dry-run=server -f report.yaml || exit 1
-kubectl create -f report.yaml || exit 1
+kubectl create --dry-run=server -f report.yaml &&
+kubectl create -f report.yaml
 ```
 
 같은 창에서 맨 위의 두 조회 명령을 실행합니다. `batch`가 0으로 끝났는데도 `collector`가 계속 돌면 앞에서 본 `0/1`이 그대로 남습니다.
 
 ## 수집기가 파일을 만들면 배치가 뜹니다
 
-내 PC에서 `report.yaml`을 열고 주석 두 줄에서 각각 `#`과 그 뒤 공백 하나를 지웁니다. `initContainers`는 `containers`와, `Always`를 적은 줄은 수집기의 `image`와 들여쓰기를 맞춥니다. 두 결과를 함께 보려고 `metadata.name`은 `report-fixed`로 바꿉니다.
+내 PC에서 `report.yaml`을 열고 주석 두 줄에서 각각 `#`과 그 뒤 공백 하나를 지웁니다. `initContainers`는 `containers`와, `Always`를 적은 줄은 수집기의 `image`와 들여쓰기를 맞춥니다. 두 결과를 함께 보려고 `metadata.name`은 `report-fixed`로 바꿉니다. 고친 뒤의 수집기 부분은 다음과 같습니다.
+
+```yaml
+      initContainers:
+        - name: collector
+          image: alpine:3.25.1
+          restartPolicy: Always
+          command: ["sh", "-c", "touch /opt/batch.log && exec tail -f /opt/batch.log"]
+```
 
 [일반 초기화 컨테이너](/posts/init-order/)라면 kubelet은 그 컨테이너가 성공으로 끝날 때까지 기다립니다. 네이티브 사이드카는 **시작에 성공하면** 충분합니다. kubelet은 사이드카를 그대로 두고 다음 컨테이너를 띄웁니다.
 
@@ -162,11 +169,11 @@ msgs:
 수집기 하나만 둔 예제로 돌아옵니다. 내 PC의 같은 작업 폴더에서 수정한 파일을 검사하고 새 Job을 만듭니다.
 
 ```bash
-kubectl create --dry-run=server -f report.yaml || exit 1
-kubectl create -f report.yaml || exit 1
+kubectl create --dry-run=server -f report.yaml &&
+kubectl create -f report.yaml
 ```
 
-v1.31부터 기본 설정에서는 Job에 속한 파드가 모두 종료된 뒤에야 `Complete`가 붙습니다. 내 PC에서 새 파드의 상태를 봅니다. 아래는 두 컨테이너가 모두 끝난 경우의 예시입니다. [kubectl의 출력 형식](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/kubectl/pkg/describe/describe.go#L836-L839)에 맞춰 필요한 줄만 남겼습니다.
+v1.31부터 기본 설정에서는 Job에 속한 파드가 모두 종료된 뒤에야 `Complete`가 붙습니다. 이 예제에서는 아래에서 설명하는 이유로 약 30초 뒤에 `Complete`가 됩니다. 내 PC에서 새 파드의 상태를 봅니다. 아래는 두 컨테이너가 모두 끝난 경우의 예시입니다. [kubectl의 출력 형식](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/kubectl/pkg/describe/describe.go#L836-L839)에 맞춰 필요한 줄만 남겼습니다.
 
 ```console
 $ kubectl describe pods -l batch.kubernetes.io/job-name=report-fixed

@@ -4,14 +4,14 @@ description: "파드 목록을 받은 뒤 watch를 끊고, 마지막 resourceVer
 category: kubernetes
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "기록이 남아 있으면 파드 목록의 `metadata.resourceVersion`으로 watch를 열어 그 시점 이후의 변경을 받습니다."
   - "초기 목록을 받은 뒤 연결이 끊기면 `client-go`의 informer는 마지막으로 반영한 버전으로 다시 연결을 시도합니다."
   - "버전이 너무 오래돼 `410 Gone`이 오면 현재 상태를 다시 읽지만 그사이의 변경 이력까지 복구할 수는 없습니다."
 tags: [쿠버네티스, watch, resourceVersion, informer, BOOKMARK, etcd]
 needs: [etcd-mvcc, reconcile-loop]
-next: [lease-election]
+next: [lease-election, crd-operator]
 sources:
   - { t: "쿠버네티스 API 개념, 변경 감지와 watch 북마크", u: "https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes" }
   - { t: "쿠버네티스 공식 블로그, 파드 교체 중 kubectl 출력", u: "https://kubernetes.io/blog/2022/05/27/maxunavailable-for-statefulset/" }
@@ -70,10 +70,11 @@ msgs:
 kubectl config current-context
 ```
 
-네임스페이스는 클러스터 안에서 자원을 나누어 관리하는 단위입니다. 터미널 A에서 실습용 네임스페이스를 새로 만듭니다. 같은 이름이 이미 있거나 생성에 실패하면 여기서 멈춥니다.
+네임스페이스는 클러스터 안에서 자원을 나누어 관리하는 단위입니다. 터미널 A에서 실습용 네임스페이스를 새로 만들고 이름을 찍습니다. 같은 이름이 이미 있거나 생성에 실패하면 `ns`가 빈 값이 됩니다. 출력에 `watch-lab`이 나오지 않으면 실습을 멈춥니다.
 
 ```bash
 ns=$(kubectl create namespace watch-lab -o jsonpath='{.metadata.name}')
+echo "$ns"
 ```
 
 `kubectl get --raw`에 API 경로를 주면 서버의 응답을 그대로 받습니다. 터미널 A에서 파드 목록의 버전을 셸 변수 `rv`에 담습니다. 실습마다 값이 달라서 그림과 출력에는 쿠버네티스 API 문서의 버전을 썼습니다.
@@ -87,10 +88,10 @@ $ echo "$rv"
 
 파드마다 `metadata.resourceVersion`이 따로 있습니다. 이 값은 그 파드를 마지막으로 고친 시점을 가리킵니다. 목록 맨 끝의 파드가 가장 오래전에 바뀌었을 수도 있습니다. 그러니 처음 watch를 열 때는 목록의 값을 넘깁니다.
 
-**빈 목록에도 목록 자체의 버전은 있습니다.** 이제 터미널 B에서 첫 파드를 만듭니다.
+**빈 목록에도 목록 자체의 버전은 있습니다.** 터미널 B의 명령은 `watch-lab`이라는 이름을 직접 씁니다. 먼저 B에서 `kubectl get namespace watch-lab`을 실행해 `AGE`가 방금 만든 시간인지 확인합니다. 그다음 B에서 첫 파드를 만듭니다.
 
 ```bash
-kubectl -n watch-lab run web --image=nginx --restart=Never
+kubectl -n watch-lab run web --image=nginx:1.30.9 --restart=Never
 ```
 
 파드를 구분하려고 붙이는 표식을 레이블이라고 합니다. 잠시 뒤에 `stage`라는 레이블을 붙여 파드가 바뀌는지 확인합니다.
@@ -142,7 +143,7 @@ $ watch_pods "$rv"
 ...
 ```
 
-기록이 남아 있다면 `blue`가 찍힌 줄을 찾을 수 있습니다. 파드 상태가 바뀐 줄이 먼저 올 수도 있습니다. 맨 위 표에는 레이블 열이 없어 레이블만 바꾸면 같은 줄이 두 번 찍힌 것처럼 보입니다.
+기록이 남아 있다면 `blue`가 찍힌 줄을 찾을 수 있습니다. 파드 상태가 바뀐 줄이 먼저 올 수도 있습니다. 글 처음의 `kubectl get pods --watch` 출력에는 레이블 열이 없어서 레이블만 바꾸면 같은 줄이 두 번 찍힌 것처럼 보입니다.
 
 `kubectl get pods --watch`는 연결이 끊기면 자동으로 재접속하지 않습니다. 계속 파드를 지켜봐야 하는 컨트롤러는 어떻게 할까요?
 
@@ -156,7 +157,7 @@ informer 안에서 API 서버와 통신하는 부분이 `Reflector`입니다. �
 
 `watch-lab`에는 아무 일도 없는데 다른 네임스페이스에서 파드가 계속 생겼다 사라집니다. 파드 변경만 기다리면 마지막으로 받은 버전은 여전히 11020입니다. 한참 뒤에 연결이 끊기면 그 버전부터 이어 볼 기록이 없을 수도 있습니다.
 
-이럴 때 쓸 수 있는 이벤트가 `BOOKMARK`입니다. 터미널 A에서 `Ctrl+C`로 멈추고 `read -r rv`로 마지막 파드 버전을 입력합니다. 같은 터미널에서 북마크도 요청합니다. API 문서의 `BOOKMARK`에서 두 항목을 뽑은 예입니다.
+이럴 때 쓸 수 있는 이벤트가 `BOOKMARK`입니다. 터미널 A에서 `Ctrl+C`로 멈추고 앞과 같이 마지막 버전을 `rv`에 넣습니다. 같은 터미널에서 북마크도 요청합니다. API 문서의 `BOOKMARK`에서 두 항목을 뽑은 예입니다.
 
 ```console
 $ watch_pods "$rv" '&allowWatchBookmarks=true'
@@ -167,7 +168,7 @@ $ watch_pods "$rv" '&allowWatchBookmarks=true'
 API 서버가 12746까지 `watch-lab`의 파드에 생긴 변경을 모두 보냈다는 뜻입니다. `Reflector`는 다시 연결할 때 쓸 버전만 12746으로 바꿉니다. 캐시에 있는 파드 정보는 그대로 둡니다. `BOOKMARK`가 오는 간격은 정해져 있지 않습니다. 요청해도 한 번도 오지 않을 수 있습니다.
 
 > [!NOTE]
-> watch 한 번에 초기 목록까지 받는 방식을 WatchList라고 합니다. [쿠버네티스 1.35부터](https://raw.githubusercontent.com/kubernetes/kubernetes/v1.38.0/staging/src/k8s.io/client-go/features/known_features.go) `client-go`에서 이 기능이 기본으로 켜집니다. 이미 있는 파드가 `ADDED`로 하나씩 옵니다. 초기 목록의 끝을 알리는 `BOOKMARK` 뒤부터가 실제 변경입니다.
+> watch 한 번에 초기 목록까지 받는 방식을 WatchList라고 합니다. `client-go`에서 이 기능은 [1.35부터 기본으로 켜졌고, 1.38에서 GA가 되어 끌 수 없습니다](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/client-go/features/known_features.go#L179-L183). API 서버가 지원하지 않으면 예전처럼 목록을 따로 받습니다. 이미 있는 파드가 `ADDED`로 하나씩 옵니다. 초기 목록의 끝을 알리는 `BOOKMARK` 뒤부터가 실제 변경입니다.
 
 ## 410 Gone이 오면 목록을 다시 받습니다
 
@@ -181,7 +182,7 @@ API 서버는 저장소인 etcd에서 변경을 받아 파드의 현재 상태�
 ["ERROR",410,"The resourceVersion for the provided watch is too old."]
 ```
 
-watch를 열기도 전에 HTTP 요청이 실패하면 `kubectl`이 직접 오류를 냅니다. 어느 쪽이든 버전이 너무 오래돼 `410 Gone`이 오면 지금 상태를 다시 읽습니다.
+버전이 너무 오래돼 `410 Gone`이 오면 지금 상태를 다시 읽습니다.
 
 실습에서 `410`이 오지 않아도 터미널 A에서 `Ctrl+C`로 멈추고 같은 절차를 따라 할 수 있습니다. A에서 목록을 새로 받고 그 버전으로 watch를 따로 엽니다. 출력은 API 문서 형식에 실습용 파드 이름과 레이블을 넣은 예입니다.
 

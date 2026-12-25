@@ -4,20 +4,20 @@ description: "Vault가 주문 앱에 DB 계정을 발급하는 과정과 Vault�
 category: tools
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "이 예제에서 Vault는 요청마다 새 DB 계정을 만들고 사용 기한을 한 시간으로 정합니다."
   - "갱신 없이 기한이 지나면 Vault가 계정 회수를 시도하지만, DB 연결이나 권한 문제로 실패할 수 있습니다."
   - "PostgreSQL에서 VALID UNTIL로 정한 시각이 지나면 Vault가 멈춰 있어도 그 비밀번호로 새로 접속할 수 없습니다."
 tags: [Vault, PostgreSQL, 동적 시크릿, lease, 쿠버네티스, VALID UNTIL]
-needs: []
+needs: [secret-mount]
 next: [exposed-db, k8s-2027-stack]
 sources:
   - { t: "Vault 공식 문서: PostgreSQL 계정 발급 예제", u: "https://developer.hashicorp.com/vault/docs/secrets/databases/postgresql" }
   - { t: "Vault 공식 문서: 토큰 만료와 lease 회수", u: "https://developer.hashicorp.com/vault/docs/concepts/tokens" }
   - { t: "Vault 공식 문서: 계정 회수가 실패하는 경우", u: "https://developer.hashicorp.com/vault/tutorials/monitoring/troubleshoot-irrevocable-leases" }
-  - { t: "PostgreSQL 매뉴얼: CREATE ROLE과 VALID UNTIL", u: "https://www.postgresql.org/docs/current/sql-createrole.html" }
-  - { t: "PostgreSQL 매뉴얼: pg_roles의 비밀번호 만료 시각", u: "https://www.postgresql.org/docs/current/view-pg-roles.html" }
+  - { t: "PostgreSQL 매뉴얼: CREATE ROLE과 VALID UNTIL", u: "https://www.postgresql.org/docs/19/sql-createrole.html" }
+  - { t: "PostgreSQL 매뉴얼: pg_roles의 비밀번호 만료 시각", u: "https://www.postgresql.org/docs/19/view-pg-roles.html" }
 ---
 
 주문 내역을 보려고 3년 전에 만든 비밀번호가 있습니다. 주문 앱도 쓰고 밤마다 매출을 집계하는 프로그램도 씁니다. 오늘 이 비밀번호를 바꾸면 내일 아침에 매출 보고서가 나올까요? 그동안 어디에 몇 번이나 복사해 뒀는지 아는 사람이 없습니다.
@@ -26,9 +26,40 @@ sources:
 
 Vault는 비밀번호 같은 비밀을 보관하고 필요할 때 꺼내 주는 도구입니다. 데이터베이스(DB)에 새 계정을 만들어 줄 수도 있습니다.
 
-관리자가 [공식 예제](https://developer.hashicorp.com/vault/docs/secrets/databases/postgresql)에 따라 시험용 Vault와 PostgreSQL을 연결합니다. Vault에는 계정 발급 규칙 `my-role`을 만들어 둡니다. 기본 기한(`default_ttl`)은 한 시간, 최대 기한(`max_ttl`)은 24시간입니다.
+시험용 Vault와 PostgreSQL은 관리자가 따로 띄워 둡니다. 관리자는 관리자 토큰으로 로그인한 Bash에서 [공식 예제](https://developer.hashicorp.com/vault/docs/secrets/databases/postgresql)의 세 명령을 실행합니다. 순서대로 DB 계정 발급 기능을 켜고, Vault가 PostgreSQL에 접속할 정보를 적고, 계정 발급 규칙 `my-role`을 만듭니다. DB 주소, `vaultuser`, `vaultpass`, `database-name`은 예제의 값이므로 시험 환경에 맞게 바꿉니다.
 
-내 PC에 Vault CLI와 PostgreSQL 접속 도구인 `psql`을 설치합니다. 환경 변수 `VAULT_ADDR`에 시험용 Vault 주소를 넣습니다. 계정 발급과 기한 갱신 권한이 있는 사용자로 Vault에 로그인합니다.
+```bash
+vault secrets enable database &&
+vault write database/config/my-postgresql-database \
+    plugin_name="postgresql-database-plugin" \
+    allowed_roles="my-role" \
+    connection_url="postgresql://{{username}}:{{password}}@localhost:5432/database-name" \
+    username="vaultuser" \
+    password="vaultpass" \
+    password_authentication="scram-sha-256" &&
+vault write database/roles/my-role \
+    db_name="my-postgresql-database" \
+    creation_statements="CREATE ROLE \"{{name}}\" WITH LOGIN \
+        PASSWORD '{{password}}' VALID UNTIL '{{expiration}}'; \
+        GRANT SELECT ON ALL TABLES IN SCHEMA public TO \"{{name}}\";" \
+    default_ttl="1h" \
+    max_ttl="24h"
+```
+
+공식 예제에서 첫 명령과 셋째 명령은 `Success!`로 시작하는 줄을 출력합니다. 앞의 두 명령이 실패하면 블록이 거기서 멈춥니다. `my-role`의 기본 기한(`default_ttl`)은 한 시간, 최대 기한(`max_ttl`)은 24시간입니다.
+
+관리자는 계정 발급과 기한 갱신만 허용하는 [정책](https://developer.hashicorp.com/vault/docs/concepts/policies)을 `order-app.hcl`에 적습니다. 갱신 API는 [`POST /sys/leases/renew`](https://developer.hashicorp.com/vault/api-docs/system/leases)라서 `update` 권한이 필요합니다. `vault policy write order-app order-app.hcl`로 등록하고 이 정책을 붙인 사용자를 만듭니다.
+
+```hcl
+path "database/creds/my-role" {
+  capabilities = ["read"]
+}
+path "sys/leases/renew" {
+  capabilities = ["update"]
+}
+```
+
+내 PC에 Vault CLI와 PostgreSQL 접속 도구인 `psql`을 설치합니다. 환경 변수 `VAULT_ADDR`에 시험용 Vault 주소를 넣습니다. `order-app` 정책을 받은 사용자로 Vault에 로그인합니다.
 
 내 PC에서 계정을 발급받습니다. Vault 공식 예제에서 비밀번호 한 줄을 뺀 출력입니다.
 
@@ -118,7 +149,7 @@ Vault가 멈추면 새 계정을 받거나 기한을 늘릴 수 없습니다. �
 
 PostgreSQL은 비밀번호로 로그인할 때 `VALID UNTIL`로 정한 시각을 직접 확인합니다. 계정이 남아 있어도 그 시각이 지나면 그 비밀번호로 새로 접속할 수 없습니다.
 
-비밀번호 만료 시각은 lease가 끝나는 시각과 조금 다를 수 있습니다. 예를 들어 [Vault 1.20.0의 발급 코드](https://raw.githubusercontent.com/hashicorp/vault/v1.20.0/builtin/logical/database/path_creds_create.go)는 비밀번호가 lease보다 먼저 만료되지 않도록 5초를 더합니다.
+비밀번호 만료 시각은 lease가 끝나는 시각과 조금 다를 수 있습니다. [Vault v2.2.3의 발급 코드](https://github.com/hashicorp/vault/blob/v2.2.3/builtin/logical/database/path_creds_create.go#L147-L150)는 비밀번호가 lease보다 먼저 만료되지 않도록 5초를 더합니다.
 
 ## 비밀번호 만료 시각은 어디서 볼까
 
@@ -154,7 +185,7 @@ vault lease renew -increment=1h "$lease_id" && check_db_expiry
 
 더 갱신하지 않고 새 만료 시각이 지날 때까지 기다립니다. 내 PC의 같은 Bash에서 `check_db_expiry`를 다시 실행합니다. 같은 비밀번호를 입력하면 이번에는 인증에 실패합니다.
 
-[PostgreSQL 매뉴얼](https://www.postgresql.org/docs/current/client-authentication-problems.html)에 나오는 오류는 `password authentication failed`입니다. 이 오류만으로는 Vault가 계정을 지웠는지 알 수 없습니다.
+[PostgreSQL 매뉴얼](https://www.postgresql.org/docs/19/client-authentication-problems.html)에 나오는 오류는 `password authentication failed`입니다. 이 오류만으로는 Vault가 계정을 지웠는지 알 수 없습니다.
 
 내 PC에서 다른 계정으로 같은 시험용 DB에 접속합니다. `psql`에서 예시 이름을 발급받은 이름으로 바꿔 조회합니다.
 

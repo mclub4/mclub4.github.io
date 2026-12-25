@@ -4,7 +4,7 @@ description: "리눅스 라우터에서 SSH 허용 규칙의 카운터가 그대
 category: security
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "리눅스 라우터가 뒤쪽 서버로 전달할 SSH 요청은 `forward`를 거치므로 `input`의 허용 규칙에선 카운터가 늘지 않습니다."
   - "같은 지점(hook)에 체인이 여러 개 있으면 `priority` 값이 작은 체인부터 검사합니다."
@@ -73,7 +73,27 @@ table ip filter {
 
 따라서 접속 전후에 비교할 곳은 **`packets 104`가 적힌 줄**입니다. 104는 이 규칙이 그동안 센 패킷 수입니다. 다른 통신도 함께 세므로 숫자가 늘었다는 사실만으로는 내 요청을 버렸는지 알 수 없습니다.
 
-`log prefix`는 로그에 붙일 문구를 지정합니다. 라우터의 커널 로그에서 접속을 시도한 시각에 `nft-forward-drop`이 찍힌 줄을 찾습니다. 출발지와 목적지에 내 PC와 서버의 IP가 각각 적혀 있는지 봅니다. 프로토콜이 TCP이고 목적지 포트가 22번인지도 확인합니다.
+`log prefix`는 로그에 붙일 문구를 지정합니다. 내 PC에서 접속을 시도한 직후 라우터에서 커널 로그를 찾습니다. `-o cat`은 시각과 호스트 이름을 빼고 메시지만 보여 줍니다. 아래 줄은 리눅스 6.12 [`nf_log_syslog.c`](https://github.com/torvalds/linux/blob/v6.12/net/netfilter/nf_log_syslog.c#L120-L122)의 형식을 따른 예시이고, 주소는 예시용입니다.
+
+```console
+$ sudo journalctl -k -o cat -g nft-forward-drop --since "10 min ago"
+nft-forward-drop IN=eth0 ... SRC=192.0.2.10 DST=198.51.100.20 ... PROTO=TCP ... DPT=22
+```
+
+`SRC=`가 내 PC, `DST=`가 서버의 IP인지 봅니다. `PROTO=TCP`이고 `DPT=`(목적지 포트)가 22이면 이 규칙이 내 요청을 버린 것입니다.
+
+## forward에 허용 규칙을 넣고 다시 확인합니다
+
+라우터에서 지금 규칙을 작업 폴더의 `before.nft`에 저장해 바뀐 점을 비교할 수 있게 합니다. 그런 다음 그 서버로 가는 SSH만 `forward` 맨 앞에 허용합니다. 서버의 응답도 같은 체인을 지나므로 이미 맺은 연결의 패킷도 함께 허용합니다. 이 명령은 실행 중인 규칙만 바꾸고 재부팅하면 사라집니다.
+
+```bash
+work=$(mktemp -d) &&
+sudo nft list ruleset > "$work/before.nft" &&
+sudo nft insert rule ip filter forward ct state established,related counter accept &&
+sudo nft insert rule ip filter forward ip daddr 198.51.100.20 tcp dport 22 counter accept
+```
+
+내 PC에서 다시 접속한 뒤 라우터에서 `sudo nft list chain ip filter forward`로 조회합니다. 새 22번 규칙의 `packets`가 0에서 늘고, 앞의 `journalctl`에 새 `nft-forward-drop` 줄이 더 나오지 않으면 고쳐진 것입니다. 결과가 기대와 다르면 `sudo nft -a list chain ip filter forward`로 두 규칙의 `handle` 번호를 보고 `sudo nft delete rule ip filter forward handle <번호>`로 지웁니다. 확인이 끝나면 두 규칙을 부팅 때 읽는 설정 파일(데비안 계열은 `/etc/nftables.conf`)에 적습니다. `forward` 체인의 `log` 줄보다 위에 넣고 `sudo nft -c -f /etc/nftables.conf`로 문법을 검사합니다.
 
 ## 허용 규칙의 카운터가 늘어도 막힐 수 있습니다
 

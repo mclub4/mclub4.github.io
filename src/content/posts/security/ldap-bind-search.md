@@ -165,8 +165,7 @@ olcAllows: bind_anon_dn
 `bind_anon_dn`이 있을 때만 진행합니다. 같은 서버의 빈 작업 폴더에 설정 데이터베이스(`-n 0`)를 백업합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 sudo slapcat -n 0 -l config-backup.ldif
 ```
 
@@ -181,7 +180,14 @@ olcAllows: bind_anon_dn
 EOF
 ```
 
-`ldapmodify` 소스를 보면 `modifying entry "cn=config"`는 요청 전에 나옵니다. 오류 없이 끝나면 앞의 `ldapsearch`로 다시 조회합니다. 이 예에서는 `dn: cn=config`만 남습니다.
+`ldapmodify` 소스를 보면 `modifying entry "cn=config"`는 요청 전에 나옵니다. 오류 없이 끝나면 같은 서버에서 앞의 `ldapsearch`로 다시 조회합니다. 같은 LDIF 형식을 따른 예시입니다.
+
+```console
+$ sudo ldapsearch -Q -Y EXTERNAL -H ldapi:/// -LLL -b cn=config -s base olcAllows
+dn: cn=config
+```
+
+`olcAllows` 줄이 사라졌습니다. 이 설정에 기대던 앱이 로그인에 실패하면 같은 `ldapmodify` 명령에서 `delete: olcAllows`를 `add: olcAllows`로 바꿔 실행해 되돌립니다.
 
 위키 서버에서 alice의 DN과 빈 비밀번호(`-w ''`)로 확인합니다. 서버가 허용하면 `ldapwhoami`의 조회 결과는 `anonymous`입니다. 아래는 서버가 코드 53으로 거절한 예입니다. 오류 메시지는 `slapd`와 클라이언트 소스 코드를 따랐습니다.
 

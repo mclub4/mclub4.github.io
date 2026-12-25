@@ -83,7 +83,7 @@ DNS 서버끼리는 응답을 보낼 때 남은 TTL을 함께 알려 줍니다. 
 
 ## 재귀 DNS 서버부터 캐시를 비웁니다
 
-위층을 먼저 비우면 아래층에 남은 옛 답을 다시 받아 와 그대로 저장합니다. 재귀 DNS 서버의 캐시를 비운 뒤에는 서버나 노드의 캐시를 비웁니다. 마지막으로 JVM의 캐시를 확인합니다.
+JVM 캐시부터 비우면 NodeLocal DNSCache나 재귀 DNS 서버에 남은 옛 답을 다시 받아 와 그대로 저장합니다. 재귀 DNS 서버의 캐시를 비운 뒤에는 서버나 노드의 캐시를 비웁니다. 마지막으로 JVM의 캐시를 확인합니다.
 
 재귀 DNS 서버에서는 `api.example.com`의 캐시만 지웁니다. BIND를 쓰면 `sudo rndc flushname api.example.com`을 실행합니다. Unbound를 쓰면 `sudo unbound-control flush api.example.com`을 실행합니다.
 

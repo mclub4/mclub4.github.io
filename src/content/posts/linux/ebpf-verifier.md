@@ -51,8 +51,7 @@ eBPF 명령이 계산 도중에 값을 잠깐 담아 두는 자리를 레지스�
 시험 서버의 Bash에서 홈 디렉터리 아래에 빈 작업 폴더를 만듭니다. 아래 파일은 모두 이 폴더에 저장합니다.
 
 ```bash
-work=$(mktemp -d "$HOME/ebpf.XXXXXXXXXX") || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d "$HOME/ebpf.XXXXXXXXXX") && cd "$work"
 ```
 
 먼저 검사에서 거절될 코드를 `watch.bpf.c`로 저장합니다. [커널 예제](https://raw.githubusercontent.com/torvalds/linux/v6.12/samples/bpf/syscall_tp_kern.c)처럼 `openat`이 끝날 때 `ctx->ret`으로 반환값을 읽습니다. 음수면 실패입니다. 실습에서는 스레드 하나만 추적하므로 맵도 한 칸이면 됩니다.
@@ -254,6 +253,8 @@ rows:
 파일 이름을 통째로 복사해 두려면 스택 크기도 봅니다. 스택은 함수가 임시로 값을 보관하는 메모리입니다. 리눅스 7.3까지는 최대 512바이트였습니다.
 
 [리눅스 7.4부터](https://github.com/torvalds/linux/commit/55fbedcec622a943cb09a969aef1ddcba87ee40a) x86-64와 arm64의 JIT 컴파일러는 최대 2KiB의 스택을 지원합니다. JIT 컴파일러는 eBPF 명령을 기계어로 바꿉니다. 명령을 하나씩 해석해 실행할 때는 여전히 최대 512바이트입니다.
+
+실습이 끝나면 시험 서버에서 `cd ~ && rm -r -- "$work"`로 작업 폴더를 지웁니다. `check.sh`가 만든 `build.*` 폴더도 그 안에 있어 함께 지워집니다.
 
 ## 검증기 로그가 없다면 권한부터 봅니다
 

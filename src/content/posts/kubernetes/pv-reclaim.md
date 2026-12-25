@@ -64,6 +64,10 @@ Delete   Bound    orders-data
 
 세 번째 정책인 `Recycle`은 더 이상 권장하지 않습니다. v1.38에서는 `nfs`와 `hostPath`만 이 정책을 지원합니다.
 
+finalizer는 작업이 끝날 때까지 객체 삭제를 미루는 표시입니다. `Delete` 정책인 PV에 삭제 보호용 finalizer가 있으면 PV 삭제를 먼저 요청해도 실제 볼륨을 지운 뒤에야 PV가 사라집니다. `Retain`에는 해당하지 않는 이야기입니다.
+
+이 기능은 v1.33에서 안정화됐습니다. 스토리지 드라이버의 표준 인터페이스인 CSI 볼륨에서는 [`external-provisioner` v5.0.1 이상](https://kubernetes.io/blog/2025/05/05/kubernetes-v1-33-prevent-persistentvolume-leaks-when-deleting-out-of-order-graduate-to-ga/)이 PV에 `external-provisioner.volume.kubernetes.io/finalizer`를 붙입니다.
+
 ## 데이터를 남기려면 먼저 Retain으로 바꿉니다
 
 내 PC에서 [공식 문서의 명령](https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/)으로 정책을 바꾸고 `POLICY`를 다시 확인합니다. `kubectl patch`와 `get`의 출력 예시입니다.
@@ -75,10 +79,6 @@ $ kubectl get pv "$pv" -o custom-columns="$cols"
 POLICY   STATUS   CLAIM
 Retain   Bound    orders-data
 ```
-
-finalizer는 작업이 끝날 때까지 객체 삭제를 미루는 표시입니다. `Delete` 정책을 쓰는 PV에 삭제 보호용 finalizer가 있으면 삭제 순서는 상관없습니다. PV 삭제를 먼저 요청해도 실제 볼륨을 지운 뒤에야 PV가 사라집니다.
-
-이 기능은 v1.33에서 안정화됐습니다. CSI는 스토리지 드라이버의 표준 인터페이스입니다. CSI 볼륨에서 이 기능을 쓰려면 `external-provisioner` v5.0.1 이상이 필요합니다. 이때 PV에는 `external-provisioner.volume.kubernetes.io/finalizer`가 붙습니다.
 
 ## 파드가 쓰는 PVC는 바로 지워지지 않습니다
 

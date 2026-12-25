@@ -27,8 +27,7 @@ sources:
 숫자를 찍는 자바스크립트 파일로 같은 모양을 만들어 봅니다. Node.js와 npm 12가 있는 내 리눅스 PC에서 Bash를 열고 빈 작업 폴더를 만듭니다. `%400s`에 빈 문자열을 넘기면 빈칸 400개가 들어갑니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 printf 'const n = 3;\nconsole.log(n);%400sconsole.log(n + 1);\n' '' > demo.js
 ```
 
@@ -86,14 +85,14 @@ npm은 자바스크립트 코드를 패키지로 묶어 올리고 내려받는 �
 그래서 버전을 올릴 때는 **npm에서 실제로 받을 파일**을 비교합니다. 비교할 때 무엇을 봐야 할지 예제로 살펴봅니다. `package.json`은 패키지 이름과 버전, 실행할 명령 등을 적어 둔 파일입니다. 내 PC에서 앞서 만든 작업 폴더에 예제 패키지 두 버전을 만듭니다.
 
 ```bash
-mkdir old new || exit 1
-cat > old/package.json <<'JSON'
+mkdir old new &&
+cat > old/package.json <<'JSON' &&
 {
   "name": "demo",
   "version": "1.0.0"
 }
 JSON
-cat > new/package.json <<'JSON'
+cat > new/package.json <<'JSON' &&
 {
   "name": "demo",
   "version": "1.0.1",

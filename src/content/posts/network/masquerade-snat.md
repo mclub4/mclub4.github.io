@@ -8,7 +8,7 @@ checked: 2026-12-25
 tldr:
   - "SNAT는 규칙에 지정한 주소로 출발지를 바꾸고, MASQUERADE는 새 연결마다 패킷이 나갈 인터페이스에서 먼저 주소를 찾습니다."
   - "인터페이스가 내려가거나 주소가 사라지면 리눅스는 관련 MASQUERADE 기록을 연결 추적 표(conntrack)에서 지웁니다. SNAT 규칙에 옛 주소가 남아 있으면 새 연결에도 그 주소를 씁니다."
-  - "Cilium은 기본적으로 iptables의 MASQUERADE로 파드가 외부에 보내는 패킷의 출발지를 노드 IPv4 주소로 바꿉니다. 직접 라우팅하도록 지정한 대역은 제외합니다. bpf.masquerade=true면 eBPF 프로그램이 바꿉니다."
+  - "Cilium은 기본으로 iptables의 MASQUERADE를 써서 파드가 외부로 보내는 패킷의 출발지를 노드 IPv4 주소로 바꿉니다."
 tags: [SNAT, MASQUERADE, nftables, iptables, Cilium, conntrack]
 needs: [nat-conntrack]
 next: [nat-gateway-inbound, external-traffic-policy]
@@ -20,7 +20,7 @@ sources:
   - { t: "Cilium v1.20.6 소스, iptables 방식의 masquerade 규칙", u: "https://github.com/cilium/cilium/blob/v1.20.6/pkg/datapath/iptables/iptables.go#L2266-L2290" }
 ---
 
-리눅스 게이트웨이 두 대를 같은 조건에서 한 대씩 시험한다고 가정합니다. 두 대 모두 내부망 `192.168.1.0/24`에서 인터넷으로 나가는 패킷의 출발지를 `203.0.113.7`로 바꿉니다. 회선이 끊겼다 다시 연결되면서 공인 주소가 `203.0.113.9`로 바뀌었습니다. 한쪽에서는 새 TCP 연결을 맺을 수 있지만 다른 쪽에서는 응답이 없습니다.
+회선이 끊겼다 다시 연결되면서 게이트웨이의 공인 주소가 `203.0.113.7`에서 `203.0.113.9`로 바뀌었습니다. 같은 일을 하는 리눅스 게이트웨이 두 대 중 한 대에서만 새 연결이 안 됩니다. 두 대 모두 내부망 `192.168.1.0/24`에서 인터넷으로 나가는 패킷의 출발지를 바꿔 주던 장비입니다.
 
 ## 공인 주소가 바뀌기 전에는 결과가 같습니다
 
@@ -95,12 +95,15 @@ $ sudo nft -a list chain ip nat postrouting
 
 `eth0`의 주소는 `203.0.113.9`인데 SNAT 규칙에는 여전히 `203.0.113.7`이 남아 있습니다.
 
+> [!WARNING]
+> 게이트웨이에 원격으로 접속했다면 바꿀 규칙이 지금 접속에도 적용되는지 먼저 확인합니다. 게이트웨이가 두 대라면 한 대에서 바꾸고 확인한 뒤 다른 한 대로 넘어갑니다.
+
 같은 게이트웨이에서 전체 규칙을 새 작업 폴더에 저장합니다. 그런 다음 `replace rule`로 SNAT 규칙만 교체합니다. `handle`에는 직접 확인한 번호를 넣습니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-sudo nft list ruleset > "$work/before.nft" || exit 1
-handle=4
+work=$(mktemp -d) &&
+sudo nft list ruleset > "$work/before.nft" &&
+handle=4 &&
 sudo nft replace rule ip nat postrouting handle "$handle" \
   oifname eth0 ip saddr 192.168.1.0/24 masquerade
 ```
@@ -119,6 +122,15 @@ $ sudo nft -a list chain ip nat postrouting
 내부망 PC에서 IPv4로 웹 서버의 TCP 443번 포트에 새 HTTPS 연결을 시도합니다. 게이트웨이에서 `sudo conntrack -L -p tcp --dport 443`을 실행합니다.
 
 해당 연결의 두 번째 `dst`가 응답의 목적지입니다. `dst=203.0.113.9`는 커널이 새 출발지 주소를 골랐다는 뜻입니다. PC에서 요청한 페이지가 실제로 열리는지도 확인합니다. 부팅할 때 읽는 규칙 파일도 같은 내용으로 고칩니다.
+
+되돌릴 때는 같은 게이트웨이의 같은 셸에서 같은 `handle`에 원래 규칙을 다시 넣습니다.
+
+```bash
+sudo nft replace rule ip nat postrouting handle "$handle" \
+  oifname eth0 ip saddr 192.168.1.0/24 snat to 203.0.113.7
+```
+
+저장한 `before.nft`를 `nft -f`로 그대로 읽으면 기존 표를 비우지 않고 규칙을 덧붙여서 같은 규칙이 두 번 들어갑니다. 이 파일은 원래 규칙을 확인하는 용도로 씁니다. 작업이 끝나면 `rm -r -- "$work"`로 지웁니다.
 
 고정 주소에는 SNAT를 권장합니다. 거래처 방화벽이 `203.0.113.7`만 허용한다면 SNAT 규칙에 이 주소를 지정합니다. 인터페이스에 주소가 여럿이면 MASQUERADE가 다른 주소를 고를 수 있습니다.
 
@@ -151,4 +163,4 @@ $ sudo iptables -t nat -S CILIUM_POST_nat | grep MASQUERADE
 이때 `cilium-dbg status`의 `Masquerading` 값은 `BPF`로 시작합니다. 상태 응답에 `KubeProxyReplacement` 정보가 있으면 인터페이스 목록도 나옵니다.
 
 > [!WARNING]
-> 게이트웨이에 원격으로 접속했다면 변경할 규칙이 현재 접속에도 적용되는지 확인합니다. 규칙을 바꾸기 전에 현재 설정을 저장합니다. Cilium의 주소 변환 방식은 점검 시간에 바꿉니다. 에이전트를 재시작한 뒤 새 설정이 적용됐는지 확인합니다.
+> Cilium의 주소 변환 방식은 점검 시간에 바꿉니다. 에이전트를 재시작한 뒤 새 설정이 적용됐는지 확인합니다.

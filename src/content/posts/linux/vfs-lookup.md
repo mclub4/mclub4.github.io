@@ -4,7 +4,7 @@ description: "커널이 어느 폴더에서 멈췄는지 namei로 찾고, 없는
 category: linux
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "리눅스는 경로를 따라가다가 검색 권한이 없는 폴더를 만나면 그 안에 다음 이름이 있는지 확인하기 전에 `EACCES`로 멈춥니다."
   - "파일까지 찾았어도 읽기 권한이 없으면 읽기 전용으로 열 때 같은 `EACCES`가 납니다."
@@ -27,13 +27,12 @@ sources:
 리눅스 PC에서 Python 3과 util-linux의 `namei`를 씁니다. root는 폴더의 권한 검사를 건너뛸 수 있습니다. 일반 계정으로 새 Bash를 열고 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-mkdir release
-touch release/app.conf release/locked.conf
-chmod u=r,go= release/app.conf
-chmod a= release/locked.conf
-ln -s release current
+work=$(mktemp -d) && cd "$work" &&
+mkdir release &&
+touch release/app.conf release/locked.conf &&
+chmod u=r,go= release/app.conf &&
+chmod a= release/locked.conf &&
+ln -s release current &&
 chmod u=rw,go= release
 ```
 
@@ -76,7 +75,7 @@ for name in ("app.conf", "locked.conf", "extra.conf"):
 PY
 ```
 
-[os.open](https://docs.python.org/3/library/os.html#os.open)이 성공하면 열린 파일을 가리키는 번호인 [파일 디스크립터](/posts/everything-is-a-file/)를 받습니다. 스크립트는 이 번호(`fd`)로 파일을 바로 닫고 `열림`을 찍습니다. 열지 못하면 [errno.errorcode](https://docs.python.org/3/library/errno.html#errno.errorcode)로 오류 번호를 이름으로 바꿔 찍습니다.
+[os.open](https://docs.python.org/3.15/library/os.html#os.open)이 성공하면 열린 파일을 가리키는 번호인 [파일 디스크립터](/posts/everything-is-a-file/)를 받습니다. 스크립트는 이 번호(`fd`)로 파일을 바로 닫고 `열림`을 찍습니다. 열지 못하면 [errno.errorcode](https://docs.python.org/3.15/library/errno.html#errno.errorcode)로 오류 번호를 이름으로 바꿔 찍습니다.
 
 같은 작업 폴더에서 실행합니다. 아래는 [open(2) 매뉴얼](https://man7.org/linux/man-pages/man2/open.2.html#ERRORS)의 오류 조건을 적용한 예시입니다.
 
@@ -191,3 +190,5 @@ current/extra.conf ENOENT
 `app.conf`는 파일 권한을 그대로 뒀는데도 열립니다. `locked.conf`는 여전히 `EACCES`입니다. 이번에는 파일까지 찾았지만 읽기 권한이 없어 열지 못했습니다.
 
 마지막 줄에서야 `ENOENT`가 나옵니다. 이제 커널이 `release` 안을 검색해 보고 `extra.conf`라는 이름이 없다고 답한 겁니다.
+
+실습을 마치면 같은 셸에서 `cd ~ && rm -rf -- "${work:?}"`로 작업 폴더를 지웁니다. 읽기 전용 파일이 있어 `-f` 없이는 `rm`이 하나씩 묻습니다.

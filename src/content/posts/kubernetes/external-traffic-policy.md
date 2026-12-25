@@ -10,8 +10,8 @@ tldr:
   - "Local에서는 그 노드의 파드에만 보내므로 로드밸런서가 보낸 패킷의 출발지 IP가 그대로 남습니다. 파드가 없는 노드로 온 트래픽은 버리고, 로드밸런서는 healthCheckNodePort의 응답을 보고 그런 노드를 뺄 수 있습니다."
   - "노드마다 연결을 똑같이 나누면 파드가 적은 노드일수록 파드당 연결 수가 많아집니다. 프록시형 로드밸런서는 노드에 새로 연결하므로 정책과 관계없이 X-Forwarded-For나 PROXY protocol로 클라이언트 IP를 따로 전달합니다."
 tags: [externalTrafficPolicy, LoadBalancer, 클라이언트 IP, healthCheckNodePort, kube-proxy, SNAT]
-needs: [masquerade-snat, cluster-ip]
-next: [metallb-vs-cilium]
+needs: [masquerade-snat, nodeport-vs-lb]
+next: [metallb-vs-cilium, cilium-kpr]
 sources:
   - { t: "쿠버네티스 공식 문서, Using Source IP 튜토리얼", u: "https://kubernetes.io/docs/tutorials/services/source-ip/" }
   - { t: "쿠버네티스 공식 문서, 외부 로드밸런서와 클라이언트 IP 보존", u: "https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip" }
@@ -29,9 +29,9 @@ sources:
 쿠버네티스 v1.38.0의 테스트 이미지 `agnhost` 2.68.0에는 `netexec`가 들어 있습니다. `/clientip`에 요청을 보내면 접속한 쪽의 IP와 포트를 돌려줍니다.
 
 > [!WARNING]
-> `netexec`에는 명령 실행 기능도 있습니다. 인터넷에 공개하지 않고 실습용 PC에서만 접속하도록 미리 제한합니다.
+> `netexec`에는 [`/shell?cmd=`로 파드 안에서 명령을 실행하는 기능](https://github.com/kubernetes/kubernetes/blob/v1.38.0/test/images/agnhost/netexec/netexec.go#L108-L110)도 있습니다. 그래서 Service를 만들 때부터 `spec.loadBalancerSourceRanges`로 내 PC의 공인 IP만 허용합니다. [이 필드를 지원하지 않는 로드밸런서는 값을 무시합니다](https://kubernetes.io/docs/reference/kubernetes-api/service-resources/service-v1/#ServiceSpec). 그런 환경에서는 실습하지 않습니다. [NodePort로 노드에 직접 오는 연결도 이 필드로 막지 못하니](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/proxy/iptables/proxier.go#L1013-L1018) 노드 포트가 인터넷에 열리지 않은 클러스터에서만 따라 합니다.
 
-`kubectl`의 대상은 실습 클러스터의 `default` 네임스페이스입니다. `source-ip`라는 Deployment와 Service가 없는지 확인한 뒤 내 PC에서 실행합니다.
+`kubectl`의 대상은 실습 클러스터의 `default` 네임스페이스입니다. `source-ip`라는 Deployment와 Service가 없는지 확인한 뒤 내 PC에서 파드를 띄웁니다.
 
 ```bash
 (
@@ -39,9 +39,27 @@ sources:
   image=registry.k8s.io/e2e-test-images/agnhost:2.68.0
   kubectl create deployment source-ip --image="$image" --replicas=2 \
     -- /agnhost netexec --http-port=8080
-  kubectl expose deployment source-ip --port=80 --target-port=8080 --type=LoadBalancer
   kubectl rollout status deployment/source-ip
 )
+```
+
+이어서 내 PC에서 Service를 만듭니다. `198.51.100.79`는 문서용 주소이니 실행하기 전에 내 PC의 공인 IP로 바꿉니다. 같은 이름의 Service가 있으면 `create`가 오류를 내고 멈춥니다.
+
+```bash
+kubectl create -f - <<'YAML'
+apiVersion: v1
+kind: Service
+metadata:
+  name: source-ip
+spec:
+  type: LoadBalancer
+  selector:
+    app: source-ip
+  ports:
+    - port: 80
+      targetPort: 8080
+  loadBalancerSourceRanges: ["198.51.100.79/32"]
+YAML
 ```
 
 내 PC에서 `EXTERNAL-IP`를 확인합니다. `<pending>`이면 IP가 나올 때까지 기다립니다. 쿠버네티스의 Using Source IP 튜토리얼을 v1.38.0 출력 형식에 맞췄습니다. 각 노드가 연결을 받는 포트(NodePort) 번호는 `...`로 생략했습니다.
@@ -59,7 +77,12 @@ $ curl -s http://203.0.113.140/clientip | cut -d: -f1
 192.0.2.12
 ```
 
-`192.0.2.12`는 노드 IP입니다. 내 PC에서 외부 트래픽 정책을 확인합니다. `kubectl get svc source-ip -o jsonpath='{.spec.externalTrafficPolicy}'`를 실행하면 기본값인 `Cluster`가 나옵니다.
+`192.0.2.12`는 노드 IP입니다. 내 PC에서 외부 트래픽 정책을 확인하면 기본값인 `Cluster`가 나옵니다.
+
+```console
+$ kubectl get svc source-ip -o jsonpath='{.spec.externalTrafficPolicy}{"\n"}'
+Cluster
+```
 
 ## Cluster에서는 다른 노드의 파드도 요청을 받습니다
 
@@ -110,10 +133,10 @@ $ curl -s http://203.0.113.140/clientip | cut -d: -f1
 
 kube-proxy가 정상이고 그 노드에 준비된 파드가 하나 이상이면 HTTP 200을 반환합니다. 그 외에는 HTTP 503을 반환합니다.
 
-이 Service의 파드가 없는 노드에서 앞서 확인한 포트 번호로 접속합니다. 여기서는 `localhost`로 접속할 수 있다고 가정합니다. 응답은 [kube-proxy v1.38.0 소스](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/proxy/healthcheck/service_health.go#L241-L275)를 따른 예시입니다.
+이 Service의 파드가 없는 노드의 IP와 앞서 확인한 포트 번호로 접속합니다. 노드 IP에 닿는 곳에서 실행하고, 그 노드가 `192.0.2.11`이라고 가정합니다. 응답은 [kube-proxy v1.38.0 소스](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/proxy/healthcheck/service_health.go#L241-L275)를 따른 예시입니다.
 
 ```console
-$ curl -s -w '%{http_code}\n' localhost:32122/healthz
+$ curl -s -w '%{http_code}\n' http://192.0.2.11:32122/healthz
 {
 	"service": {
 		"namespace": "default",
@@ -144,7 +167,19 @@ foot: 로드밸런서가 노드에 가중치를 주지 않는다고 가정했습
 
 쿠버네티스 문서에 따르면 파드 수가 노드 수보다 훨씬 적거나 많으면 가중치 없이도 연결이 비교적 고르게 나뉩니다. 실제로는 파드 배치에 따라 달라집니다.
 
-쏠림을 줄이려면 Deployment의 파드 템플릿에 `topologySpreadConstraints`를 설정합니다. `topologyKey: kubernetes.io/hostname`을 쓰면 `labelSelector`로 고른 파드를 노드별로 셉니다. `maxSkew`로 노드 간 파드 수 차이를 얼마나 허용할지 정합니다. `whenUnsatisfiable: DoNotSchedule`을 함께 쓰면 이 차이를 넘는 배치를 막습니다.
+쏠림을 줄이려면 Deployment의 파드 템플릿 `spec` 아래에 `topologySpreadConstraints`를 넣습니다.
+
+```yaml
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: DoNotSchedule
+    labelSelector:
+      matchLabels:
+        app: source-ip
+```
+
+`labelSelector`로 고른 파드를 노드별로 세고, 노드 간 파드 수 차이가 `maxSkew`를 넘는 배치를 막습니다.
 
 ## Local로 바꿔도 클라이언트 IP가 안 보인다면
 
@@ -158,3 +193,7 @@ HTTP 요청마다 `X-Forwarded-For` 헤더에 클라이언트 IP를 담아 보�
 > 접속 제한에는 신뢰하는 프록시가 `X-Forwarded-For`에 추가한 주소만 씁니다.
 >
 > [PROXY protocol 명세](https://www.haproxy.org/download/3.2/doc/proxy-protocol.txt)는 헤더 유무를 추측하지 말고 헤더가 있는 연결만 받도록 규정합니다. 로드밸런서와 수신 측을 함께 설정합니다. 주소 위조를 막으려면 신뢰하는 로드밸런서의 연결만 허용합니다.
+
+## 실습 자원을 지웁니다
+
+클라우드 로드밸런서는 비용이 듭니다. 내 PC에서 `kubectl delete service,deployment source-ip`로 지웁니다. 이어서 `kubectl get svc source-ip`를 실행해 `NotFound` 오류가 나오는지 확인합니다.

@@ -4,14 +4,14 @@ description: "journalctl로 이전 부팅의 마지막 기록을 찾고, 같은 
 category: linux
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "서버에서 `sudo journalctl --list-boots`로 장애 시각과 맞는 부팅을 찾습니다."
   - "그 부팅이 목록에서 `-1`이면 `sudo journalctl -b -1 -n 20`으로 마지막 기록을 20개까지 봅니다."
   - "이전 부팅이 안 보이면 저널을 읽을 권한이 있는지, 그때 로그를 디스크에 저장했는지 확인합니다."
 tags: [journalctl, systemd, journald, 재부팅, 커널 로그]
 needs: [systemd-service]
-next: [boot-root, first-15-minutes]
+next: [boot-root, first-15-minutes, free-memory]
 sources:
   - { t: "systemd 매뉴얼, journalctl(1) 부팅별 조회와 읽기 권한", u: "https://www.freedesktop.org/software/systemd/man/latest/journalctl.html" }
   - { t: "systemd 매뉴얼, journald.conf(5) 저장 위치와 보관 한도", u: "https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html" }
@@ -107,7 +107,7 @@ Sep 16 11:17:50 web-01 systemd-journald[1377]: Journal stopped
 
 ## 목록에 이번 부팅만 있다면
 
-`journalctl`은 내 계정으로 읽을 수 있는 저널만 보여 줍니다. 기본적으로 root와 `systemd-journal` 그룹의 사용자는 시스템 저널을 읽을 수 있습니다. 처음에 `sudo`를 빼고 조회했다면 해당 서버에서 `sudo`를 쓸 권한이 있는지 확인합니다. 권한이 있으면 `sudo journalctl --list-boots`로 목록을 다시 봅니다.
+`journalctl`은 내 계정으로 읽을 수 있는 저널만 보여 줍니다. [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html)에 따르면 root와 `systemd-journal`, `adm`, `wheel` 그룹의 사용자는 모든 저널을 읽을 수 있습니다. Ubuntu에서 설치할 때 만든 계정은 보통 `adm`에 들어 있습니다. 처음에 `sudo`를 빼고 조회했다면 해당 서버에서 `sudo`를 쓸 권한이 있는지 확인합니다. 권한이 있으면 `sudo journalctl --list-boots`로 목록을 다시 봅니다.
 
 그래도 한 줄뿐이면 저널을 어디에 저장했는지 살펴봅니다. systemd 239 이상인 서버에서는 다음 명령으로 기본 설정 파일과 추가 설정 파일을 함께 읽습니다.
 
@@ -128,3 +128,23 @@ sudo systemd-analyze cat-config systemd/journald.conf
 
 > [!WARNING]
 > 지금 설정이 `persistent`여도 이전 부팅 때 디스크에 썼는지는 알 수 없습니다. 디스크에 썼어도 보관 용량을 넘으면 오래된 저널 파일부터 지울 수 있습니다. 목록에 해당 부팅이 없다면 시간 범위를 넓혀도 사라진 기록은 나오지 않습니다.
+
+## 다음 부팅부터 디스크에 남기려면
+
+설정이 `volatile`이거나, `auto`인데 `/var/log/journal`이 없다면 이번 부팅의 기록도 재부팅하면 사라집니다. 기본 설정 파일은 그대로 두고 [추가 설정 파일](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html)을 하나 만듭니다. 같은 이름의 파일이 있으면 바꾸지 않고 멈춥니다.
+
+```bash
+conf=/etc/systemd/journald.conf.d/persistent.conf
+if [ -e "$conf" ]; then
+  echo "$conf가 이미 있습니다" >&2
+else
+  sudo mkdir -p /etc/systemd/journald.conf.d &&
+  printf '[Journal]\nStorage=persistent\n' | sudo tee "$conf" > /dev/null &&
+  sudo systemctl restart systemd-journald &&
+  sudo journalctl --flush
+fi
+```
+
+`systemd-journald`를 재시작해야 새 설정을 읽습니다. `--flush`는 메모리에 있던 이번 부팅의 기록을 디스크로 옮깁니다. 앞의 `cat-config`를 다시 실행해 마지막 `Storage=`가 `persistent`인지 봅니다. 이 파일보다 뒤에 읽는 파일이 다른 값을 정하면 그 값이 이깁니다.
+
+`ls /var/log/journal`에 폴더가 생겼는지, `sudo journalctl --disk-usage`가 디스크 사용량을 보여 주는지 확인합니다. 다음 재부팅 뒤 `sudo journalctl --list-boots`에 줄이 두 개 이상 나오면 이전 부팅의 기록이 남은 것입니다. 되돌릴 때는 `sudo rm /etc/systemd/journald.conf.d/persistent.conf`로 파일을 지우고 `systemd-journald`를 다시 재시작합니다. 처음에 `auto`이고 `/var/log/journal`이 없었다면 남은 폴더 때문에 계속 디스크에 씁니다. 이때는 `sudo rm -r /var/log/journal`로 폴더와 기록도 지우고 재시작합니다.

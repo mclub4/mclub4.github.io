@@ -4,14 +4,14 @@ description: "새 파드의 IP를 ALB 대상 그룹에서 찾아보고, ALB가 �
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "새 파드가 Ready여도 AWS 로드밸런서(ALB)는 아직 그 파드의 IP를 등록하거나 검사하는 중일 수 있습니다."
   - "그사이 옛 파드가 모두 빠지면 ALB가 새 요청을 보낼 곳이 없을 수 있습니다."
   - "롤링 배포에서 maxUnavailable이 0이면 새 파드에 ALB의 readiness gate를 넣어 정상 판정까지 옛 파드를 남겨 둘 수 있습니다."
 tags: [ALB, readiness gate, AWS Load Balancer Controller, TargetGroupBinding, 롤링 배포]
 needs: [probes, deploy-strategies, l4-l7]
-next: [slow-start, alb-drain]
+next: [slow-start, alb-drain, graceful-shutdown-502]
 sources:
   - { t: "Kubernetes, 파드의 Ready 조건과 readiness gate", u: "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-readiness-gate" }
   - { t: "Kubernetes, Deployment의 롤링 배포 설정", u: "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment" }
@@ -57,7 +57,7 @@ Deployment는 파드가 준비 상태를 일정 시간 유지하면 그 파드�
 title: 새 파드가 준비된 뒤에도 ALB가 요청을 보내지 못하는 경우
 desc: 파드 한 개, maxSurge 1, maxUnavailable 0, minReadySeconds 0초로 배포한 예입니다.
 panels:
-  - t: 쿠버네티스 1.38
+  - t: Deployment
     tone: blue
     steps:
       - 컨테이너 준비 | 추가 조건이 없어 새 파드도 Ready
@@ -132,6 +132,8 @@ Conditions:
 
 `Readiness Gates` 아래에 앞서 찾은 `web-alb`가 보입니다. 컨테이너는 준비됐지만 ALB의 첫 검사가 진행 중이라 이번에는 **파드의 `Ready`가 `False`**입니다. 이때는 옛 파드만 쓸 수 있으므로 Deployment가 옛 파드를 그대로 둡니다.
 
+이 조건을 넣는 웹훅의 기본 `failurePolicy`는 v2.11.0보다 새 버전에서 `Ignore`입니다. 파드를 만들 때 컨트롤러가 응답하지 못하면 파드는 오류 없이 만들어지지만 이 조건이 빠집니다. 그래서 배포할 때마다 새 파드의 `Readiness Gates`를 확인합니다. [공식 문서](https://kubernetes-sigs.github.io/aws-load-balancer-controller/v3.8/deploy/pod_readiness_gate/)는 `Fail`과 `objectSelector`를 함께 쓰라고 권합니다.
+
 새 파드에 이 항목이 없다면 컨트롤러의 [자동 주입 설정](https://kubernetes-sigs.github.io/aws-load-balancer-controller/v3.8/deploy/configurations/)이 꺼져 있는지 확인합니다. 웹훅에서 파드를 고르는 조건(`objectSelector`)을 따로 정했다면 새 파드가 그 조건에도 맞아야 합니다.
 
 관리 PC에서 EC2 콘솔을 열고 `192.0.2.12`가 `healthy`로 바뀌면 같은 파드를 다시 조회합니다. 아래는 정상 판정을 반영한 뒤의 예시로, 앞과 같은 kubectl 소스의 출력 형식을 따랐습니다.
@@ -151,3 +153,5 @@ Conditions:
 ```
 
 두 출력에서 `ContainersReady`는 그대로입니다. 이번에는 ALB의 판정까지 반영한 뒤에야 `Ready`가 `True`로 바뀌었습니다. 이제 Deployment가 옛 파드를 줄여도 ALB에는 새 요청을 보낼 대상이 남습니다.
+
+새 대상이 계속 `unhealthy`이면 배포가 진행되지 않습니다. [`progressDeadlineSeconds`](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#progress-deadline-seconds)(기본 600초)가 지나면 `kubectl rollout status`가 실패로 끝나지만 옛 파드는 그대로 남습니다.

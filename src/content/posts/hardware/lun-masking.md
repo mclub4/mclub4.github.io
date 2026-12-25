@@ -1,12 +1,12 @@
 ---
-title: "조닝은 맞는데 왜 새 LUN만 안 보일까"
+title: "zoning은 맞는데 왜 새 LUN만 안 보일까"
 description: "기존 디스크는 보이는데 새 디스크만 빠졌을 때, ONTAP에서 서버의 포트 이름과 LUN 매핑을 대조합니다."
 category: hardware
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
-  - "FC 조닝은 어느 포트끼리 통신할 수 있는지, LUN 마스킹은 어느 서버에 어떤 논리 장치를 보여 줄지 정합니다."
+  - "FC zoning은 어느 포트끼리 통신할 수 있는지, LUN 마스킹은 어느 서버에 어떤 논리 장치를 보여 줄지 정합니다."
   - "ONTAP에서 서버의 FC 포트 이름(WWPN)을 등록한 그룹(igroup) 중 하나에 새 LUN을 매핑해야 그 서버가 LUN에 접근할 수 있습니다."
   - "한 서버에만 내줄 LUN이라면 매핑을 고친 뒤 그 서버에서만 새 디스크가 보이는지 확인합니다."
 tags: [LUN masking, LUN 매핑, igroup, WWPN, ONTAP, FC]
@@ -41,14 +41,14 @@ $ sudo sanlun lun show all | awk '$1 == "demo" {print $2}' | sort -u
 
 ## 스토리지가 어느 그룹에 LUN을 내줬을까
 
-서버의 요청을 받는 스토리지 쪽 포트가 타깃 포트입니다. [FC 스위치의 조닝](/posts/fc-zoning/)은 어느 서버 포트가 어느 타깃 포트와 통신할 수 있는지 정합니다. 같은 타깃 포트에 접속해도 서버마다 보이는 LUN은 다를 수 있습니다. 스토리지가 이렇게 LUN별로 접근을 제한하는 일을 **LUN 마스킹**이라고 합니다.
+서버의 요청을 받는 스토리지 쪽 포트가 타깃 포트입니다. [FC 스위치의 zoning](/posts/fc-zoning/)은 어느 서버 포트가 어느 타깃 포트와 통신할 수 있는지 정합니다. 같은 타깃 포트에 접속해도 서버마다 보이는 LUN은 다를 수 있습니다. 스토리지가 이렇게 LUN별로 접근을 제한하는 일을 **LUN 마스킹**이라고 합니다.
 
 FC에서 요청을 보내는 서버 쪽 포트를 이니시에이터라고 합니다. 관리자는 ONTAP에 이니시에이터 그룹(`igroup`)을 만들고 이 포트의 이름(WWPN)을 등록합니다. LUN을 그룹에 연결하는 일을 매핑이라고 합니다.
 
-조회 권한이 있는 계정으로 ONTAP 9.19.1의 관리 명령줄에 접속합니다. `-vserver` 뒤에는 앞에서 확인한 스토리지 VM 이름을 넣습니다. ONTAP에서 `$` 뒤의 명령으로 매핑을 봅니다. 아래는 NetApp 명령 참조의 출력 형식을 따른 예로, 오른쪽 열은 생략했습니다.
+조회 권한이 있는 계정으로 ONTAP 9.19.1의 관리 명령줄에 접속합니다. `-vserver` 뒤에는 앞에서 확인한 스토리지 VM 이름을 넣습니다. ONTAP의 프롬프트 `cluster1::>` 뒤의 명령으로 매핑을 봅니다. 리눅스 셸이 아니라 스토리지의 관리 명령줄입니다. 아래는 NetApp 명령 참조의 출력 형식을 따른 예로, 오른쪽 열은 생략했습니다.
 
 ```console
-$ lun mapping show -vserver demo
+cluster1::> lun mapping show -vserver demo
 Vserver    Path                                      Igroup   ...
 ---------- ----------------------------------------  -------  ...
 demo       /vol/app/data                             pair     ...
@@ -104,7 +104,7 @@ foot: 실선은 현재 설정입니다. 점선이 새로 추가할 매핑입니�
 ONTAP 관리 명령줄에서 `-igroup` 뒤에 확인할 그룹 이름을 넣습니다. 아래 예시는 NetApp의 [FC 그룹 출력 형식](https://kb.netapp.com/on-prem/ontap/OHW/OHW-KBs/Initiator_status_not_logged_in_over_one_redundant_fabric)을 따릅니다. 포트 이름은 igroup 문서에서 가져왔습니다.
 
 ```console
-$ lun igroup show -vserver demo -igroup only02 -instance
+cluster1::> lun igroup show -vserver demo -igroup only02 -instance
           Vserver Name: demo
            Igroup Name: only02
 ...
@@ -117,12 +117,16 @@ $ lun igroup show -vserver demo -igroup only02 -instance
 
 ## 매핑을 추가한 뒤 양쪽에서 확인합니다
 
-스토리지 관리자는 요청서와 대조해 새 LUN의 경로와 서버를 확인합니다. ONTAP에서 [매핑을 추가할 때](https://docs.netapp.com/us-en/ontap-cli/lun-mapping-create.html) 스토리지 VM은 `demo`, 경로는 `/vol/app/logs`, 그룹은 `only02`로 지정합니다.
-
-ONTAP 관리 명령줄에서 매핑을 다시 봅니다. 아래는 NetApp 명령 참조의 출력 형식에 맞춘 변경 후 예시입니다.
+스토리지 관리자는 요청서와 대조해 새 LUN의 경로와 서버를 확인합니다. 변경 권한이 있는 계정으로 ONTAP 관리 명령줄에서 [매핑을 추가합니다](https://docs.netapp.com/us-en/ontap-cli/lun-mapping-create.html). 스토리지 VM은 `demo`, 경로는 `/vol/app/logs`, 그룹은 `only02`입니다.
 
 ```console
-$ lun mapping show -vserver demo
+cluster1::> lun mapping create -vserver demo -path /vol/app/logs -igroup only02
+```
+
+잘못 매핑했다면 같은 세 값으로 [`lun mapping delete`](https://docs.netapp.com/us-en/ontap-cli/lun-mapping-delete.html)를 실행해 되돌립니다. 같은 명령줄에서 매핑을 다시 봅니다. 아래는 NetApp 명령 참조의 출력 형식에 맞춘 변경 후 예시입니다.
+
+```console
+cluster1::> lun mapping show -vserver demo
 Vserver    Path                                      Igroup   ...
 ---------- ----------------------------------------  -------  ...
 demo       /vol/app/data                             pair     ...

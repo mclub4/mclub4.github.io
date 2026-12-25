@@ -6,7 +6,7 @@ level: 2
 date: 2026-12-25
 checked: 2026-12-25
 tldr:
-  - "부하가 두 배로 늘면 UPS 유지 시간은 절반보다 짧아집니다. Eaton 5PX1500RTG2의 내장 배터리만 쓸 때 그래프상 유지 시간은 150W에서 98분, 600W에서 20분입니다."
+  - "이 제품의 그래프에서는 부하가 두 배로 늘면 UPS 유지 시간이 절반보다 짧아집니다. Eaton 5PX1500RTG2의 내장 배터리만 쓸 때 그래프상 유지 시간은 150W에서 98분, 600W에서 20분입니다."
   - "제조사 그래프는 유지 시간의 대표값을 보여 줍니다. 납축전지는 오래 쓸수록 유지 시간이 짧아지고, 더운 곳에서는 수명이 더 빨리 줄어듭니다."
   - "NUT은 배터리 부족 신호를 받으면 다른 서버부터 차례로 종료하고 마지막에 UPS 출력을 끕니다. 전원이 돌아오면 UPS가 출력을 다시 켭니다. 서버가 자동으로 켜질지는 BIOS 전원 설정에 달려 있습니다."
 tags: [UPS, 유지 시간, VA, 역률, NUT, upsmon]
@@ -55,7 +55,7 @@ rows:
 
 UPS 사양서에는 정격 용량이 두 단위로 나옵니다. 전압과 전류를 곱한 값은 VA(볼트암페어)로, 실제로 쓰는 전력은 W(와트)로 나타냅니다. 둘의 비율이 역률(power factor)이며, W = VA × 역률입니다.
 
-[Eaton 사양서](https://www.farnell.com/datasheets/3686299.pdf)를 보면 5PX1500RTG2는 1440VA/1440W입니다. APC의 [SMT1500RM2UC](https://www.se.com/us/en/product/SMT1500RM2UC/apc-smartups-line-interactive-ups-1500va-rackmount-2u-120v-6x-nema-515r-outlets-smartconnect-port-smartslot-avr-lcd/)는 1440VA/1000W입니다. VA는 같아도 APC 제품은 1000W까지만 공급합니다. 서버 부하는 W로 재고 VA와 W 한도를 모두 확인합니다.
+[Eaton 사양서](https://www.farnell.com/datasheets/3686299.pdf)를 보면 5PX1500RTG2는 1440VA/1440W입니다. APC의 [SMT1500RM2UC](https://www.se.com/us/en/product/SMT1500RM2UC/apc-smartups-line-interactive-ups-1500va-rackmount-2u-120v-6x-nema-515r-outlets-smartconnect-port-smartslot-avr-lcd/)는 1440VA/1000W입니다. 서버 부하는 W로 재고 VA와 W 한도를 모두 확인합니다.
 
 ## 오래된 배터리는 유지 시간이 짧습니다
 
@@ -63,16 +63,7 @@ UPS 사양서에는 정격 용량이 두 단위로 나옵니다. 전압과 전�
 
 같은 부하에서도 배터리가 오래되면 유지 시간이 줄어듭니다. 몇 년 쓴 UPS라면 그래프 대신 UPS가 계산한 남은 시간을 봅니다.
 
-## 라인 인터랙티브와 온라인 방식은 어떻게 다를까
-
-[Schneider Electric White Paper 1](https://download.se.com/doc/SPD_SADE-5TNM3Y_EN/WP1_V10_EN.pdf)에서 서버에 많이 쓰는 두 방식을 골랐습니다.
-
-| 방식 | 평소 전력 공급 경로 | 정전 때 전환 시간 | 문서에 나온 용량과 용도 |
-| --- | --- | --- | --- |
-| 라인 인터랙티브 | 콘센트에서 받은 전압만 보정해 공급 | 스위치가 열리면서 10ms 미만 동안 공급 중단 | 0.5~5kVA, 랙 서버 |
-| 온라인(이중 변환) | 교류를 직류로 바꾼 뒤 다시 교류로 바꿔 공급 | 공급 경로가 바뀌지 않아 0ms | 10kVA 이상, 중요한 장비 |
-
-5PX G2는 라인 인터랙티브 방식입니다. 문서의 비교표를 보면 온라인 방식은 평소에도 전기를 두 번 변환해 효율이 더 낮습니다. 두 방식 모두 유지 시간은 배터리 용량과 부하에 달려 있습니다.
+5PX G2는 [Schneider Electric White Paper 1](https://download.se.com/doc/SPD_SADE-5TNM3Y_EN/WP1_V10_EN.pdf)이 말하는 라인 인터랙티브 방식입니다. 정전 때 10ms 미만 동안 공급이 끊겼다가 배터리로 넘어갑니다.
 
 ## NUT은 어떤 순서로 서버를 끌까
 
@@ -121,13 +112,24 @@ msgs:
 
 ## 종료 시간을 재고 배터리 부족 기준을 정합니다
 
-기본 설정에서는 secondary가 종료를 시작하자마자 연결을 끊습니다. 이때 primary도 종료 절차를 이어갑니다. 그러면 오래 걸리는 secondary가 다 꺼지기 전에 UPS가 출력을 끊을 수 있습니다.
+기본 설정에서는 secondary가 종료를 시작하자마자 연결을 끊고 primary도 종료 절차를 이어갑니다. 그러면 오래 걸리는 secondary가 다 꺼지기 전에 UPS가 출력을 끊을 수 있습니다.
 
-[upsmon.conf(5)](https://github.com/networkupstools/nut/blob/v2.8.5/docs/man/upsmon.conf.txt#L554-L582)의 안내대로 secondary의 `SHUTDOWNEXIT`로 연결을 끊는 시점을 늦춥니다. primary의 `HOSTSYNC`도 늘립니다. 다만 [2.8.5 릴리스 노트](https://github.com/networkupstools/nut/blob/v2.8.5/NEWS.adoc#L373-L375)에 따르면 `SHUTDOWNEXIT`는 2.8.4까지 제대로 동작하지 않았습니다. 서버에서 `upsmon -V`로 버전을 확인합니다.
+[upsmon.conf(5)](https://github.com/networkupstools/nut/blob/v2.8.5/docs/man/upsmon.conf.txt#L554-L582)의 안내대로 secondary의 `SHUTDOWNEXIT`로 연결을 끊는 시점을 늦추고 primary의 `HOSTSYNC`로 기다리는 시간을 늘립니다. 다만 [2.8.5 릴리스 노트](https://github.com/networkupstools/nut/blob/v2.8.5/NEWS.adoc#L373-L375)에 따르면 `SHUTDOWNEXIT`는 2.8.4까지 제대로 동작하지 않았습니다. 서버에서 `upsmon -V`로 버전을 확인합니다.
 
 잔량 20%로 몇 분을 버틸지는 부하와 배터리 상태에 따라 다릅니다. 서버 종료 시간은 직접 잴 수 있으므로 남은 시간을 기준으로 삼으면 계산이 쉽습니다.
 
 secondary의 최장 종료 시간이 120초라면 `HOSTSYNC`를 130초로 늘려 봅니다. primary의 `FINALDELAY` 5초와 종료 시간 30초를 더합니다. UPS가 출력을 끄기 전까지 20초를 더하면 총 185초입니다.
+
+각 서버에서 `sudo cp -n /etc/nut/upsmon.conf /etc/nut/upsmon.conf.orig`로 원래 파일을 남긴 뒤 `/etc/nut/upsmon.conf`를 고칩니다. 아래 줄을 넣고, 같은 이름의 줄이 이미 있으면 값만 바꿉니다. 숫자로 쓴 `SHUTDOWNEXIT`는 `SHUTDOWNCMD`를 실행한 뒤 `upsmon`이 끝나기까지 기다리는 초입니다.
+
+```ini
+# secondary
+SHUTDOWNEXIT 120
+# primary
+HOSTSYNC 130
+```
+
+고친 서버에서 `sudo upsmon -c reload`로 [설정을 다시 읽게](https://github.com/networkupstools/nut/blob/v2.8.5/docs/man/upsmon.txt#L41-L42) 합니다. 안 되면 매뉴얼의 RELOADING NUANCES 절을 봅니다. 되돌릴 때는 `.orig` 파일로 덮어쓰고 같은 명령을 실행합니다.
 
 배터리 노화를 고려해 기준을 300초로 잡습니다. primary 서버의 `/etc/nut/ups.conf`에서 그 UPS 항목에 마지막 두 줄을 추가합니다. [ups.conf(5)](https://github.com/networkupstools/nut/blob/v2.8.5/docs/man/ups.conf.txt#L305-L324)의 `ignorelb` 설명을 따른 예입니다.
 

@@ -11,7 +11,7 @@ tldr:
   - "커널에서는 권한 상승으로 이어질 수 있으니 업데이트와 재부팅 후 실행 중인 커널에 수정 사항이 반영됐는지 확인합니다."
 tags: [use-after-free, 메모리, AddressSanitizer, 리눅스 커널, 권한 상승, CVE-2024-1086]
 needs: []
-next: [ebpf, ai-attack-cost]
+next: [ebpf, ai-attack-cost, user-namespaces]
 sources:
   - { t: "C11 표준 초안 N1570 6.2.4절과 7.22.3절", u: "https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=56" }
   - { t: "AddressSanitizer가 반납한 메모리를 검사하는 방법", u: "https://github.com/google/sanitizers/wiki/AddressSanitizerAlgorithm" }
@@ -29,8 +29,7 @@ sources:
 내 리눅스 PC에 C 컴파일러인 Clang과 메모리 검사 도구인 AddressSanitizer(ASan)를 준비합니다. 오류가 난 줄 번호를 보려면 셸에서 `llvm-symbolizer`도 실행할 수 있어야 합니다. 내 PC의 Bash에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 아래 코드를 `demo.c`로 저장합니다.
@@ -225,7 +224,7 @@ $ uname -v
 ... Debian 6.1.69-1 ...
 ```
 
-출력에 나온 `6.1.69-1`은 취약점을 고치기 전 버전입니다. 커널 업데이트를 적용하고 서버를 재부팅합니다. 같은 서버에서 두 명령을 다시 실행해 커널 버전을 확인합니다. 아래는 [당시 수정 버전](https://tracker.debian.org/news/1499745/accepted-linux-6176-1-source-into-proposed-updates/)으로 부팅했을 때의 출력 예시입니다. 출력 형식은 데비안 문서를 따랐습니다.
+출력에 나온 `6.1.69-1`은 취약점을 고치기 전 버전입니다. 커널 업데이트를 적용한 뒤, 재부팅하기 전에 `apt list --installed 'linux-image-*'`로 버전이 `6.1.76-1` 이상인 커널 패키지가 설치됐는지 봅니다. 그런 패키지가 없으면 재부팅해도 수정되지 않습니다. 설치를 확인했으면 서버를 재부팅합니다. 같은 서버에서 두 명령을 다시 실행해 커널 버전을 확인합니다. 아래는 [당시 수정 버전](https://tracker.debian.org/news/1499745/accepted-linux-6176-1-source-into-proposed-updates/)으로 부팅했을 때의 출력 예시입니다. 출력 형식은 데비안 문서를 따랐습니다.
 
 ```console
 $ uname -r

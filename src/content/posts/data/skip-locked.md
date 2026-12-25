@@ -4,13 +4,13 @@ description: "PostgreSQL에서 첫 행이 잠겼을 때 두 번째 작업자가 
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "먼저 잠근 쪽이 상태를 바꾸지 않고 커밋하면 `FOR UPDATE`로 기다리던 쪽도 같은 행을 받습니다."
   - "`FOR UPDATE SKIP LOCKED`는 지금 잠글 수 있는 첫 행을 고르므로 뒤에 있던 작업이 먼저 끝날 수 있습니다."
   - "커밋하면 행 잠금이 풀리므로 대기 중인 행을 고른 트랜잭션에서 처리 중으로 바꾼 뒤 커밋합니다."
 tags: [PostgreSQL, 작업 큐, FOR UPDATE, SKIP LOCKED, 행 잠금]
-needs: [pg-deadlock]
+needs: [pg-deadlock, stock-update]
 next: [tx-outbox, queue-prefetch]
 sources:
   - { t: "PostgreSQL 19, SELECT의 행 잠금과 SKIP LOCKED, LIMIT", u: "https://www.postgresql.org/docs/19/sql-select.html" }
@@ -54,7 +54,7 @@ WHERE status = 'NEW'
 ORDER BY id LIMIT 1 FOR UPDATE;
 ```
 
-A의 조회 결과는 [psql 공식 문서의 CSV 형식](https://www.postgresql.org/docs/19/app-psql.html)을 따른 예시입니다.
+이 글의 출력은 모두 공식 시험 결과와 문서의 동작을 [psql의 CSV 형식](https://www.postgresql.org/docs/19/app-psql.html)으로 옮긴 예시입니다. 근거가 다를 때만 따로 적습니다. 먼저 A의 조회 결과입니다.
 
 ```csv
 id,status
@@ -71,7 +71,7 @@ A에서 상태를 바꾸지 않고 트랜잭션을 끝냅니다.
 COMMIT;
 ```
 
-이때 B에 뜨는 결과입니다. [행 잠금 문서](https://www.postgresql.org/docs/19/explicit-locking.html)의 동작을 psql의 CSV 형식으로 옮긴 예시입니다.
+이때 B에 뜨는 결과입니다. 근거는 [행 잠금 문서](https://www.postgresql.org/docs/19/explicit-locking.html)입니다.
 
 ```csv
 id,status
@@ -80,7 +80,7 @@ id,status
 
 **두 작업자가 서로 다른 시점에 같은 행을 잠갔습니다.** A가 잠금을 풀었을 때도 1번은 여전히 대기 중이었습니다.
 
-만약 A가 1번을 처리 중으로 바꿔 커밋했다면 결과가 달라집니다. PostgreSQL의 기본 설정인 [Read Committed](https://www.postgresql.org/docs/19/transaction-iso.html)에서는 기다리던 B가 바뀐 행에 `WHERE` 조건을 다시 적용합니다. 그러면 1번이 조건에서 빠져 B는 기다린 끝에 2번을 받습니다.
+만약 A가 1번을 처리 중으로 바꿔 커밋했다면 결과가 달라집니다. PostgreSQL의 기본 설정인 [Read Committed](https://www.postgresql.org/docs/19/transaction-iso.html)에서는 기다리던 B가 [바뀐 행에 `WHERE` 조건을 다시 적용합니다](/posts/stock-update/). 그러면 1번이 조건에서 빠져 B는 기다린 끝에 2번을 받습니다.
 
 지금은 상태를 그대로 뒀으니 B가 잠근 행은 1번입니다. B에서 커밋해 잠금을 풉니다.
 
@@ -101,7 +101,7 @@ WHERE status = 'NEW'
 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;
 ```
 
-A는 앞에서처럼 1번을 받습니다. 아래는 [PostgreSQL 공식 시험 결과](https://github.com/postgres/postgres/blob/REL_19_0/src/test/isolation/expected/skip-locked.out#L30-L55)에서 B가 받은 번호와 상태를 psql의 CSV 형식으로 옮긴 예시입니다.
+A는 앞에서처럼 1번을 받습니다. 아래는 [PostgreSQL 공식 시험 결과](https://github.com/postgres/postgres/blob/REL_19_0/src/test/isolation/expected/skip-locked.out#L30-L55)에서 B가 받은 번호와 상태입니다.
 
 ```csv
 id,status
@@ -118,7 +118,7 @@ id,status
 COMMIT;
 ```
 
-B는 아직 2번을 잠그고 있습니다. 같은 B 창에서 `BEGIN` 없이 방금 쓴 조회만 한 번 더 실행합니다.
+B는 아직 2번을 잠그고 있습니다. B의 트랜잭션은 아직 열려 있으므로 `BEGIN`을 다시 입력하지 않고 조회만 실행합니다.
 
 ```sql
 SELECT id, status FROM queue
@@ -126,7 +126,7 @@ WHERE status = 'NEW'
 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;
 ```
 
-같은 공식 시험에서 A가 커밋한 뒤 B가 받은 결과를 CSV 형식으로 옮겼습니다.
+같은 공식 시험에서 A가 커밋한 뒤 B가 받은 결과입니다.
 
 ```csv
 id,status
@@ -177,14 +177,14 @@ WHERE q.id = picked.id
 RETURNING q.id, q.status;
 ```
 
-아래는 A가 `RETURNING`으로 받은 값을 psql의 CSV 형식으로 쓴 예시입니다.
+아래는 A가 `RETURNING`으로 받은 값입니다.
 
 ```csv
 id,status
 1,RUNNING
 ```
 
-A에서 커밋하기 전에 B에서도 위의 `BEGIN`과 `WITH`로 시작하는 갱신 문장을 실행합니다. B는 1번을 건너뜁니다. 다음은 B의 결과를 같은 CSV 형식으로 쓴 예시입니다.
+A에서 커밋하기 전에 B에서도 위의 `BEGIN`과 `WITH`로 시작하는 갱신 문장을 실행합니다. B는 1번을 건너뜁니다. 다음은 B의 결과입니다.
 
 ```csv
 id,status
@@ -198,7 +198,7 @@ COMMIT;
 SELECT id, status FROM queue ORDER BY id;
 ```
 
-아래는 [Read Committed](https://www.postgresql.org/docs/19/transaction-iso.html)에서 B가 보는 값을 psql의 CSV 형식으로 쓴 예시입니다.
+아래는 [Read Committed](https://www.postgresql.org/docs/19/transaction-iso.html)에서 B가 보는 값입니다.
 
 ```csv
 id,status
@@ -237,7 +237,7 @@ WHERE status = 'NEW'
 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;
 ```
 
-두 조회 결과를 psql의 CSV 형식으로 이어 쓴 예시입니다. 마지막 `id,status`가 두 번째 조회의 결과입니다.
+두 조회 결과를 이어 썼습니다. 마지막 `id,status`가 두 번째 조회의 결과입니다.
 
 ```csv
 id,status
@@ -248,7 +248,18 @@ id,status
 
 두 번 다 B가 가져갈 일은 없었지만 이유가 다릅니다. 커밋 전에는 1번이 `NEW`로 보여도 잠겨 있어 건너뛰었습니다. 커밋 후에는 잠금이 풀렸지만 상태가 `RUNNING`이라 `WHERE` 조건에서 빠집니다.
 
-작업자는 `RETURNING`으로 한 건을 받고 **커밋까지 성공한 뒤에** 그 사진을 줄이기 시작합니다.
+작업자는 `RETURNING`으로 한 건을 받고 **커밋까지 성공한 뒤에** 그 사진을 줄이기 시작합니다. 다 줄이면 같은 행의 상태를 `DONE`으로 바꿔 커밋합니다.
+
+작업자가 처리 도중에 꺼지면 그 행은 `RUNNING`으로 남고 아무도 다시 가져가지 않습니다. 그래서 실제 큐에는 맡은 시각을 담을 `picked_at timestamptz` 열을 두고, `RUNNING`으로 바꿀 때 `picked_at = now()`도 함께 적습니다. 맡은 지 오래된 행은 주기적으로 대기 상태로 돌립니다.
+
+```sql
+UPDATE queue SET status = 'NEW', picked_at = NULL
+WHERE status = 'RUNNING' AND picked_at < now() - interval '10 minutes';
+```
+
+예시의 10분은 사진 한 장을 처리하는 가장 긴 시간보다 넉넉하게 잡습니다. 아직 처리 중인 사진을 다른 작업자가 다시 가져갈 수도 있으니, 미리 보기를 저장하는 일은 두 번 실행돼도 결과가 같게 만듭니다.
+
+실습을 마치면 두 창에서 `\q`로 `psql`을 끝내고 `dropdb -h localhost photo_queue_lab`으로 실습용 데이터베이스를 지웁니다.
 
 ## 2번 사진을 먼저 처리해도 될까
 

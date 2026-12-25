@@ -59,7 +59,7 @@ kubelet이 내보낸 `batch`는 `Failed` 상태로 남습니다. Deployment가 �
 
 `evictionHard`에 한 항목만 적으면 기본적으로 나머지는 0이 됩니다. 다섯 항목을 모두 적거나 `mergeDefaultEvictionSettings`를 켭니다.
 
-하드 기준을 밑돌면 바로 축출을 시작합니다. 동시 중단을 제한하는 PDB는 적용하지 않습니다. v1.38.0은 종료 유예 시간으로 `terminationGracePeriodSeconds` 대신 1초를 전달합니다.
+하드 기준을 밑돌면 바로 축출을 시작합니다. 동시 중단을 제한하는 PDB는 적용하지 않습니다. v1.38.0은 종료 유예 시간으로 `terminationGracePeriodSeconds` 대신 1초를 전달합니다. [공식 문서](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/)는 `0s`라고 적었지만 이 글은 소스 값을 따릅니다.
 
 kubelet은 기본적으로 10초마다 확인합니다. 남은 메모리가 기준 미만이면 `MemoryPressure`를 `True`로 보고합니다.
 
@@ -133,7 +133,7 @@ Message:  The node was low on resource: memory.
 | Burstable | 1000 − 1000 × 메모리 요청량 ÷ 노드 메모리 용량, 3~999 사이로 자름 |
 | BestEffort | 1000 |
 
-`batch`는 16GiB 중 1Gi를 요청했습니다. 1000 × 1 ÷ 16은 62.5입니다. kubelet은 정수 나눗셈을 하므로 1000에서 62를 뺍니다.
+`batch`는 16GiB 중 1Gi를 요청했습니다. 1000 × 1 ÷ 16은 62.5입니다. kubelet은 정수 나눗셈을 하므로 1000에서 62를 뺍니다. 노드가 보고한 메모리 용량이 정확히 16GiB라고 가정한 값이며, 실제 용량은 보통 조금 작아 결과가 약간 달라질 수 있습니다.
 
 `batch`가 실행 중일 때 내 PC에서 PID 1의 보정값을 확인합니다. 컨테이너가 별도 PID 네임스페이스를 쓰고 런타임이 계산값을 그대로 적용한 예입니다.
 

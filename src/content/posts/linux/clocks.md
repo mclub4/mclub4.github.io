@@ -4,10 +4,10 @@ description: "5초 타임아웃이 8초로 늘어나는 이유를 리눅스의 �
 category: linux
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "벽시계로 5초 뒤를 마감으로 정하고 기다리다 시계를 한 번에 3초 뒤로 돌리면 마감까지 총 8초가 걸립니다."
-  - "리눅스의 단조 시계인 CLOCK_MONOTONIC으로 재면 같은 상황에서도 절전 시간을 빼고 5초가 걸립니다."
+  - "리눅스의 단조 시계인 CLOCK_MONOTONIC은 시계를 돌려도 영향을 받지 않고 절전 시간은 세지 않습니다. 같은 상황에서 서버가 절전에 들어가지 않았다면 5초 뒤에 끝납니다."
   - "로그에 남길 시각은 벽시계로 읽고, 요청에 걸린 시간과 남은 시간은 단조 시계로 잽니다."
 tags: [타임아웃, 단조 시계, CLOCK_MONOTONIC, NTP, chrony, chronyc]
 needs: [totp-airplane]

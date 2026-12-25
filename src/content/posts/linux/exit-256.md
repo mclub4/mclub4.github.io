@@ -4,15 +4,16 @@ description: "Bash에서 오류 개수를 종료 코드로 쓰면 오류가 256�
 category: linux
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Bash는 `exit 256`을 처리할 때 256의 아래 8비트만 남깁니다. 여덟 자리가 모두 0이라 종료 코드도 성공을 뜻하는 0입니다."
   - "점검 결과를 성공과 실패로만 나눈다면 오류 개수는 로그에 남기고, 오류가 하나라도 있으면 `exit 1`로 끝냅니다."
 tags: [종료 코드, exit, "$?", 셸 스크립트, "137"]
+needs: []
 next: [signals]
 sources:
-  - { t: "Bash 소스: exit 명령 (GitHub 미러)", u: "https://github.com/gnu-mirror-unofficial/bash/blob/master/builtins/exit.def" }
-  - { t: "Bash 소스: get_exitstat() (GitHub 미러)", u: "https://github.com/gnu-mirror-unofficial/bash/blob/master/builtins/common.c" }
+  - { t: "Bash 5.3 소스: exit 명령 (미러, bash-5.3 태그)", u: "https://gitea.psi.ch/pmodules/bash/src/tag/bash-5.3/builtins/exit.def#L143" }
+  - { t: "Bash 5.3 소스: get_exitstat() (미러, bash-5.3 태그)", u: "https://gitea.psi.ch/pmodules/bash/src/tag/bash-5.3/builtins/common.c#L519-L555" }
   - { t: "리눅스 6.12 소스: 프로세스 종료", u: "https://github.com/torvalds/linux/blob/v6.12/kernel/exit.c" }
   - { t: "Linux 매뉴얼: wait(2)", u: "https://man7.org/linux/man-pages/man2/wait.2.html" }
   - { t: "Bash 매뉴얼: 종료 상태", u: "https://man7.org/linux/man-pages/man1/bash.1.html#EXIT_STATUS" }
@@ -98,8 +99,7 @@ $ bash -c 'exit 137'; echo $?
 서버를 점검하는 대신 문제 개수를 직접 넣어 봅니다. `$1`은 스크립트 이름 뒤에 적은 첫 번째 값입니다. 같은 PC의 Bash에서 빈 작업 폴더를 만들고 그 안에 `check.sh`를 저장합니다.
 
 ```bash
-work=$(mktemp -d /tmp/exit-demo.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/exit-demo.XXXXXXXX) && cd "$work" &&
 cat > check.sh <<'EOF'
 errors=$1
 echo "문제 ${errors}개"
@@ -123,3 +123,5 @@ $ bash check.sh 0; echo $?
 ```
 
 첫 줄에는 `문제 256개`가 그대로 찍힙니다. 앞서 `exit 256`을 썼을 때는 종료 코드가 0이었습니다. 이번에는 둘째 줄에 종료 코드 1이 찍힙니다.
+
+확인이 끝나면 같은 셸에서 `cd / && rm -r -- "$work"`로 작업 폴더를 지웁니다.

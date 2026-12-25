@@ -4,7 +4,7 @@ description: "매시 정각에 이전 백업이 아직 돌고 있으면 flock으
 category: linux
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "매시 정각에 백업을 예약하면 cron은 이전 백업이 끝나지 않아도 정각마다 명령을 실행합니다."
   - "한 서버에서 백업할 때마다 `flock -n`으로 같은 로컬 파일을 잠급니다. 백업이 끝날 때까지 잠금을 유지하면 다음 작업은 잠금이 겹칠 때 기다리지 않고 백업을 건너뜁니다."
@@ -14,7 +14,7 @@ needs: [exit-256]
 next: [airflow, backup-restore]
 sources:
   - { t: "Cronie 매뉴얼, crontab(5)의 실행 시각", u: "https://man7.org/linux/man-pages/man5/crontab.5.html" }
-  - { t: "Cronie 소스, 예약한 명령을 별도 프로세스에서 실행하는 부분", u: "https://github.com/cronie-crond/cronie/blob/master/src/do_command.c" }
+  - { t: "Cronie 소스, 예약한 명령을 별도 프로세스에서 실행하는 부분", u: "https://github.com/cronie-crond/cronie/blob/cronie-1.8.0/src/do_command.c" }
   - { t: "util-linux 매뉴얼, flock(1)의 옵션과 종료 코드", u: "https://man7.org/linux/man-pages/man1/flock.1.html" }
   - { t: "리눅스 매뉴얼, flock(2)의 잠금이 풀리는 조건", u: "https://man7.org/linux/man-pages/man2/flock.2.html" }
   - { t: "리눅스 매뉴얼, open(2)으로 연 파일과 경로의 관계", u: "https://man7.org/linux/man-pages/man2/open.2.html" }
@@ -29,8 +29,7 @@ sources:
 잠금을 거는 명령은 util-linux에 들어 있는 `flock`입니다. 기본값은 한 번에 한 작업만 얻을 수 있는 **배타 잠금**입니다. 리눅스 서버에서 새 Bash 터미널을 열고 로컬 파일 시스템에 실습 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d /tmp/backup.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/backup.XXXXXXXX) && cd "$work"
 ```
 
 지금 쓰는 셸이 2시 백업처럼 잠금을 잡아 둡니다. 같은 터미널에서 3시 백업 대신 ‘백업 시작’을 출력하는 명령을 실행합니다.
@@ -150,3 +149,5 @@ $ bash run.sh; echo $?
 $ cat copy.*/sample.txt
 order=42
 ```
+
+실습을 마치면 같은 터미널에서 `cd ~ && rm -r -- "$work"`로 실습 폴더를 지웁니다.

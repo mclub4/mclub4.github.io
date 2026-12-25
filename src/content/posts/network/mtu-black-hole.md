@@ -4,14 +4,14 @@ description: "VPN을 연결한 뒤 SSH에서 긴 출력만 멈춘다면 ping으�
 category: network
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "VPN 터널의 MTU가 1420바이트라면 작은 `ping`은 통해도 쪼갤 수 없는 1500바이트짜리 IPv4 패킷은 막힙니다."
   - "큰 `ping`에 답이 없으면 요청이 상대에게 도착했는지, 상대가 응답을 보냈는지 확인합니다."
   - "서버가 패킷을 줄일 수 있도록 터널 MTU를 확인하고 라우터의 오류(ICMP type 3 code 4)가 서버까지 돌아오게 합니다."
 tags: [MTU, MSS, VPN, ping, ICMP, PMTUD]
 needs: [tcp-handshake]
-next: [nic-rx-path]
+next: [tcpdump-read, traceroute-stars]
 sources:
   - { t: "RFC 792, ICMP 요청과 응답", u: "https://www.rfc-editor.org/rfc/rfc792.html" }
   - { t: "RFC 1191, IPv4 경로 MTU 찾기", u: "https://www.rfc-editor.org/rfc/rfc1191.html" }
@@ -31,7 +31,7 @@ sources:
 리눅스 서버에서 크기를 바꿔 두 번 보냅니다. 아래는 iputils의 `ping` 소스와 [통계 출력 형식](https://raw.githubusercontent.com/iputils/iputils/20240117/ping/ping_common.c)을 따른 예시입니다.
 
 ```console
-$ LC_ALL=C ping -4 -c 1 192.0.2.10
+$ LC_ALL=C ping -4 -n -c 1 192.0.2.10
 PING 192.0.2.10 (192.0.2.10) 56(84) bytes of data.
 ...
 1 packets transmitted, 1 received, 0% packet loss, ...
@@ -125,7 +125,7 @@ msgs:
 
 큰 요청이 도착하지 않았다면 양쪽 VPN 라우터에서 터널 MTU를 확인합니다. 리눅스 라우터에서 WireGuard 인터페이스가 `wg0`이면 `ip link show dev wg0`의 `mtu` 값을 봅니다. 바깥 회선과 똑같이 1500바이트라면 앞의 예에 맞춰 1420바이트로 낮춥니다. 이미 1420바이트라면 또 뺄 필요는 없습니다.
 
-방화벽에서는 `Fragmentation Needed`가 서버까지 돌아오도록 허용합니다. IPv4에서는 이 메시지가 `ICMP type 3 code 4`입니다. `ping` 응답과는 종류가 달라서 방화벽 규칙도 따로 확인합니다.
+방화벽에서는 `Fragmentation Needed`가 서버까지 돌아오도록 허용합니다. IPv4에서는 이 메시지가 `ICMP type 3 code 4`입니다. `ping` 응답과는 종류가 달라서 방화벽 규칙도 따로 확인합니다. IPv6에서는 라우터가 패킷을 쪼개지 않고 [ICMPv6 Packet Too Big(type 2)](https://www.rfc-editor.org/rfc/rfc4443.html#section-3.2)을 보내므로 IPv6 방화벽에서도 이 메시지를 허용합니다.
 
 처음에 응답이 없었던 큰 요청을 서버에서 다시 보냅니다. 아래 예시는 iputils 20240117 소스 코드에 나온 출력 형식에 맞췄습니다.
 
@@ -142,9 +142,9 @@ ping: local error: message too long, mtu=1420
 
 첫 번째 요청에는 `198.51.100.1` 라우터가 보낸 `Frag needed and DF set`이 돌아왔습니다. 이 오류는 다음 구간의 MTU만 알려 줍니다. 이후 경로에 MTU가 더 작은 구간이 있으면 1420바이트로 줄여도 다시 막힐 수 있습니다.
 
-두 번째 요청은 서버 밖으로 나가지 못했습니다. [iputils 20240905](https://github.com/iputils/iputils/blob/20250605/ping/ping_common.c#L403-L406)부터는 `local error` 대신 `ping: sendmsg: Message too long`이 표시됩니다. 서버 커널이 1420바이트 제한을 이미 알고 있다면 첫 요청부터 이 오류가 날 수 있습니다.
+두 번째 요청은 서버 밖으로 나가지 못했습니다. [iputils 20240905](https://github.com/iputils/iputils/blob/20240905/ping/ping_common.c#L402-L405)부터는 `local error` 대신 `ping: sendmsg: Message too long`이 표시됩니다. 서버 커널이 1420바이트 제한을 이미 알고 있다면 첫 요청부터 이 오류가 날 수 있습니다.
 
-방화벽을 당장 바꾸기 어렵다면 라우터에서 MSS를 낮출 수 있습니다. 이를 [MSS clamping](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html)이라고 합니다. 내 컴퓨터가 새 TCP 연결에서 MSS를 1460바이트로 알립니다. 경로 MTU가 1420바이트라면 라우터가 이 값을 `1420 - 40 = 1380`바이트로 낮춰 서버에 전달합니다. 이 방법은 TCP에만 효과가 있습니다.
+방화벽을 당장 바꾸기 어렵다면 라우터에서 MSS를 낮출 수 있습니다. 이를 [MSS clamping](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html)이라고 합니다. 내 컴퓨터가 새 TCP 연결에서 MSS를 1460바이트로 알립니다. 경로 MTU가 1420바이트라면 라우터가 이 값을 `1420 - 40 = 1380`바이트로 낮춰 서버에 전달합니다. 이 방법은 TCP에만 효과가 있습니다. nftables를 쓰는 라우터라면 [nft 매뉴얼](https://git.netfilter.org/nftables/tree/doc/statements.txt?h=v1.1.7)의 `tcp flags syn tcp option maxseg size set rt mtu` 구문으로 경로 MTU에 맞춥니다.
 
 어느 쪽이든 1500바이트짜리 `ping`은 여전히 실패할 수 있습니다. 내 컴퓨터에서 SSH로 새로 접속해 서버에서 같은 목록을 다시 출력합니다. 아래는 [Bash 매뉴얼](https://man7.org/linux/man-pages/man1/bash.1.html)에 따라 `ls`가 성공하면 마지막에 한 줄을 더 찍는 예시입니다.
 

@@ -29,10 +29,9 @@ sources:
 리눅스 PC의 터미널에서 빈 작업 폴더를 만들고 3TiB짜리 이미지를 준비합니다. `truncate`로 크기만 지정하면 디스크 공간은 거의 쓰지 않습니다. 관리자 권한은 필요 없습니다.
 
 ```bash
-work=$(mktemp -d /tmp/gpt-demo.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-export LC_ALL=C
-truncate -s 3T disk.img || exit 1
+work=$(mktemp -d /tmp/gpt-demo.XXXXXXXX) && cd "$work" &&
+export LC_ALL=C &&
+truncate -s 3T disk.img
 ```
 
 `3T`는 1,024를 네 번 곱한 값의 세 배인 3,298,534,883,328바이트입니다.
@@ -70,7 +69,7 @@ rows:
       - { n: 4, t: 섹터 수, tone: orange }
 ```
 
-시작 LBA와 섹터 수는 각각 4바이트(32비트)입니다. 32비트로 표현할 수 있는 가장 큰 수는 2³²−1, 즉 4,294,967,295입니다. 여기에 섹터 크기인 512바이트를 곱하면 경고에 나온 2,199,023,255,040바이트가 됩니다. 2TiB(2⁴¹바이트)보다 512바이트 작은 값입니다. 10의 거듭제곱으로 계산하면 약 2.2TB입니다.
+시작 LBA와 섹터 수는 각각 4바이트(32비트)입니다. 32비트로 표현할 수 있는 가장 큰 수는 2³²−1, 즉 4,294,967,295입니다. 여기에 섹터 크기인 512바이트를 곱하면 경고에 나온 2,199,023,255,040바이트가 됩니다. 2TiB(2⁴¹바이트)보다 512바이트 작은 값으로, 약 2.2TB입니다.
 
 `fdisk`로 MBR 파티션을 만들면 마지막 섹터 번호도 4,294,967,294를 넘을 수 없습니다. 3TiB 디스크라면 뒤쪽 약 1TiB를 쓸 수 없습니다.
 
@@ -78,7 +77,7 @@ rows:
 
 ## GPT는 디스크 앞뒤에 파티션 테이블을 하나씩 둡니다
 
-GPT는 파티션의 시작 LBA와 끝 LBA를 각각 8바이트(64비트)로 기록합니다. 현재 나오는 디스크에는 64비트면 충분합니다.
+GPT는 파티션의 시작 LBA와 끝 LBA를 각각 8바이트(64비트)로 기록합니다.
 
 GPT 헤더에는 파티션 항목의 위치가 적혀 있습니다. 손상 여부를 확인하는 검사 값(CRC32)도 들어 있습니다. 디스크 끝에는 헤더와 파티션 항목의 사본을 둡니다. 앞쪽 테이블이 손상되면 이 사본으로 복구할 수 있습니다.
 
@@ -128,7 +127,7 @@ Disklabel type: gpt
 Disk identifier: ...
 ```
 
-`Disklabel type`이 `gpt`로 바뀌었습니다. 디스크 크기 경고도 사라졌습니다. 마지막 섹터 번호인 6,442,450,943은 32비트로 표현할 수 없지만 GPT의 64비트 칸에는 들어갑니다.
+`Disklabel type`이 `gpt`로 바뀌었고 경고도 사라졌습니다. 마지막 섹터 번호인 6,442,450,943은 32비트로 표현할 수 없지만 GPT의 64비트 칸에는 들어갑니다.
 
 ## UEFI는 파일을, BIOS는 첫 섹터의 코드를 실행합니다
 
@@ -168,7 +167,7 @@ sda    gpt
 
 `PTTYPE`은 `gpt`입니다. `EFI System`으로 표시된 `sda1`이 ESP입니다. 리눅스에서는 FAT 파일 시스템을 `vfat`이라고 부릅니다.
 
-같은 서버에서 `efibootmgr`로 펌웨어의 부팅 항목을 읽습니다. 출력은 [efibootmgr 매뉴얼](https://github.com/rhboot/efibootmgr/blob/18/src/efibootmgr.8.in)의 예와 [efivar 39 소스](https://github.com/rhboot/efivar/blob/39/src/dp-media.c)의 경로 표시 형식을 따랐습니다. efivar 38 이하에서는 `File(...)`의 괄호 안에 파일 경로가 나옵니다.
+같은 서버에서 `efibootmgr`로 펌웨어의 부팅 항목을 읽습니다. 출력은 [efibootmgr 매뉴얼](https://github.com/rhboot/efibootmgr/blob/18/src/efibootmgr.8.in)의 예와 [efivar 소스](https://github.com/rhboot/efivar/blob/39/src/dp-media.c)의 경로 표시 형식을 따랐습니다. 도구 버전에 따라 경로가 `File(...)` 안에 나오기도 합니다.
 
 ```console
 $ sudo efibootmgr
@@ -179,6 +178,12 @@ BootOrder: 0004,0000,0001,0002,0003
 Boot0004* Linux	HD(1,GPT,...)/\EFI\...\shimx64.efi
 ```
 
-`BootOrder`는 부팅 순서이고 `BootCurrent`는 이번에 쓴 항목 번호입니다. 여기서는 `Boot0004` 줄을 봅니다. 이 항목은 GPT 디스크의 1번 파티션에 있는 `.efi` 파일을 가리킵니다.
+`BootOrder`는 부팅 순서이고 `BootCurrent`는 이번에 쓴 항목 번호입니다. 여기서는 `Boot0004` 줄을 봅니다. 이 항목은 GPT 디스크의 1번 파티션에 있는 `.efi` 파일을 가리킵니다. `shimx64.efi`는 Secure Boot를 켠 PC에서 GRUB보다 먼저 실행되는 부트 로더입니다.
 
 BIOS로 부팅한 서버에서 같은 명령을 실행하면 `EFI variables are not supported on this system.` 오류가 뜹니다.
+
+실습을 마쳤으면 이미지를 만든 터미널에서 작업 폴더를 지웁니다.
+
+```bash
+cd / && rm -r "$work"
+```

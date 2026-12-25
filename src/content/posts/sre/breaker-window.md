@@ -4,7 +4,7 @@ description: "배송 조회가 1초에 한 번씩 실패할 때 Resilience4j가 
 category: sre
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Resilience4j는 집계 범위 안의 성공과 실패를 합쳐 최소 호출 수를 채워야 실패율과 느린 호출 비율을 계산합니다."
   - "최근 5초에 최소 10건이 필요한데 1초에 한 건씩만 끝나면, 계속 실패해도 5건밖에 남지 않습니다."
@@ -57,8 +57,7 @@ foot: 최소 호출 수가 10건이고 실패율 기준이 50%면 최근 10초�
 [JDK 21](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/InstantSource.html)과 [JBang](https://www.jbang.dev/documentation/jbang/latest/installation.html)을 준비합니다. JBang은 처음 실행할 때 [`//DEPS`](https://www.jbang.dev/documentation/jbang/latest/script-directives.html)에 적힌 라이브러리를 내려받습니다. 내 PC의 Bash에서 빈 작업 폴더를 만들고 그 안에 파일을 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > Window.java <<'JAVA'
 //DEPS io.github.resilience4j:resilience4j-circuitbreaker:2.4.0
 import io.github.resilience4j.circuitbreaker.*;
@@ -104,7 +103,7 @@ public class Window {
 JAVA
 ```
 
-택배사에 요청을 보내지 않고 `onError`로 실패를 한 건씩 기록합니다. Resilience4j [2.3.0부터](https://github.com/resilience4j/resilience4j/blob/v2.4.0/RELEASENOTES.adoc)는 설정에서 시계를 지정할 수 있습니다. 예제의 시계는 `second`를 1씩 늘릴 때마다 1초씩 갑니다.
+택배사에 요청을 보내지 않고 `onError`로 실패를 한 건씩 기록합니다. Resilience4j [2.3.0부터](https://github.com/resilience4j/resilience4j/blob/v2.4.0/RELEASENOTES.adoc)는 설정에서 시계를 지정할 수 있습니다. 예제의 시계는 `second`를 1씩 늘릴 때마다 1초씩 갑니다. 이 시계는 창을 기본값인 `SYNCHRONIZED` 방식으로 관리할 때만 시간 기준 창에 쓰입니다. `slidingWindowSynchronizationStrategy`를 `LOCK_FREE`로 바꾸면 2.4.0은 [시스템 시계를 씁니다](https://github.com/resilience4j/resilience4j/blob/v2.4.0/resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerMetrics.java#L189-L199).
 
 내 PC의 같은 폴더에서 집계 방식과 크기(`slidingWindowSize`)를 차례로 지정합니다. 아래는 [집계 코드](https://github.com/resilience4j/resilience4j/blob/v2.4.0/resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerMetrics.java)에 따라 계산한 표준 출력 예시입니다.
 
@@ -134,7 +133,7 @@ $ jbang run --quiet Window.java COUNT_BASED 100
 
 다시 빈 기록에서 시작해 배송 조회가 2초에 한 번씩 실패한다고 해 봅니다. 최근 10초에는 5건만 남습니다. 횟수 기준이라면 첫 실패에서 `2 × 9 = 18`초 뒤에 열 번째 실패가 쌓입니다.
 
-조회 간격이 길어져도 최근 결과를 그대로 쓰려면 횟수 기준을 고릅니다. 오래전 실패를 빼고 싶다면 시간 기준을 고릅니다. 이때는 조회가 뜸한 시간대의 기록을 봅니다. 서버마다 서킷 브레이커를 따로 둔다면 서버 한 대가 집계 구간 안에 최소 호출 수를 채우는지 확인합니다.
+조회 간격이 길어져도 최근 결과를 그대로 쓰려면 횟수 기준을 고릅니다. 오래전 실패를 빼고 싶다면 시간 기준을 고릅니다. 이때는 조회가 가장 뜸한 시간대에도 집계 구간 안에 최소 호출 수가 모이는지 확인합니다. 서버마다 서킷 브레이커를 따로 둔다면 서버 한 대가 집계 구간 안에 최소 호출 수를 채우는지 확인합니다.
 
 ## 성공해도 느리면 따로 셉니다
 

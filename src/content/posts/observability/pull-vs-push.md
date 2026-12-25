@@ -4,7 +4,7 @@ description: "대기 중인 작업이 0건일 때와 앱이 응답하지 않을 
 category: observability
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "프로메테우스는 앱에 직접 값을 요청하므로 앱이 알려 준 0과 수집 실패를 구별할 수 있습니다."
   - "수집 대상 목록에 있는 앱은 수집에 성공하면 `up`이 1, 실패하면 0입니다."
@@ -15,9 +15,9 @@ next: [staleness]
 sources:
   - { t: "Prometheus가 수집할 때 기록하는 지표", u: "https://prometheus.io/docs/concepts/jobs_instances/" }
   - { t: "Prometheus 지표의 텍스트 형식", u: "https://prometheus.io/docs/instrumenting/exposition_formats/" }
-  - { t: "Prometheus 수집 설정과 조회 화면", u: "https://prometheus.io/docs/prometheus/latest/getting_started/" }
+  - { t: "Prometheus 수집 설정과 조회 화면", u: "https://prometheus.io/docs/prometheus/3.17/getting_started/" }
   - { t: "Prometheus에서 Pushgateway를 쓰는 경우", u: "https://prometheus.io/docs/practices/pushing/" }
-  - { t: "Pushgateway가 기록하는 마지막 전송 성공 시각", u: "https://github.com/prometheus/pushgateway/blob/v1.11.4/README.md#about-timestamps" }
+  - { t: "Pushgateway가 기록하는 마지막 전송 성공 시각", u: "https://github.com/prometheus/pushgateway/blob/v1.11.5/README.md#about-timestamps" }
 ---
 
 작업 대기 건수 그래프가 한동안 0을 가리킵니다. 잠시 뒤 선이 아예 끊깁니다. 기다리는 작업이 없는 걸까요, 앱이 멈춘 걸까요?
@@ -27,8 +27,7 @@ sources:
 대기 중인 작업을 한 건씩 꺼내 봅니다. Python 3와 `curl`, `grep`이 있는 내 PC의 첫 번째 터미널에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 [앞 글](/posts/metric-types/)의 Python 코드 전체를 이 폴더에 `app.py`로 저장합니다. 내 PC의 첫 번째 터미널에서 앱을 새로 시작합니다.
@@ -81,8 +80,7 @@ msgs:
 그래프가 끊긴 시각에 해당 앱의 `up`부터 확인합니다. 앞의 앱을 수집 대상으로 등록해 봅니다. 내 PC의 두 번째 터미널에서 빈 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 [프로메테우스](https://prometheus.io/download/) 압축을 풀고 실행 파일 `prometheus`만 이 폴더에 넣습니다. 아래 설정을 같은 폴더에 `prometheus.yml`로 저장합니다. 수집 간격은 1분입니다.
@@ -117,13 +115,28 @@ scrape_configs:
 
 예제처럼 앱 주소를 직접 적어도 되고, 쿠버네티스에서 목록을 자동으로 받아 와도 됩니다. 목록에서 앱이 빠지면 프로메테우스는 더는 요청하지 않습니다. 새로 기록할 실패도 없어 `up`이 0인 대상만 찾으면 이런 앱은 놓칩니다.
 
-같은 앱이 1분마다 먼저 값을 보낸다고 해 봅니다. 이 방식을 **push**라고 합니다. 프로메테우스가 앱에 직접 요청하지 않으면 이 앱의 `up`은 생기지 않습니다. 대신 마지막으로 값을 받은 시각과 전송 주기를 봅니다. 마지막 수신 후 1분이 지나도 새 값이 없으면 앱과 전송 경로를 확인합니다.
+같은 앱이 1분마다 먼저 값을 보낸다고 해 봅니다. 이 방식을 **push**라고 합니다. 프로메테우스가 앱에 직접 요청하지 않으면 이 앱의 `up`은 생기지 않습니다. 대신 마지막으로 값을 받은 시각과 전송 주기를 봅니다. 전송이 조금만 늦어도 알림이 울리지 않도록, 마지막 수신 후 전송 주기의 두세 배(여기서는 2~3분)가 지나도 새 값이 없을 때 앱과 전송 경로를 확인합니다.
 
 ## 다음 수집 전에 작업이 끝나면 어떨까
 
 매일 새벽 서비스 전체의 주문을 5초 만에 집계하는 프로그램이 있습니다. 이렇게 정해진 일을 한꺼번에 처리하고 끝나는 작업을 배치 작업이라고 합니다. 1분마다 수집하면 두 요청 사이에 집계가 끝나 한 번도 값을 읽지 못할 수 있습니다.
 
 이 집계는 특정 서버에 묶이지 않습니다. 이럴 때는 집계 프로그램이 성공할 때마다 그 시각을 Pushgateway에 보냅니다. Pushgateway는 이 값을 맡아 두고 프로메테우스가 요청할 때 돌려주는 프로그램입니다.
+
+[Pushgateway README](https://github.com/prometheus/pushgateway/blob/v1.11.5/README.md)의 `curl --data-binary` 예를 따르면, 집계 프로그램은 성공한 뒤 다음 명령으로 지금 시각을 보냅니다. 주소는 README의 예시 주소이고 지표 이름은 이 글에서 정한 것입니다.
+
+```bash
+echo "orders_batch_last_success_timestamp_seconds $(date +%s)" |
+  curl --data-binary @- http://pushgateway.example.org:9091/metrics/job/orders_batch
+```
+
+`date +%s`는 지금 시각을 초 단위 숫자로 찍고, `--data-binary @-`는 앞 명령의 출력을 그대로 요청 본문으로 보냅니다.
+
+매일 한 번 도는 작업이라면 한 시간 여유를 두어 마지막 성공 뒤 25시간(90,000초)이 지났을 때 알림을 겁니다.
+
+```promql
+time() - orders_batch_last_success_timestamp_seconds > 90000
+```
 
 ```compare
 title: 주문 집계를 하루 건너뛰면 무엇이 달라질까

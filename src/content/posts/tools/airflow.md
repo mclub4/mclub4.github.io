@@ -4,14 +4,14 @@ description: "새벽 2시에 시작한 주문 수집이 늦어져도 집계가 �
 category: tools
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "작업이 서른 개라도 서로 기다릴 일이 없다면 cron으로 충분합니다."
   - "Airflow에서는 기본적으로 바로 앞에 연결된 작업이 모두 성공해야 다음 작업이 시작됩니다."
   - "집계만 실패했고 수집 결과가 남아 있다면 해당 실행에서 집계만 골라 다시 돌릴 수 있습니다."
 tags: [Airflow, cron, DAG, 재시도, backfill, XCom]
-needs: []
-next: [kafka, retry-storm]
+needs: [timer-lock]
+next: [job-retry, retry-storm]
 sources:
   - { t: "POSIX: crontab", u: "https://www.man7.org/linux/man-pages/man1/crontab.1p.html" }
   - { t: "Apache Airflow 3.4.1: Pythonic Dags with the TaskFlow API", u: "https://airflow.apache.org/docs/apache-airflow/3.4.1/tutorial/taskflow.html" }
@@ -29,8 +29,7 @@ sources:
 내 리눅스 PC의 Bash에서 빈 작업 폴더를 만듭니다. 폴더 생성이나 이동에 실패하면 멈춥니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 같은 셸에서 주문 번호를 적기 전과 후에 줄 수를 셉니다. 출력은 [wc(1) 매뉴얼](https://man7.org/linux/man-pages/man1/wc.1.html)의 형식을 따른 예시입니다.
@@ -129,7 +128,7 @@ daily_orders()
 
 `schedule`에는 한국 시각으로 새벽 2시만 남았습니다. `catchup=False`로 두면 처음 켰을 때 밀린 작업 중 가장 최근 것만 실행합니다.
 
-이 설정에서 Airflow가 `collect`에 넘기는 `data_interval_end`는 예약 시각입니다. 한국 시각으로 바꾼 뒤 하루를 빼면 집계할 날짜인 `day`가 됩니다. 실제 수집 코드에서는 `day`에 해당하는 주문만 조회합니다.
+이 설정에서 Airflow가 `collect`에 넘기는 `data_interval_end`는 예약 시각입니다. Airflow 3의 기본값(`create_cron_data_intervals = False`)에서는 cron 문자열을 CronTriggerTimetable로 처리합니다. 그래서 구간의 시작과 끝이 모두 예약 시각입니다. 한국 시각으로 바꾼 뒤 하루를 빼면 집계할 날짜인 `day`가 됩니다. 실제 수집 코드에서는 `day`에 해당하는 주문만 조회합니다.
 
 Airflow는 파일을 읽을 때 `count(collect())`를 보고 두 태스크를 잇습니다. 실제로 날짜와 주문 목록을 `count`에 넘기는 시점은 `collect`가 성공한 뒤입니다.
 
@@ -159,7 +158,7 @@ DAG의 `Code` 탭에 수정한 줄이 보이면 `Grid`에서 실패한 `count`�
 
 두 번째 시도의 `Logs`에서 주문 날짜와 건수를 확인합니다. 예를 들어 한국 시각으로 2026년 12월 11일 새벽 2시에 실행한 작업을 보겠습니다. 며칠 뒤 다시 돌려도 12월 10일 주문을 셉니다. 주문이 두 건이므로 `print`는 [태스크 로그](https://airflow.apache.org/docs/apache-airflow/3.4.1/administration-and-deployment/logging-monitoring/logging-tasks.html)에 `2026-12-10 2`를 남깁니다.
 
-기본 로컬 폴더에서는 수정한 파일을 씁니다. [GitDagBundle](https://airflow.apache.org/docs/apache-airflow/3.4.1/administration-and-deployment/dag-bundles.html)로 버전을 관리하면 기본적으로 그 작업을 실행할 때 기록한 버전을 씁니다. 최신 버전을 쓰려면 Clear 창에서 `Run with latest bundle version`이 켜져 있는지 확인합니다. 3.1.0에서 이 옵션을 실험 기능으로 도입했습니다. 3.2.0부터는 `[core] rerun_with_latest_version`으로 기본값을 바꿀 수 있습니다.
+기본 로컬 폴더에서는 수정한 파일을 씁니다. [GitDagBundle](https://airflow.apache.org/docs/apache-airflow/3.4.1/administration-and-deployment/dag-bundles.html)로 버전을 관리하면 기본적으로 그 작업을 실행할 때 기록한 버전을 씁니다. 최신 버전을 쓰려면 Clear 창에서 `Run with latest bundle version`이 켜져 있는지 확인합니다. 3.3.0부터는 `[core] rerun_with_latest_version`으로 이 확인란의 기본값을 바꿀 수 있습니다. 이 값을 비워 두면 Clear는 원래 버전을, backfill은 최신 버전을 씁니다.
 
 지난주 내내 환불 건을 빠뜨렸다면 [backfill](https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/backfill.html)로 날짜 범위를 정해 다시 실행합니다. 이 예에서는 주문일 다음 날 새벽 2시(한국 시각)를 기준으로 범위를 잡습니다. 성공한 실행도 포함하려면 `All Runs`를 고릅니다. 그날 합계가 이미 있으면 새 값으로 바꿉니다. 그래야 두 번 돌려도 중복으로 더하지 않습니다.
 

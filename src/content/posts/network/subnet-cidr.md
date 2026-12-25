@@ -4,7 +4,7 @@ description: "새 서버에 줄 IP를 고르면서 /24에서 쓸 수 있는 주�
 category: network
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "IPv4 `/24`에는 주소가 256개 있습니다. 장비 간 호환성을 위해 첫 주소를 비워 두고 끝 주소를 브로드캐스트용으로 쓰면 254개가 남습니다."
   - "게이트웨이에 주소 하나를 주고 나머지를 서버에 하나씩 주면 최대 253대까지 넣을 수 있습니다."
@@ -104,12 +104,12 @@ value: 192.0.2.0/24
 
 다른 대역으로 데이터를 전달해 주는 장비를 게이트웨이라고 합니다. 이 예에서는 게이트웨이가 이 대역의 주소를 하나 씁니다.
 
-기존 리눅스 서버에서 `ip route`를 실행하면 목적지별로 데이터를 어디로 보낼지 적어 둔 라우팅 표가 나옵니다. 아래는 [Ubuntu 문서](https://documentation.ubuntu.com/core/explanation/system-snaps/network-manager/how-to-guides/routing-tables/)의 주소와 랜카드 이름을 앞의 예시에 맞춘 출력입니다.
+기존 리눅스 서버에서 `ip route`를 실행하면 목적지별로 데이터를 어디로 보낼지 적어 둔 라우팅 표가 나옵니다. 아래는 [Ubuntu Server 문서](https://ubuntu.com/server/docs/explanation/networking/configuring-networks/)의 출력에서 주소와 랜카드 이름을 앞의 예시에 맞춘 것입니다. 이 서버는 장비에 주소를 자동으로 나눠 주는 DHCP 서버에서 주소를 받았습니다.
 
 ```console
 $ ip route
-default via 192.0.2.1 dev enp1s0 proto static metric 600
-192.0.2.0/24 dev enp1s0 proto kernel scope link src 192.0.2.73 metric 600
+default via 192.0.2.1 dev enp1s0 proto dhcp src 192.0.2.73 metric 100
+192.0.2.0/24 dev enp1s0 proto kernel scope link src 192.0.2.73
 ...
 ```
 
@@ -117,7 +117,7 @@ default via 192.0.2.1 dev enp1s0 proto static metric 600
 
 목적지에 맞는 경로가 따로 없으면 첫 줄의 `default`를 따릅니다. `via 192.0.2.1`이니 먼저 `.1`로 보냅니다. 이 주소가 게이트웨이 몫입니다.
 
-게이트웨이 몫을 빼면 253개가 남습니다. 서버에 하나씩 주면 최대 253대까지 넣을 수 있습니다. 이 중 `.73`만 쓰고 있다면 252개가 남습니다. 주소 목록에서 `.74`를 확인합니다. 쓰는 장비도 예약한 장비도 없다면 새 서버에 줄 수 있습니다.
+게이트웨이 몫을 빼면 253개가 남습니다. 서버에 하나씩 주면 최대 253대까지 넣을 수 있습니다. 이 중 `.73`만 쓰고 있다면 252개가 남습니다. 주소 목록에서 `.74`를 확인합니다. 같은 대역의 서버에서 `ping -c 1 192.0.2.74`에 답이 없는지도 봅니다. 방화벽이 `ping`을 막는 장비도 있으니 DHCP 서버의 할당 범위와 예약 목록에 `.74`가 없는지 함께 확인합니다. 쓰는 장비도 예약한 장비도 없다면 새 서버에 줄 수 있습니다.
 
 > [!WARNING]
 > 클라우드에서는 예약 주소부터 확인합니다. AWS의 가상 네트워크인 [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html)의 일반 IPv4 서브넷은 앞 네 주소와 마지막 주소를 예약합니다. `/24`라면 `.4`부터 `.254`까지 251개가 남습니다. 게이트웨이 주소도 이미 빠져 있습니다. 직접 보유한 IPv4 대역을 AWS로 가져오는 경우(BYOIP)는 예외입니다.

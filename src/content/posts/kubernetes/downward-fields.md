@@ -4,7 +4,7 @@ description: "파드 UID를 로그에 남기고, 메모리 한도를 두 배로 
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Downward API는 앱에 파드 조회 권한을 주지 않고도 파드 정보를 전달합니다."
   - "파드 이름과 UID는 `fieldRef`로, 컨테이너의 메모리 한도는 `resourceFieldRef`로 고릅니다."
@@ -39,7 +39,7 @@ server=web/a6501da1-0447-4262-98eb-c03d4002222e env_MiB=64 file_MiB=64
 
 같은 파드 안에서는 어느 컨테이너에서 읽어도 파드 이름과 UID가 같습니다. `fieldRef` 아래의 `fieldPath`에 읽을 항목의 경로를 적습니다. 이름은 `metadata.name`, UID는 `metadata.uid`입니다.
 
-메모리 한도는 컨테이너마다 다를 수 있습니다. `resourceFieldRef`에서는 컨테이너 이름과 읽을 항목을 고릅니다. [요청량과 한도](/posts/requests-limits/) 중 한도를 읽으려면 `resource`에 `limits.memory`를 적습니다. 컨테이너에 메모리 한도를 정하지 않으면 kubelet은 그 자리에 [노드의 할당 가능량](https://kubernetes.io/docs/concepts/workloads/pods/downward-api/#fallback-information-for-resource-limits)을 넣습니다. 이 값으로 힙 크기를 정하는 앱은 노드 메모리 전체를 쓰려 할 수 있으니 한도도 함께 정합니다.
+메모리 한도는 컨테이너마다 다를 수 있습니다. `resourceFieldRef`에서는 컨테이너 이름과 읽을 항목을 고릅니다. [요청량과 한도](/posts/requests-limits/) 중 한도를 읽으려면 `resource`에 `limits.memory`를 적습니다. 컨테이너에 메모리 한도를 정하지 않으면 노드에서 파드를 관리하는 kubelet은 그 자리에 [노드의 할당 가능량](https://kubernetes.io/docs/concepts/workloads/pods/downward-api/#fallback-information-for-resource-limits)을 넣습니다. 이 값으로 힙 크기를 정하는 앱은 노드 메모리 전체를 쓰려 할 수 있으니 한도도 함께 정합니다.
 
 실습에는 리눅스 노드가 있는 [쿠버네티스 v1.38.0](https://kubernetes.io/releases/1.38/) 시험 클러스터를 씁니다. 내 PC의 `kubectl`도 같은 버전으로 준비하고 실습용 네임스페이스에 연결합니다. `kubectl`을 쓰는 계정에는 그곳에서 파드를 만들고 조회하고 지울 권한이 필요합니다. 파드 로그를 읽고 자원을 변경할 권한도 필요합니다.
 
@@ -103,7 +103,7 @@ YAML
 
 `automountServiceAccountToken: false`로 [API 인증용 토큰을 자동으로 넣지 않게](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/) 했습니다. 파드가 뜨면 내 PC에서 `kubectl logs --tail=1 web`을 실행합니다. 로그에 나온 UID를 적어 두고 두 숫자가 모두 64인지 봅니다.
 
-## 같은 한도인데 한쪽에만 app을 적습니다
+## 볼륨에서는 컨테이너 이름을 꼭 적습니다
 
 `env`에서 `containerName`을 생략하면 [이 환경 변수를 받는 컨테이너](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/kubelet/kubelet_pods.go#L1096-L1102)인 `app`의 메모리 한도를 씁니다.
 
@@ -127,9 +127,19 @@ panels:
       - mountPath와 합친 경로 | /etc/podinfo/mem_limit
 ```
 
-## 64Mi가 왜 67108864로 찍힐까
+## divisor를 빼면 67108864가 찍힙니다
 
-공식 환경 변수 예제에서는 메모리 한도를 바이트로 읽습니다. 설정에 적은 `64Mi`는 64MiB입니다. 1MiB가 1,048,576바이트이므로 64 × 1,048,576 = 67,108,864바이트입니다.
+[공식 환경 변수 예제](https://kubernetes.io/docs/tasks/inject-data-application/environment-variable-expose-pod-information/)는 한도가 `64Mi`인 컨테이너에서 `divisor` 없이 메모리 한도를 읽습니다.
+
+```yaml
+        - name: MY_MEM_LIMIT
+          valueFrom:
+            resourceFieldRef:
+              containerName: test-container
+              resource: limits.memory
+```
+
+예제의 `printenv`가 찍는 마지막 값은 `67108864`입니다. 설정에 적은 `64Mi`는 64MiB입니다. 1MiB가 1,048,576바이트이므로 64 × 1,048,576 = 67,108,864바이트입니다.
 
 한도를 얼마로 나눌지 정하는 항목이 `divisor`입니다. 메모리에서 생략하면 기본값은 1바이트입니다. 앞의 `web` 파드에서는 양쪽 다 `1Mi`로 나눴습니다. 그래서 단위 없이 `64`만 나옵니다.
 
@@ -167,9 +177,9 @@ $ kubectl logs --tail=1 web
 server=web/a6501da1-0447-4262-98eb-c03d4002222e env_MiB=64 file_MiB=128
 ```
 
-환경 변수는 컨테이너를 시작할 때 정해져서 **다시 읽어도 64**입니다. 노드에서 파드를 관리하는 프로그램을 kubelet이라고 합니다. kubelet은 새 파일을 만들고 기존 경로가 그 파일을 가리키게 바꿉니다. 스크립트가 다음번에 `cat`으로 그 경로를 열면 128을 읽습니다.
+환경 변수는 컨테이너를 시작할 때 정해져서 **다시 읽어도 64**입니다. kubelet은 새 파일을 만들고 기존 경로가 그 파일을 가리키게 바꿉니다. 스크립트가 다음번에 `cat`으로 그 경로를 열면 128을 읽습니다.
 
 > [!WARNING]
-> 볼륨에서 파일 하나만 골라 `subPath`로 연결하면 갱신을 받지 못합니다. 실행 중에 새 한도가 필요하면 예제처럼 폴더째 연결하고 앱에서 파일을 다시 엽니다.
+> 볼륨에서 파일 하나만 골라 `subPath`로 연결하면 갱신을 받지 못합니다([ConfigMap 글](/posts/configmap-reload/)에서 같은 동작을 확인합니다). 실행 중에 새 한도가 필요하면 예제처럼 폴더째 연결하고 앱에서 파일을 다시 엽니다.
 
 실습을 마치면 내 PC의 같은 터미널에서 `kubectl get pod web -o yaml`로 UID를 확인합니다. 실습 때 기록한 UID와 같을 때만 같은 터미널에서 `kubectl delete pod web`으로 지웁니다.

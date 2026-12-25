@@ -11,7 +11,7 @@ tldr:
   - "StatefulSet의 `serviceName`에 헤드리스 Service 이름을 지정하면 파드마다 고유한 DNS 이름이 생깁니다."
 tags: [헤드리스 Service, clusterIP None, DNS, StatefulSet, CoreDNS, publishNotReadyAddresses]
 needs: [cluster-ip]
-next: [grpc-lb, stateful-claim]
+next: [grpc-lb, stateful-claim, coredns-ndots]
 sources:
   - { t: "쿠버네티스 공식 문서, 헤드리스 Service", u: "https://kubernetes.io/docs/concepts/services-networking/service/#headless-services" }
   - { t: "쿠버네티스 DNS 명세 1.26.8, 헤드리스 Service의 레코드", u: "https://github.com/kubernetes/dns/blob/1.26.8/docs/specification.md#24---records-for-a-headless-service" }
@@ -61,7 +61,7 @@ web-headless   None
 
 DNS는 이름으로 IP 주소를 찾는 시스템입니다. 여기서는 CoreDNS가 DNS 서버입니다. 이름과 IPv4 주소 하나를 짝지은 항목을 A 레코드라고 합니다.
 
-내 PC에서 `kubectl exec`로 `client` 파드 안의 `dig`를 실행합니다. `+search`를 쓰면 `dig`가 파드의 DNS 검색 목록에 따라 짧은 이름 뒤에 도메인을 붙입니다.
+내 PC에서 `kubectl exec`로 `client` 파드 안의 `dig`를 실행합니다. `+search`를 쓰면 `dig`가 파드의 [DNS 검색 목록](/posts/coredns-ndots/)에 따라 짧은 이름 뒤에 도메인을 붙입니다.
 
 `default` 네임스페이스와 기본 도메인 `cluster.local`을 가정했습니다. 쿠버네티스 DNS 명세의 응답 형식에 문서용 주소를 넣은 예시입니다.
 
@@ -96,11 +96,11 @@ panels:
 
 `web`의 80번 포트로 새 연결이 들어오면 노드가 파드를 고릅니다. [kube-proxy가 설정한 규칙](/posts/cluster-ip/)에 따라 요청을 그 파드의 9376번 포트로 보냅니다.
 
-`web-headless`에는 이런 규칙이 없습니다. 클라이언트가 파드의 9376번 포트에 직접 연결합니다. 세 파드에 각각 연결할 수도 있습니다.
+`web-headless`에는 이런 규칙이 없습니다. 클라이언트가 파드의 9376번 포트에 직접 연결합니다. 세 파드에 각각 연결할 수도 있습니다. `web-headless`의 80번 포트로 접속하면 파드가 그 포트를 열지 않았으므로 연결이 거부됩니다.
 
 ## 준비된 파드만 조회할 수 있을까요
 
-기본 설정에서는 그렇습니다. 쿠버네티스는 `readinessProbe` 같은 검사로 파드가 요청을 받을 준비가 됐는지 확인합니다.
+기본 설정에서는 그렇습니다. 쿠버네티스는 [`readinessProbe`](/posts/probes/) 같은 검사로 파드가 요청을 받을 준비가 됐는지 확인합니다.
 
 DNS 명세에 따르면 준비된 파드의 IPv4 주소마다 A 레코드가 하나씩 생깁니다. 준비된 파드가 없을 때는 ‘이름이 없다’는 뜻의 `NXDOMAIN` 응답을 권장합니다.
 
@@ -108,7 +108,7 @@ DNS 명세에 따르면 준비된 파드의 IPv4 주소마다 A 레코드가 하
 
 ## StatefulSet 파드는 이름으로 찾습니다
 
-StatefulSet은 기본적으로 파드에 0, 1, 2처럼 번호를 붙입니다. `serviceName`에 이 파드들을 고르는 헤드리스 Service의 이름을 적습니다. 기본 도메인에서 파드의 DNS 이름은 `파드이름.Service이름.네임스페이스.svc.cluster.local`입니다.
+StatefulSet은 파드마다 고정된 이름과 저장 공간을 주는 컨트롤러입니다. 기본적으로 파드에 0, 1, 2처럼 번호를 붙입니다. `serviceName`에 이 파드들을 고르는 헤드리스 Service의 이름을 적습니다. 기본 도메인에서 파드의 DNS 이름은 `파드이름.Service이름.네임스페이스.svc.cluster.local`입니다.
 
 [파드별 저장 공간을 다룬 글](/posts/stateful-claim/)의 StatefulSet `db`와 Service `db-net`을 예로 들겠습니다. `default` 네임스페이스에서 두 파드가 모두 준비됐다고 가정합니다.
 
@@ -126,7 +126,7 @@ foot: 세 이름 모두 뒤에 .default.svc.cluster.local이 붙습니다.
 
 `db-0`을 다른 노드에 다시 만들면 IP가 바뀔 수 있습니다. 그래도 `db-0.db-net`이라는 이름은 그대로입니다.
 
-클라이언트가 파드 생성 전에 받은 `NXDOMAIN` 응답을 저장해 뒀다고 해 보겠습니다. 그러면 파드가 준비된 뒤에도 몇 초간 조회에 실패할 수 있습니다. 이 실습에서 CoreDNS는 `cluster.local`의 `NXDOMAIN` 응답을 저장하지 않습니다.
+kubeadm 기본 설정의 CoreDNS는 `cache` 플러그인에서 `cluster.local`의 성공 응답과 `NXDOMAIN` 응답을 저장하지 않습니다. 그래서 남는 것은 클라이언트 쪽 캐시입니다. 클라이언트가 파드 생성 전에 받은 `NXDOMAIN`을 저장했다면, 이 설정에서는 [`ttl` 값을 따르는](https://github.com/coredns/coredns/blob/v1.15.0/plugin/kubernetes/kubernetes.go#L718-L719) 최대 30초 동안 조회에 실패할 수 있습니다.
 
 ## 처음 받은 IP만 쓰면 어떻게 될까요
 
@@ -138,3 +138,9 @@ foot: 세 이름 모두 뒤에 .default.svc.cluster.local이 붙습니다.
 
 > [!WARNING]
 > 일반 Service의 `clusterIP`만 `None`으로 바꿀 수는 없습니다. 이 필드는 Service 유형을 `ExternalName`으로 바꾸거나 그 반대로 바꿀 때만 수정할 수 있습니다. 헤드리스 Service가 필요하면 다른 이름으로 만듭니다.
+
+실습을 마치면 처음에 고른 클러스터와 네임스페이스가 맞는지 다시 확인하고 내 PC에서 만든 자원을 지웁니다.
+
+```bash
+kubectl delete deployment/web service/web service/web-headless pod/client
+```

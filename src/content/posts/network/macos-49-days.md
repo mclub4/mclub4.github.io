@@ -11,7 +11,7 @@ tldr:
   - "애플은 macOS 26.4에서 시각을 비교하는 코드를 고쳤습니다."
 tags: [macOS, TCP, TIME_WAIT, 임시 포트, 오버플로, XNU]
 needs: [time-wait]
-next: [exit-256]
+next: [accept-queue]
 sources:
   - { t: "Photon의 맥 두 대 실험과 TIME_WAIT 측정 기록", u: "https://photon.codes/blog/we-found-a-ticking-time-bomb-in-macos-tcp-networking" }
   - { t: "macOS 26.3의 TCP 시계 갱신 코드", u: "https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.81.4/bsd/netinet/tcp_subr.c#L3834-L3862" }

@@ -4,7 +4,7 @@ description: "부팅 메시지를 보려고 quiet를 뺄 때 Ubuntu는 왜 메�
 category: linux
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "GRUB을 쓰는 Ubuntu 데스크톱에서는 `update-grub`이 커널별 메뉴 항목을 한 파일에 모아 씁니다."
   - "Fedora Workstation의 기본 BLS 구성에서는 GRUB이 부팅할 때 커널별 파일을 읽어 메뉴를 만듭니다."
@@ -123,13 +123,13 @@ options root=UUID=... ro ... rhgb quiet
 
 로그인한 PC에서 처음과 같은 명령을 실행합니다. 앞의 예에서 두 옵션을 모두 뺐다면 아무 줄도 나오지 않습니다.
 
-```console
-$ tr ' ' '\n' < /proc/cmdline | grep -Ex 'quiet|splash|rhgb'
+```bash
+tr ' ' '\n' < /proc/cmdline | grep -Ex 'quiet|splash|rhgb'
 ```
 
 ## 다음 부팅에도 메시지를 보려면
 
-**Ubuntu PC**에서는 `sudoedit /etc/default/grub`으로 파일을 엽니다. 아래는 일반 부팅 옵션의 설정 예시입니다. 이렇게 적혀 있다면 따옴표 안의 두 단어만 지웁니다.
+**Ubuntu PC**에서는 먼저 `grep -r GRUB_CMDLINE_LINUX_DEFAULT /etc/default/grub /etc/default/grub.d/`로 이 변수를 정하는 파일을 모두 찾습니다. [클라우드 이미지처럼](https://bugs.launchpad.net/cloud-images/+bug/1812752) `grub.d` 아래 파일이 같은 변수를 다시 정하면 그 파일의 값이 쓰입니다. 그런 파일이 있으면 그 파일을, 없으면 `/etc/default/grub`을 `sudoedit`로 엽니다. 아래는 일반 부팅 옵션의 설정 예시입니다. 이렇게 적혀 있다면 따옴표 안의 두 단어만 지웁니다.
 
 ```bash
 GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"
@@ -150,8 +150,8 @@ sudo grubby --update-kernel="/boot/vmlinuz-$(uname -r)" --remove-args="rhgb quie
 
 설정을 저장해도 지금 실행 중인 커널의 `/proc/cmdline`은 바뀌지 않습니다. 이번에는 메뉴를 편집하지 않고 바꾼 커널로 다시 부팅합니다. 로그인한 PC에서 처음과 같은 명령을 실행합니다. 앞의 예처럼 두 옵션이 모두 빠졌다면 이번에도 아무 줄도 나오지 않습니다.
 
-```console
-$ tr ' ' '\n' < /proc/cmdline | grep -Ex 'quiet|splash|rhgb'
+```bash
+tr ' ' '\n' < /proc/cmdline | grep -Ex 'quiet|splash|rhgb'
 ```
 
 ## 새 커널로 부팅이 안 된다면

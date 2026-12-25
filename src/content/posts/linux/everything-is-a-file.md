@@ -1,10 +1,10 @@
 ---
-title: "리눅스는 소켓까지 파일처럼 다룬다"
+title: "로그 하나만 열었는데 왜 Too many open files일까"
 description: "로그 파일 하나만 열었는데도 Too many open files가 뜨는 이유를 /proc에서 찾아봅니다."
 category: linux
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "파일 디스크립터(fd)는 프로세스가 열린 파일이나 소켓 등을 가리킬 때 쓰는 번호입니다."
   - "웹 서버가 소프트 한도보다 작은 번호를 다 쓰면 새 TCP 연결을 받는 `accept()`가 `Too many open files`로 실패합니다."
@@ -29,8 +29,7 @@ sources:
 파이썬 3이 설치된 리눅스 시험 서버에서 터미널을 두 개 엽니다. 첫 번째 터미널의 Bash에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 첫 번째 터미널에서 `ulimit -n`으로 한도가 16 이상인지 확인합니다. 방금 만든 폴더에 아래 코드를 `demo.py`로 저장합니다.
@@ -139,6 +138,8 @@ $ ls /proc/"$pid"/fd | wc -l
 
 `EMFILE`은 처음에 본 `Too many open files`입니다. 로그 파일을 닫으니 새 소켓이 방금 빈 3번을 받습니다.
 
+프로그램이 끝나면 첫 번째 터미널에서 `cd / && rm -r -- "$work"`로 작업 폴더를 지웁니다.
+
 ```bits
 title: 소프트 한도가 8일 때 3번 자리가 바뀌는 과정
 rows:
@@ -183,7 +184,9 @@ $ ps -C nginx -o pid,args
 
 소켓이 많다면 접속자가 빠져나간 뒤에 다시 세어 봅니다. 연결이 줄어도 소켓 수가 계속 늘면 프로그램에서 오류를 처리하는 부분을 살펴봅니다. 예를 들어 요청을 처리하다가 실패하면 소켓을 닫는 코드를 건너뛸 수 있습니다. 닫지 않고 남겨 둔다면 한도를 올려도 다시 찹니다.
 
-정상적인 접속만으로 한도에 닿는다면 로그와 파이프에 쓸 번호까지 더해 한도를 잡습니다. systemd는 서비스를 시작할 때 `[Service]`의 `LimitNOFILE=` 설정을 적용합니다. 설정을 바꿨다면 새 워커의 PID로 같은 `grep`을 실행해 첫 번째 숫자가 원하는 값인지 확인합니다.
+정상적인 접속만으로 한도에 닿는다면 로그와 파이프에 쓸 번호까지 더해 한도를 잡습니다. systemd는 서비스를 시작할 때 `[Service]`의 `LimitNOFILE=` 설정을 적용합니다. 바꾼 뒤에는 `sudo systemctl daemon-reload`로 설정을 다시 읽히고 서비스를 재시작해야 새 한도로 시작합니다.
+
+nginx라면 먼저 설정 파일에 [`worker_rlimit_nofile`](https://nginx.org/en/docs/ngx_core_module.html#worker_rlimit_nofile)이 있는지 봅니다. 이 지시어가 있으면 워커의 한도는 systemd 값이 아니라 이 값입니다. 공식 문서는 마스터 프로세스를 재시작하지 않고 워커의 한도를 올릴 때 쓴다고 설명합니다. 고친 뒤 `sudo nginx -t`로 문법을 검사하고 `sudo systemctl reload nginx`로 새 워커를 띄웁니다. 어느 쪽을 바꿨든 새 워커의 PID로 같은 `grep`을 실행해 첫 번째 숫자가 원하는 값인지 확인합니다.
 
 > [!WARNING]
 > 소프트 한도를 1024보다 높이기 전에 프로그램과 라이브러리가 1024번 이상의 fd를 처리할 수 있는지 확인합니다. 리눅스에서 [glibc의 `select()`](https://man7.org/linux/man-pages/man2/select.2.html)로 감시할 수 있는 번호는 0부터 1023까지입니다.

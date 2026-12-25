@@ -4,14 +4,14 @@ description: "세 번째 조각까지 왔는데도 ACK가 그대로인 이유와
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "TCP의 누적 ACK는 빈틈없이 받은 마지막 바이트의 다음 번호를 알립니다."
   - "SACK을 쓰면 빈 구간 뒤에 도착한 바이트의 범위도 알릴 수 있습니다."
   - "보낸 쪽은 중복 ACK나 전송 시각을 근거로 손실을 판단하면 타이머가 만료되기 전에도 다시 보냅니다."
 tags: [TCP, 누적 ACK, SACK, 재전송, RACK, RTO]
 needs: [tcp-handshake]
-next: [mtu-black-hole, nic-rx-path]
+next: [mtu-black-hole, nic-rx-path, nagle-delayed-ack]
 sources:
   - { t: "RFC 9293 §3.4, 바이트의 순서 번호와 누적 ACK", u: "https://www.rfc-editor.org/rfc/rfc9293.html#section-3.4" }
   - { t: "RFC 2018, SACK 블록의 양 끝과 수신자의 응답", u: "https://www.rfc-editor.org/rfc/rfc2018.html" }
@@ -33,8 +33,7 @@ sources:
 내 리눅스 PC의 Bash에서 빈 작업 폴더를 만들고 모형을 저장합니다.
 
 ```bash
-work=$(mktemp -d /tmp/tcp-loss.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/tcp-loss.XXXXXXXX) && cd "$work" &&
 cat > ack.py <<'PY'
 import sys
 
@@ -105,7 +104,7 @@ seq=17  ACK=5  SACK=[9,21)  읽기 가능=ABCD
 
 맨 위의 `ACK=5`는 4번까지 받았다고 처음 알리는 답입니다. 다음 세 줄에서는 ACK 번호가 그대로인데 SACK 블록은 네 바이트씩 길어집니다. 여기서는 같은 ACK 번호로 새 구간의 도착을 알리는 답을 중복 ACK로 셉니다. `ACK=5`가 네 번 왔으니 **중복은 세 번**입니다.
 
-누적 ACK 번호가 바뀌지 않은 채 중복 ACK가 세 번 오면 서버는 5번부터 다시 보냅니다. 재전송 타이머가 만료될 때까지 기다리지 않습니다. 이게 RFC 5681에서 정한 빠른 재전송 방식입니다.
+누적 ACK 번호가 바뀌지 않은 채 중복 ACK가 세 번 오면 서버는 5번부터 다시 보냅니다. 재전송 타이머가 만료될 때까지 기다리지 않습니다. 이게 RFC 5681에서 정한 빠른 재전송 방식입니다. 리눅스는 [`tcp_recovery` 기본값 1](https://docs.kernel.org/6.12/networking/ip-sysctl.html)로 아래의 RACK을 켜 두므로, 실제 서버에서는 시간 기준 판정이 먼저 일어날 수 있습니다.
 
 ## 세 번째 조각이 끝이라면
 
@@ -113,7 +112,7 @@ seq=17  ACK=5  SACK=[9,21)  읽기 가능=ABCD
 
 RACK은 이때 **두 번째 조각을 보낸 뒤 흐른 시간**으로 손실을 판단하는 방식입니다. 서버는 조각마다 보낸 시각을 기록해 둡니다. 세 번째 조각을 보내고 SACK을 받기까지 걸린 시간이 왕복 시간(RTT)입니다. 여기에 도착 순서가 뒤바뀔 때를 대비해 여유 시간을 더합니다.
 
-계산하기 쉽게 왕복 시간을 20ms, 여유 시간을 5ms로 잡아 봅니다. 두 번째 조각을 보낸 시각이 0ms입니다.
+계산하기 쉽게 왕복 시간을 20ms로 잡습니다. 여유 시간은 [RFC 8985](https://www.rfc-editor.org/rfc/rfc8985.html)의 기본값대로 최소 RTT의 4분의 1인 5ms입니다. 두 번째 조각을 보낸 시각이 0ms입니다.
 
 ```spans
 title: RACK이 두 번째 조각의 손실을 판단하는 예
@@ -151,3 +150,5 @@ seq=5  ACK=13  SACK=-  읽기 가능=ABCDEFGHIJKL
 마지막 줄에서 ACK가 5에서 13으로 건너뜁니다. 보관해 둔 `IJKL`까지 앞과 이어져서 다운로드 프로그램은 `EFGHIJKL`을 마저 읽을 수 있습니다.
 
 서버에서 기록한 패킷을 볼 때는 먼저 TCP 연결 하나를 고릅니다. 그 안에서 5~8번을 처음 보낸 시각과 다시 보낸 시각을 찾습니다. 두 시각의 차이가 재전송까지 걸린 시간입니다. 그 뒤에 돌아온 `ACK=13`은 내 컴퓨터가 12번까지 빠짐없이 받았다는 뜻입니다.
+
+패킷을 기록하지 않았다면 서버에서 연결별 통계부터 봅니다. 내 컴퓨터의 주소가 `192.0.2.10`이라면 `ss -ti dst 192.0.2.10`은 그 주소로 가는 연결마다 TCP 내부 값을 한 줄 더 찍습니다. [ss 소스](https://github.com/iproute2/iproute2/blob/v7.4.0/misc/ss.c#L2713-L2720)에 따르면 재전송이 있었던 연결에는 `retrans:지금/누적`이, SACK으로 확인된 조각이 있으면 `sacked:`가 붙습니다. 서버 전체의 재전송 수는 `nstat -az TcpRetransSegs`로 봅니다. 같은 명령을 시간을 두고 두 번 실행해 값이 얼마나 늘었는지 비교합니다.

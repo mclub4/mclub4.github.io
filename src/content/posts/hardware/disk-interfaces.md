@@ -58,19 +58,23 @@ root:
     - t: 메인보드 SATA 컨트롤러
       d: "AHCI, `sata`"
       children: [{ t: sda, d: SATA HDD }]
-    - t: SAS HBA 또는 RAID
+    - t: SAS HBA
       d: PCIe 카드
       tone: blue
       children:
         - t: 백플레인
           d: 앞면 디스크 칸
           children: [{ t: sdb, d: SAS HDD }, { t: sdc, d: SATA SSD }]
+    - t: RAID 컨트롤러
+      d: "`megaraid_sas`"
+      tone: orange
+      children: [{ t: sdd, d: 디스크 여러 개를 묶은 논리 디스크 }]
     - t: nvme0n1
       d: PCIe x4로 바로
       tone: green
 ```
 
-서버 앞면의 디스크 칸 뒤에는 백플레인이라는 기판이 있습니다. `sdb`와 `sdc`는 이 기판에 꽂혀 있습니다. 이 기판과 SAS HBA 또는 RAID 컨트롤러를 케이블로 연결합니다.
+서버 앞면의 디스크 칸 뒤에는 백플레인이라는 기판이 있습니다. `sdb`와 `sdc`는 이 기판에 꽂혀 있습니다. 이 기판과 SAS HBA 또는 RAID 컨트롤러를 케이블로 연결합니다. `sdd`는 따로 꽂은 RAID 컨트롤러가 내놓은 논리 디스크라서, 그 뒤의 실제 디스크는 운영체제에 보이지 않습니다.
 
 HBA(Host Bus Adapter)는 서버와 디스크 사이에서 명령을 전달하는 카드입니다. HBA를 쓰면 운영체제에서 디스크가 하나씩 따로 보입니다. RAID 컨트롤러로 여러 디스크를 묶으면 논리 디스크 하나가 보입니다.
 
@@ -109,7 +113,7 @@ foot: 인코딩과 명령 처리에 쓰는 몫을 빼기 전의 값입니다.
 
 SAS 컨트롤러는 두 종류의 디스크에 모두 명령을 보낼 수 있습니다. SCSI 명령은 SSP로, SATA 명령은 STP로 전달합니다. SSP와 STP는 SAS 규격에서 정한 통신 방식입니다.
 
-리눅스의 [SAS 계층](https://docs.kernel.org/6.12/scsi/libsas.html)인 libsas를 쓰는 드라이버는 SAS 디스크를 SCSI 계층에 등록합니다. SATA 디스크는 ATA 장치를 관리하는 libata에 등록합니다. `mpt3sas`처럼 카드 펌웨어가 SCSI 명령을 ATA 명령으로 바꿔 주는 드라이버는 libata를 쓰지 않습니다.
+리눅스의 [SAS 계층](https://docs.kernel.org/6.12/scsi/libsas.html)인 libsas를 쓰는 드라이버는 SAS 디스크를 SCSI 계층에 등록합니다. SATA 디스크는 ATA 장치를 관리하는 libata에 등록합니다. `mpt3sas`처럼 카드 펌웨어가 SCSI 명령을 ATA 명령으로 바꿔 주는 드라이버는 libata를 쓰지 않습니다. 어느 쪽이든 SAS 방식으로 등록하므로, 앞 절의 `sdc`처럼 SAS HBA 뒤의 SATA SSD도 `TRAN`이 `sas`로 나옵니다.
 
 ```compare
 title: 디스크와 컨트롤러를 바꿔 꽂으면

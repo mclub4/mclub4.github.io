@@ -4,14 +4,14 @@ description: "Bash가 같은 이름의 실행 파일 두 개 중 어느 쪽을 �
 category: linux
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "정기 작업의 검색 경로(`PATH`)에 설치 폴더가 빠지면 터미널에서 되던 명령도 `command not found`로 끝날 수 있습니다."
   - "기본 설정의 Bash는 실행 파일을 찾을 때 기억해 둔 경로가 없으면 `PATH`를 앞에서부터 검색합니다."
   - "정기 작업에 실행 파일 경로를 `/`부터 적으면 셸은 `PATH`를 검색하지 않습니다."
 tags: [Bash, PATH, command not found, type, hash, 정기 작업]
 needs: [first-commands]
-next: [package-owner, systemd-service]
+next: [package-owner, systemd-service, dynamic-linking]
 sources:
   - { t: "GNU Bash 매뉴얼, Command Search and Execution", u: "https://www.gnu.org/software/bash/manual/html_node/Command-Search-and-Execution.html" }
   - { t: "Bash 매뉴얼, type과 hash 내장 명령", u: "https://man7.org/linux/man-pages/man1/bash.1.html" }
@@ -26,18 +26,17 @@ sources:
 
 Bash는 명령을 읽고 실행하는 셸입니다. 리눅스 터미널에서 실습용 Bash를 하나 엽니다. `--norc`로 개인 설정 파일을 건너뛰고 `HISTFILE`을 비워 명령 기록을 파일에 남기지 않습니다. 실습이 끝나면 이 창에서 `exit`를 쳐서 원래 셸로 돌아갑니다.
 
-```console
-$ env -i PATH=/usr/bin:/bin HISTFILE= bash --norc
+```bash
+env -i PATH=/usr/bin:/bin HISTFILE= bash --norc
 ```
 
 새 Bash에서 임시 폴더를 만들고 그 경로를 `work`에 담습니다. 그 안에 `old`와 `new` 두 폴더를 만들고 양쪽에 `day-report`를 하나씩 둡니다. 어느 파일이 실행됐는지 알 수 있게 폴더 이름을 출력하도록 했습니다. 우선 `old` 쪽에만 `chmod +x`로 실행 권한을 줍니다.
 
 ```bash
-work=$(mktemp -d /tmp/path.XXXXXX) || exit 1
-cd "$work" || exit 1
-mkdir old new || exit 1
-printf '%s\n' '#!/bin/sh' 'echo old' > old/day-report
-printf '%s\n' '#!/bin/sh' 'echo new' > new/day-report
+work=$(mktemp -d /tmp/path.XXXXXX) && cd "$work" &&
+mkdir old new &&
+printf '%s\n' '#!/bin/sh' 'echo old' > old/day-report &&
+printf '%s\n' '#!/bin/sh' 'echo new' > new/day-report &&
 chmod +x old/day-report
 ```
 
@@ -65,7 +64,7 @@ bash: line 1: day-report: command not found
 
 오류 바로 위에 찍힌 폴더는 `/usr/bin`과 `/bin`뿐입니다. 파일은 그대로 있지만 이번 Bash는 `old`를 들여다보지 않았습니다.
 
-정해진 시각에 작업을 시작하는 프로그램을 스케줄러라고 합니다. 터미널에서 `PATH`를 바꿔도 스케줄러가 시작하는 작업에는 그 값이 적용되지 않습니다. Ubuntu 24.04의 cron을 예로 들어 봅니다. 작업 목록(crontab)에 `PATH`를 따로 적지 않으면 cron은 작업에 `/usr/bin:/bin`만 넘깁니다. **정기 작업으로 실행하는 Bash 스크립트**에서 실패한 명령 바로 앞에 `echo "$PATH"`를 넣어 봅니다. 작업 기록에 찍힌 값과 터미널에서 본 값을 비교해 설치 폴더가 빠졌는지 확인합니다.
+정해진 시각에 작업을 시작하는 프로그램을 스케줄러라고 합니다. 터미널에서 `PATH`를 바꿔도 스케줄러가 시작하는 작업에는 그 값이 적용되지 않습니다. Ubuntu 26.04의 cron(패키지 3.0pl1-200ubuntu1)을 예로 들어 봅니다. 작업 목록(crontab)에 `PATH`를 따로 적지 않으면 cron은 작업에 [소스에 정한](https://salsa.debian.org/debian/cron/-/blob/debian/3.0pl1-200/entry.c#L259-L261) `/usr/bin:/bin`만 넘깁니다. **정기 작업으로 실행하는 Bash 스크립트**에서 실패한 명령 바로 앞에 `echo "$PATH"`를 넣어 봅니다. 작업 기록에 찍힌 값과 터미널에서 본 값을 비교해 설치 폴더가 빠졌는지 확인합니다.
 
 ## 파일을 찾기 전에 확인하는 두 가지
 
@@ -136,7 +135,7 @@ $ hash -t day-report
 /tmp/path.abc123/new/day-report
 ```
 
-`PATH`에 값을 다시 넣어도 Bash는 기억한 경로를 지웁니다. 실습용 Bash에서 두 폴더의 순서를 바꿔 봅니다.
+`PATH`에 값을 다시 넣으면 Bash는 기억해 둔 경로를 모두 지웁니다. 실습용 Bash에서 두 폴더의 순서를 바꿔 봅니다.
 
 ```console
 $ PATH="$work/old:$work/new:/usr/bin:/bin"
@@ -167,3 +166,29 @@ $ env -i PATH="$work/new:/usr/bin:/bin" bash -c 'echo "$PATH"; day-report'
 /tmp/path.abc123/new:/usr/bin:/bin
 new
 ```
+
+실습이 끝나면 실습용 Bash에서 `cd / && rm -r -- "$work"`로 임시 폴더를 지우고 `exit`를 칩니다.
+
+## crontab에 적는 줄
+
+실제 서버에서는 터미널에서 먼저 프로그램이 설치된 경로를 찾습니다. `command -v`는 지금 셸이 실행할 경로를 한 줄로 알려 줍니다. 함수로 나오면 위의 `unset -f`부터 봅니다. 아래 경로는 `/usr/local/bin`에 설치한 경우의 예입니다.
+
+```console
+$ command -v day-report
+/usr/local/bin/day-report
+```
+
+`crontab -e`로 작업 목록을 열고 두 방법 중 하나만 적습니다. 두 예 모두 매일 새벽 2시에 실행합니다. 첫째는 절대 경로를 적는 방법입니다.
+
+```text
+0 2 * * * /usr/local/bin/day-report
+```
+
+둘째는 `PATH`를 정하고 이름으로 부르는 방법입니다. `PATH=` 줄은 그 아래에 적은 모든 작업에 적용됩니다.
+
+```text
+PATH=/usr/local/bin:/usr/bin:/bin
+0 2 * * * day-report
+```
+
+[crontab(5)](https://manpages.debian.org/trixie/cron/crontab.5.en.html)에 따르면 이 줄에서는 `$PATH` 같은 변수를 풀어 주지 않습니다. 그래서 필요한 폴더를 모두 그대로 적습니다. 저장한 뒤 다음 실행의 작업 기록에 `command not found`가 다시 나오지 않는지 봅니다.

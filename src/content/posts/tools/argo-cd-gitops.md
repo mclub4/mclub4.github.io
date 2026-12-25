@@ -4,7 +4,7 @@ description: "Argo CD가 Git에서 운영 설정을 가져오는 과정과 Synce
 category: tools
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "GitOps에서는 원하는 운영 설정을 Git에 적어 둡니다."
   - "자동 동기화를 켜면 Argo CD가 Git에서 바뀐 설정을 가져와 클러스터에 적용합니다."
@@ -29,9 +29,9 @@ sources:
 내 PC의 리눅스 셸에서 Git 2.28 이상으로 연습용 저장소를 만듭니다. 이미지 이름 끝의 태그를 `blue`에서 `green`으로 바꾼 뒤 설명 파일도 추가합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-git init -q -b main || exit 1
+work=$(mktemp -d) && cd "$work" && (
+set -e
+git init -q -b main
 git config --local user.name app
 git config --local user.email app@example.com
 mkdir -p prod/web
@@ -59,6 +59,7 @@ git commit -qm '웹 이미지 교체' -- prod/web/deploy.yaml
 printf 'web\n' > README.md
 git add README.md
 git commit -qm '설명 추가'
+)
 ```
 
 커밋 번호와 시각은 실행할 때마다 달라질 수 있습니다. 내 PC의 같은 셸에서 최근 커밋 두 개를 봅니다. 설정 파일을 마지막으로 고친 커밋 번호를 `change`에 담아 변경 내용을 확인합니다.
@@ -185,7 +186,7 @@ $ git show HEAD:prod/web/deploy.yaml | grep image:
 
 이때 `selfHeal`까지 켜 두면 Argo CD가 파드 수를 다시 3개로 줄일 수 있습니다. 부하가 여전하면 HPA가 또 늘립니다.
 
-처음부터 HPA에 맡길 때는 Deployment 파일에 `spec.replicas`를 적지 않습니다. 이미 운영 중인 파일에서 갑자기 빼면 파드 수가 잠시 기본값인 1로 줄 수 있습니다.
+처음부터 HPA에 맡길 때는 Deployment 파일에 `spec.replicas`를 적지 않습니다. 이미 운영 중인 파일에서 갑자기 빼면 파드 수가 잠시 기본값인 1로 줄 수 있습니다. [쿠버네티스 문서](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/#migrating-deployments-and-statefulsets-to-horizontal-autoscaling)가 apply 방식별로 이를 피하는 순서를 안내합니다.
 
 파일을 당장 고치기 어렵다면 앞의 Application에 두 설정을 추가합니다. `spec`에서 관련 부분만 옮겼습니다.
 
@@ -227,6 +228,6 @@ $ git show HEAD:prod/web/deploy.yaml | grep image:
           image: example.com/web:blue
 ```
 
-내 저장소의 이미지 설정은 `blue`로 돌아왔습니다. 설명 파일은 그대로 남고 취소한 기록이 하나 더 생겼습니다.
+` Date:`는 원래 커밋이 아니라 취소 커밋을 만든 시각입니다. 내 저장소의 이미지 설정은 `blue`로 돌아왔습니다. 설명 파일은 그대로 남고 취소한 기록이 하나 더 생겼습니다.
 
 실제 배포에서는 취소 커밋이 원격 저장소의 `main`에 들어가야 합니다. 기본 설정에서 Argo CD는 2~3분마다 Git을 확인합니다. 자동 동기화가 끝나면 내 PC에서 `argocd app history web`을 다시 실행합니다. `REVISION`에 취소 커밋 번호가 보이는지 살피고 주문이 다시 성공하는지 확인합니다.

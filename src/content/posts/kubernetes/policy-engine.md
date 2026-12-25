@@ -92,6 +92,13 @@ YAML
 
 바인딩의 적용 범위는 팀 네임스페이스로 한정합니다. 처음에는 규칙을 어긴 요청도 허용합니다. `Warn`은 요청한 사람에게 경고를 보내고 `Audit`은 위반 내용을 감사 로그에 기록합니다. 감사 로그를 남기려면 API 서버에서 감사 정책을 켜야 합니다.
 
+시험할 `search` 네임스페이스를 만들고 바인딩이 고를 라벨을 붙입니다. 같은 이름이 이미 있으면 첫 줄에서 멈춥니다. 그때는 누가 쓰는지 확인하고 그곳에서는 실습하지 않습니다.
+
+```bash
+kubectl create namespace search &&
+kubectl label namespace search example.com/tenant=true
+```
+
 내 PC에서 앞서 사용한 셸로 바인딩을 만듭니다.
 
 ```bash
@@ -109,7 +116,7 @@ spec:
 YAML
 ```
 
-`search` 네임스페이스에는 `example.com/tenant: "true"` 라벨이 붙어 있습니다. 내 PC에서 태그가 없는 이미지로 이 네임스페이스에 파드 생성을 요청해 봅니다. `--dry-run=server`를 지정하면 API 서버가 요청을 검사하되 파드를 저장하지 않습니다. 아래 출력은 [경고 문구](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/apiserver/pkg/admission/plugin/policy/validating/dispatcher.go#L250-L256)를 바탕으로 작성한 예시입니다. 긴 줄은 나눴습니다.
+내 PC에서 태그가 없는 이미지로 이 네임스페이스에 파드 생성을 요청해 봅니다. `--dry-run=server`를 지정하면 API 서버가 요청을 검사하되 파드를 저장하지 않습니다. 아래 출력은 [경고 문구](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/apiserver/pkg/admission/plugin/policy/validating/dispatcher.go#L250-L256)를 바탕으로 작성한 예시입니다. 긴 줄은 나눴습니다.
 
 ```console
 $ kubectl run web -n search --dry-run=server --labels=team=search \
@@ -119,9 +126,9 @@ with binding 'pod-rules-teams': images must have a tag or digest
 pod/web created (server dry run)
 ```
 
-경고가 나와도 요청은 통과합니다. 감사 로그에는 [`validation.policy.admission.k8s.io/validation_failure`](https://kubernetes.io/docs/reference/labels-annotations-taints/audit-annotations/#validation-policy-admission-k8s-io-validation-failure) 주석이 붙습니다. 주석 값에서 `policy`, `binding`, `expressionIndex`를 확인하면 규칙별로 위반 건수를 셀 수 있습니다.
+경고가 나와도 요청은 통과합니다. 감사 로그에는 [`validation.policy.admission.k8s.io/validation_failure`](https://kubernetes.io/docs/reference/labels-annotations-taints/audit-annotations/#validation-policy-admission-k8s-io-validation-failure) 주석이 붙고, 값의 `policy`, `binding`, `expressionIndex`로 규칙별 위반 건수를 셉니다.
 
-VAP는 이미 실행 중인 파드를 다시 검사하지 않습니다. 새로 배포하거나 노드를 교체하면서 파드를 다시 만들 때 비로소 검사합니다. 따라서 각 팀이 적어도 한 번씩 배포할 때까지 감사 로그를 살펴봅니다.
+VAP는 실행 중인 파드를 다시 검사하지 않고, 파드를 새로 만들 때만 검사합니다. 각 팀이 한 번씩 배포할 때까지 감사 로그를 봅니다.
 
 ```flow
 title: 규칙을 켜는 순서
@@ -158,7 +165,7 @@ pod/web created (server dry run)
 
 ## 검사 서버가 응답하지 않으면 요청은 어떻게 될까요?
 
-VAP는 API 서버 안에서 CEL 식을 계산하므로 네트워크로 별도 검사 서버를 호출하지 않습니다. 오류가 났을 때 요청을 어떻게 처리할지 정하는 설정이 `failurePolicy`입니다. VAP에서는 CEL 식을 계산하다가 오류가 나거나 정책 설정이 잘못됐을 때만 이 설정을 씁니다.
+VAP는 API 서버 안에서 CEL 식을 계산하므로 별도 검사 서버를 호출하지 않습니다. 오류가 난 요청의 처리를 정하는 `failurePolicy`도 VAP에서는 식 계산 오류나 잘못된 정책 설정에만 쓰입니다.
 
 API 서버는 Kyverno와 Gatekeeper를 [웹훅](/posts/admission-webhook/)으로 호출합니다. 정책 엔진 파드가 응답하지 않을 때도 `failurePolicy`에 따라 요청을 허용하거나 거절합니다.
 
@@ -192,7 +199,7 @@ foot: 엔진이 VAP를 만들어 둔 규칙은 엔진 파드가 멈춰도 API �
 
 ## 웹훅 엔진은 언제 필요할까요?
 
-기존 자원을 주기적으로 다시 검사하고 그 결과를 `PolicyReport`에 남기려면 웹훅 엔진이 필요합니다. [Kyverno 문서의 비교표](https://kyverno.io/docs/policy-types/validating-policy/#comparison-with-validatingadmissionpolicy)를 보면 VAP가 지원하지 않는 기능이 더 있습니다.
+기존 자원을 주기적으로 다시 검사하려면 웹훅 엔진이 필요합니다. 결과는 Kyverno가 `PolicyReport`에, Gatekeeper가 [Constraint의 `status`](https://github.com/open-policy-agent/gatekeeper/blob/v3.24.0/website/docs/audit.md#constraint-status)에 남깁니다. [Kyverno 문서의 비교표](https://kyverno.io/docs/policy-types/validating-policy/#comparison-with-validatingadmissionpolicy)를 보면 VAP가 지원하지 않는 기능이 더 있습니다.
 
 - 다른 자원이나 외부 API 조회
 - Kyverno의 `ImageValidatingPolicy`를 이용한 이미지 서명 검증
@@ -200,13 +207,18 @@ foot: 엔진이 VAP를 만들어 둔 규칙은 엔진 파드가 멈춰도 API �
 - 명령줄 도구(CLI)로 규칙 단위 테스트 실행
 - 파드 규칙을 바탕으로 Deployment 같은 상위 자원의 규칙을 자동으로 생성하는 기능(`autogen`)
 
-이 기능이 필요 없다면 엔진은 관리할 것만 늘립니다. 웹훅 엔진을 추가하면 새 리소스 종류를 정의하는 CRD와 컨트롤러 파드, 웹훅 설정을 관리해야 합니다. 엔진 버전을 올릴 때는 이번처럼 `ClusterPolicy`를 새 형식으로 옮겨야 할 수도 있습니다.
-
-규칙이 늘면 검사 비용도 늘어납니다. 요청이 들어올 때마다 적용 범위에 해당하는 정책을 모두 평가하기 때문입니다. CEL 식마다 [계산 비용 한도](https://kubernetes.io/docs/reference/using-api/cel/#resource-constraints)도 있습니다.
+이 기능이 필요 없다면 엔진은 관리할 CRD와 컨트롤러 파드, 웹훅 설정만 늘립니다. 엔진을 올릴 때 이번처럼 정책을 새 형식으로 옮겨야 할 수도 있습니다. VAP도 요청마다 범위에 드는 정책을 모두 평가하고, CEL 식마다 [계산 비용 한도](https://kubernetes.io/docs/reference/using-api/cel/#resource-constraints)가 있습니다.
 
 웹훅 엔진과 VAP를 함께 쓸 수도 있습니다. Kyverno의 `ValidatingPolicy`에서 `autogen.validatingAdmissionPolicy.enabled: true`를 설정하면 Kyverno가 같은 규칙으로 VAP를 만듭니다. 그러면 API 서버가 생성 요청을 검사하고 Kyverno가 보고서 작성과 테스트를 맡습니다.
 
 다만 같은 정책에서 `autogen.podControllers`도 설정하면 Kyverno는 VAP를 만들지 않습니다. Gatekeeper v3.24.0도 CEL로 작성한 `ConstraintTemplate`에서 VAP를 [기본으로 만듭니다](https://github.com/open-policy-agent/gatekeeper/blob/v3.24.0/website/docs/validating-admission-policy.md).
 
 > [!WARNING]
-> 바인딩의 적용 범위에 `kube-system`이나 정책 엔진의 네임스페이스가 포함돼 있으면 `Deny`로 바꿀 때 시스템 파드 생성도 막힐 수 있습니다. 처음부터 바인딩의 `namespaceSelector`로 적용 범위를 좁혀 둡니다.
+> 바인딩의 적용 범위에 `kube-system`이나 정책 엔진의 네임스페이스가 포함돼 있으면 `Deny`로 바꿀 때 시스템 파드 생성도 막힐 수 있습니다. 처음부터 바인딩의 `namespaceSelector`로 적용 범위를 좁혀 두고, 문제가 생기면 아래 명령으로 바로 되돌립니다.
+
+```bash
+kubectl patch validatingadmissionpolicybinding pod-rules-teams \
+  --type=merge -p '{"spec":{"validationActions":["Warn","Audit"]}}'
+```
+
+시험을 마치면 `kubectl delete validatingadmissionpolicybinding pod-rules-teams`, `kubectl delete validatingadmissionpolicy pod-rules`, `kubectl delete namespace search` 순서로 지웁니다.

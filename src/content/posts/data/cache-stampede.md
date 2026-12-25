@@ -4,7 +4,7 @@ description: "인기 상품 하나에 몰린 DB 조회를 Go singleflight로 합
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "캐시 적중률이 높아도 인기 상품의 캐시가 빈 사이에 요청마다 원본을 읽으면 DB에 같은 조회가 몰립니다."
   - "Go의 singleflight는 같은 키의 동시 조회를 Group 안에서만 합치므로 서버마다 Group을 두면 서버별로 한 번씩 조회할 수 있습니다."
@@ -71,8 +71,7 @@ Go의 `singleflight` 패키지는 진행 중인 함수 호출을 키별로 기�
 먼저 두 요청이 각자 `Group`을 만들게 해 봅니다. [Go 1.27.5](https://go.dev/doc/devel/release)가 설치된 내 PC에서 새 Bash 셸을 엽니다. 빈 작업 폴더를 만들고 [`go.mod`](https://go.dev/ref/mod#go-mod-file)에 `singleflight`가 들어 있는 모듈의 버전을 적습니다. 마지막 명령은 인터넷에서 이 모듈을 내려받습니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > go.mod <<'EOF'
 module example.com/mug
 
@@ -155,6 +154,6 @@ DB 조회
 
 두 서버가 머그잔 요청을 50건씩 받습니다. 어느 쪽도 캐시를 채우기 전에 양쪽 다 DB 조회를 시작합니다. 각 서버에서 나머지 49건이 그 조회를 기다리면 DB 조회는 두 서버를 합쳐 `1 + 1 = 2`건입니다.
 
-서버마다 한 건씩만 보내도 DB가 버겁다면 여러 서버가 함께 쓰는 캐시에서 순서를 정할 수 있습니다. [페이스북 논문 3.2.1절](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf#page=4)에 나온 캐시 서버는 같은 키를 [채울 권한](/posts/cache-stale-fill/)을 한 앱에 주면 잠시 다른 앱에는 주지 않았습니다. 권한을 받지 못한 앱은 조금 기다렸다가 캐시를 다시 읽었습니다.
+서버마다 한 건씩만 보내도 DB가 버겁다면 여러 서버가 함께 쓰는 캐시에서 순서를 정할 수 있습니다. [USENIX NSDI 2013 논문 3.2.1절](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf#page=4)에 나온 캐시 서버는 같은 키를 [채울 권한](/posts/cache-stale-fill/)을 한 앱에 주면 잠시 다른 앱에는 주지 않았습니다. 권한을 받지 못한 앱은 조금 기다렸다가 캐시를 다시 읽었습니다. Redis에서는 `SET NX`로 권한을 나타내는 키를 한 앱만 만들게 합니다. 이 키를 지울 때 생기는 문제는 [redis-unlock](/posts/redis-unlock/)에서 다룹니다.
 
 연구진은 조회가 자주 몰리는 키들을 골라 일주일 동안 조사했습니다. 이 키들이 캐시에 없을 때 발생한 DB 조회만 셌습니다. 캐시를 채울 권한을 따로 두지 않았을 때는 가장 바쁜 순간에 초당 17,000건이 몰렸습니다. 권한을 제한했을 때는 최고치가 초당 1,300건으로 줄었습니다.

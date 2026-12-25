@@ -11,7 +11,7 @@ tldr:
   - "OWASP는 새 서비스에 Argon2id를 권합니다. 리눅스의 /etc/shadow에서 비밀번호 칸이 $y$로 시작하면 yescrypt로 만든 해시입니다."
 tags: [비밀번호, 해시, 솔트, Argon2id, yescrypt, /etc/shadow]
 needs: []
-next: [jwt-verify]
+next: [ldap-bind-search, totp-airplane]
 sources:
   - { t: "OWASP Password Storage Cheat Sheet", u: "https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html" }
   - { t: "libxcrypt 4.5.2, crypt(5) 해시 형식과 방식 목록", u: "https://github.com/besser82/libxcrypt/blob/v4.5.2/doc/crypt.5" }

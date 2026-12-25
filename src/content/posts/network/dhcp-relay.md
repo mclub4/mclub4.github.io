@@ -4,7 +4,7 @@ description: "릴레이가 DHCP 요청에 적어 보낸 주소를 따라가며, 
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "새 장비와 같은 VLAN에 있는 DHCP 릴레이가 브로드캐스트를 받아 다른 VLAN의 DHCP 서버로 요청을 보냅니다."
   - "이 예에서 DHCP 서버는 릴레이 주소(`giaddr`)가 속한 서브넷의 주소 풀에서 새 IP를 고르고 릴레이로 답을 보냅니다."
@@ -32,10 +32,10 @@ sources:
 
 여기서는 스위치가 VLAN 10에서 요청을 받아 DHCP 서버에 대신 보내 줍니다. 이 기능을 DHCP 릴레이라고 합니다. 스위치에서 VLAN 10과 IP 패킷을 주고받는 가상 인터페이스를 `Vlan10`이라고 합니다.
 
-Cisco Catalyst 9300의 관리 콘솔에서 `#` 표시 뒤에 다음 명령을 입력합니다. [Cisco의 조회 화면](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/217429-troubleshoot-slow-or-intermittent-dhcp-o.html) 형식에 맞춰 [릴레이 설정 예시](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-switch/221717-troubleshoot-dhcp-on-catalyst-9000-switc.html)의 주소를 바꿨습니다.
+리눅스 셸이 아니라 Cisco Catalyst 9300의 관리 콘솔에서 `switch#` 프롬프트 뒤에 다음 명령을 입력합니다. [Cisco의 조회 화면](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/217429-troubleshoot-slow-or-intermittent-dhcp-o.html) 형식에 맞춰 [릴레이 설정 예시](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-switch/221717-troubleshoot-dhcp-on-catalyst-9000-switc.html)의 주소를 바꿨습니다.
 
 ```console
-$ show running-config interface vlan 10
+switch# show running-config interface vlan 10
 ...
 interface Vlan10
  ip address 192.0.2.1 255.255.255.0
@@ -45,7 +45,7 @@ interface Vlan10
 
 `ip address` 뒤의 `192.0.2.1`은 스위치가 VLAN 10에서 쓰는 주소입니다. 그 옆의 `255.255.255.0`은 [주소 대역](/posts/subnet-cidr/)이 `/24`임을 나타내는 서브넷 마스크입니다.
 
-`ip helper-address` 뒤의 `198.51.100.10`은 요청을 보낼 DHCP 서버의 주소입니다. 릴레이는 Discover를 새 패킷에 담아 이 주소로 보냅니다. 이렇게 목적지 한 곳을 지정해서 보내는 방식을 유니캐스트라고 합니다.
+`ip helper-address` 뒤의 `198.51.100.10`은 요청을 보낼 DHCP 서버의 주소입니다. 릴레이는 받은 DHCP 메시지를 이 주소로 가는 새 UDP 패킷(포트 67)으로 다시 보냅니다. 이렇게 목적지 한 곳을 지정해서 보내는 방식을 유니캐스트라고 합니다.
 
 ## DHCP 서버는 어느 대역에서 주소를 고를까
 
@@ -77,19 +77,17 @@ msgs:
   - { from: 릴레이, to: 클라이언트, t: ACK, d: 브로드캐스트, dash: true, tone: green }
 ```
 
-**Offer는 제안입니다.** DHCP 서버가 여럿이면 같은 Discover에 서로 다른 주소를 제안할 수 있습니다. 클라이언트는 그중 하나를 골라 Request에 선택한 서버와 원하는 주소를 적습니다. 이 Request도 브로드캐스트로 보냅니다. 그래야 다른 DHCP 서버도 Request를 받고 클라이언트가 어느 서버를 골랐는지 알 수 있습니다.
+**Offer는 제안입니다.** DHCP 서버가 여럿이면 서로 다른 주소를 제안할 수 있습니다. 클라이언트는 하나를 골라 Request에 그 서버와 주소를 적어 브로드캐스트로 보냅니다. 그래야 다른 DHCP 서버도 선택받지 못했다는 것을 압니다.
 
-선택받은 DHCP 서버는 주소를 빌려준 기록을 남깁니다. 그러고 나서 ACK에 확정한 주소와 그 주소를 쓸 수 있는 시간(임대 기간)을 적어 보냅니다. 클라이언트는 다른 장비가 그 주소를 이미 쓰는지 확인하고 문제가 없으면 주소를 설정합니다.
+선택받은 DHCP 서버는 빌려준 기록을 남기고 ACK에 확정한 주소와 쓸 수 있는 시간(임대 기간)을 적어 보냅니다. 클라이언트는 다른 장비가 그 주소를 쓰는지 확인한 뒤 설정합니다.
 
-DHCP 서버는 서브넷 마스크와 다른 망으로 나갈 때 쓸 게이트웨이 주소도 알려 줄 수 있습니다. 이 예에서는 릴레이가 게이트웨이도 맡습니다. 같은 `192.0.2.1`이라도 게이트웨이 주소는 `giaddr`와 별개인 [Router 옵션](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.5)에 담깁니다.
+DHCP 서버는 다른 망으로 나갈 때 쓸 게이트웨이 주소도 알려 줍니다. 이 예에서는 릴레이가 게이트웨이도 맡습니다. 같은 `192.0.2.1`이라도 게이트웨이 주소는 `giaddr`와 별개인 [Router 옵션](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.5)에 담깁니다.
 
 ## 다른 풀에 남은 주소를 빌릴 수 있을까
 
 처음에 파일을 주고받던 두 서버는 임대 기간이 남아 있어 기존 주소로 계속 통신할 수 있습니다. 두 서버가 쓰는 `192.0.2.73`과 `192.0.2.74`가 VLAN 10 풀의 전부라고 해 봅니다. 다른 서브넷의 풀에는 `203.0.113.75`가 비어 있습니다.
 
-DHCP 서버가 받은 Discover부터 파이썬으로 재현해 봅니다. `pool10`은 VLAN 10의 주소 풀이고 `leased`는 이미 빌려준 주소입니다. 모형은 메시지마다 필요한 값만 출력합니다. 실제 패킷은 보내지 않습니다.
-
-[파이썬 3.15.3](https://www.python.org/downloads/release/python-3153/)을 `python3`로 실행할 수 있는 내 리눅스 PC에서 Bash를 새로 엽니다. 아래 코드를 붙여 넣으면 `dhcp_demo` 함수가 생깁니다.
+DHCP 서버가 받은 Discover부터 파이썬으로 재현해 봅니다. `pool10`은 VLAN 10의 주소 풀이고 `leased`는 이미 빌려준 주소입니다. 실제 패킷은 보내지 않습니다. 파이썬 3이 있는 내 리눅스 PC에서 Bash를 새로 열고 아래 코드를 붙여 넣으면 `dhcp_demo` 함수가 생깁니다.
 
 ```bash
 pool10=(192.0.2.73 192.0.2.74)
@@ -105,7 +103,7 @@ pools = {
 leased = {"192.0.2.73", "192.0.2.74"}
 server = "198.51.100.10"
 giaddr = ip_address("192.0.2.1")
-print("Discover giaddr =", giaddr)
+print("서버가 받은 Discover giaddr =", giaddr)
 
 for subnet, pool in pools.items():
     if giaddr in subnet:
@@ -115,21 +113,21 @@ for subnet, pool in pools.items():
             print("빈 주소 없음")
             break
         yiaddr = free[0]
-        print("Offer yiaddr =", yiaddr)
-        print("Request server ID =", server, "requested IP =", yiaddr)
-        print("ACK yiaddr =", yiaddr)
+        print("서버 → Offer yiaddr =", yiaddr)
+        print("클라이언트 → Request server ID =", server, "requested IP =", yiaddr)
+        print("서버 → ACK yiaddr =", yiaddr)
         break
 PY
 }
 ```
 
-Bash가 넘긴 `pool10`의 주소를 파이썬이 `sys.argv[1:]`로 읽습니다. `giaddr in subnet`이 참인 풀에서 이미 빌려준 주소를 뺍니다. 남은 주소가 있으면 첫 주소를 고릅니다. `yiaddr`는 DHCP 서버가 클라이언트에게 줄 주소를 적는 칸입니다.
+파이썬은 `giaddr in subnet`이 참인 풀에서 이미 빌려준 주소를 빼고 첫 주소를 고릅니다. `yiaddr`는 DHCP 서버가 클라이언트에게 줄 주소를 적는 칸입니다. Request는 클라이언트가 보내는 메시지라 출력에 `클라이언트 →`를 붙였습니다.
 
 같은 PC의 Bash에서 함수를 실행합니다. [파이썬의 서브넷 판별법](https://docs.python.org/3.15/howto/ipaddress.html#networks-as-lists-of-addresses)과 [`print` 형식](https://docs.python.org/3.15/builtins/functions.html#print)에 따라 계산한 모형의 출력 예시입니다.
 
 ```console
 $ dhcp_demo
-Discover giaddr = 192.0.2.1
+서버가 받은 Discover giaddr = 192.0.2.1
 선택한 서브넷 = 192.0.2.0/24
 빈 주소 없음
 ```
@@ -144,16 +142,37 @@ Discover를 받고도 Offer를 보내지 않았다면 `giaddr`가 예상한 주�
 
 풀을 늘리기 전에는 주소 관리 대장에서 후보 주소를 이미 쓰거나 예약한 장비가 없는지 확인합니다. 여기서는 `192.0.2.75`를 추가할 수 있다고 가정합니다.
 
-같은 PC의 Bash에서 모형의 풀에 이 주소를 추가하고 `dhcp_demo`를 다시 실행합니다. 아래도 [파이썬의 `print` 형식](https://docs.python.org/3.15/builtins/functions.html#print)에 맞춘 예상 출력입니다.
+DHCP 서버가 [Kea 3.2](https://kea.readthedocs.io/en/kea-3.2.1/arm/dhcp4-srv.html)라면 설정 파일의 `subnet4`에 서브넷마다 풀이 있습니다. 배포판 패키지로 설치했다면 설정 파일은 보통 `/etc/kea/kea-dhcp4.conf`입니다. DHCP 서버에서 먼저 지금 파일을 빈 작업 폴더에 저장합니다.
+
+```bash
+work=$(mktemp -d) && sudo cat /etc/kea/kea-dhcp4.conf > "$work/kea-dhcp4.conf"
+```
+
+같은 서버에서 `192.0.2.0/24` 서브넷의 `pool` 범위 끝을 `192.0.2.74`에서 `192.0.2.75`로 고칩니다.
+
+```json
+{ "id": 10, "subnet": "192.0.2.0/24",
+  "pools": [ { "pool": "192.0.2.73 - 192.0.2.75" } ] }
+```
+
+`-t`로 파일을 검사합니다. 문서에 따르면 문제가 없을 때 종료 코드가 0입니다. 0일 때만 `SIGHUP`을 보내 설정을 다시 읽게 합니다. 새 설정이 틀리면 Kea는 대개 기존 설정을 유지하지만, 경우에 따라 서비스를 멈추고 오류를 남깁니다. 그래서 검사를 먼저 합니다.
+
+```bash
+sudo kea-dhcp4 -t /etc/kea/kea-dhcp4.conf && sudo pkill -HUP -x kea-dhcp4
+```
+
+되돌릴 때는 `sudo cp "$work/kea-dhcp4.conf" /etc/kea/`로 저장한 파일을 되돌리고 같은 명령을 실행합니다. 확인이 끝나면 `rm -r -- "$work"`로 작업 폴더를 지웁니다.
+
+내 PC의 Bash에서도 모형의 풀에 이 주소를 넣고 `dhcp_demo`를 다시 실행합니다. 앞과 같은 방법으로 계산한 출력입니다.
 
 ```console
 $ pool10+=(192.0.2.75)
 $ dhcp_demo
-Discover giaddr = 192.0.2.1
+서버가 받은 Discover giaddr = 192.0.2.1
 선택한 서브넷 = 192.0.2.0/24
-Offer yiaddr = 192.0.2.75
-Request server ID = 198.51.100.10 requested IP = 192.0.2.75
-ACK yiaddr = 192.0.2.75
+서버 → Offer yiaddr = 192.0.2.75
+클라이언트 → Request server ID = 198.51.100.10 requested IP = 192.0.2.75
+서버 → ACK yiaddr = 192.0.2.75
 ```
 
-세 주소에서 이미 빌려준 두 주소를 빼면 `192.0.2.75`가 남습니다. Request의 `server ID`는 클라이언트가 고른 DHCP 서버의 주소입니다. 그 옆의 `requested IP`와 마지막 ACK의 `yiaddr`가 둘 다 `192.0.2.75`입니다.
+Request의 `server ID`는 클라이언트가 고른 DHCP 서버의 주소입니다. 실제 망에서는 새 서버에서 `ip -4 addr show`를 실행해 `192.0.2.75/24`가 붙었는지 확인합니다.

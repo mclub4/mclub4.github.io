@@ -4,13 +4,13 @@ description: "생방송 상태를 세 번 저장한 뒤 전원이 꺼졌을 때,
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "RDB만 쓰면 마지막으로 완성한 파일을 읽는데, 그 안에는 백그라운드 저장을 시작할 때의 값이 들어 있습니다."
   - "RDB와 AOF를 함께 켜면 Redis는 재시작할 때 AOF에 남은 기록을 순서대로 적용합니다."
   - "AOF의 기본 정책인 `everysec`에서는 디스크에 기록을 마치기 전에 `SET`이 `OK`를 돌려줄 수 있습니다."
 tags: [Redis, RDB, AOF, fsync, WAITAOF, 정전]
-needs: [redis-loop, page-cache-fsync]
+needs: [redis-loop, page-cache-fsync, fork-cow]
 next: [redis-failover]
 sources:
   - { t: "Redis 운영 문서, RDB 저장 시점과 Redis 7.0부터의 AOF 구성", u: "https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/" }
@@ -31,12 +31,12 @@ Redis 8.12.2 서버와 명령줄 도구 `redis-cli`가 설치된 리눅스 PC를
 내 PC의 Bash에서 빈 폴더를 만들고 테스트용 Redis를 띄웁니다.
 
 ```bash
-work=$(mktemp -d /tmp/redis.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-redis-server --port 0 --unixsocket "$work/r.sock" --appendonly yes --logfile redis.log &
+if work=$(mktemp -d /tmp/redis.XXXXXXXX) && cd "$work"; then
+  redis-server --port 0 --unixsocket "$work/r.sock" --appendonly yes --logfile redis.log &
+fi
 ```
 
-`redis.log`에 [`Ready to accept connections`](https://github.com/redis/redis/blob/8.12.2/src/server.c#L8793)가 뜨면 접속할 수 있습니다. 같은 셸에서 `-s` 옵션으로 소켓 파일을 지정하고 명령을 보냅니다. 아래는 Redis 공식 문서의 [`SET`과 `GET` 출력 형식](https://redis.io/docs/latest/commands/get/)을 따른 예시입니다.
+`redis.log`에 [`Ready to accept connections`](https://github.com/redis/redis/blob/8.12.2/src/server.c#L8793)가 뜨면 접속할 수 있습니다. 이 줄이 없으면 시작에 실패한 것이므로 다음 명령을 실행하지 않습니다. 같은 셸에서 `-s` 옵션으로 소켓 파일을 지정하고 명령을 보냅니다. 아래는 Redis 공식 문서의 [`SET`과 `GET` 출력 형식](https://redis.io/docs/latest/commands/get/)을 따른 예시입니다.
 
 ```console
 $ redis-cli -s "$work/r.sock" SET demo:show ready
@@ -91,31 +91,11 @@ foot: 방송을 등록한 뒤 정전이 날 때까지 RDB는 한 번만 만들�
 
 Redis는 백그라운드 저장을 시작할 때 [`fork()`로 자식 프로세스를 만듭니다](/posts/fork-cow/). 자식은 그때 보이던 `ready`를 임시 파일에 씁니다. 파일을 다 쓰면 기존 RDB를 새 파일로 교체합니다.
 
-그래서 RDB만 썼다면 방송이 시작된 뒤에 저장을 마쳤어도 **‘방송 예정’**으로 돌아갑니다. 파일을 교체하기 전에 전원이 꺼졌다면 그보다 앞서 저장해 둔 RDB가 있어야 합니다.
+그래서 RDB만 썼다면 방송이 시작된 뒤에 저장을 마쳤어도 **‘방송 예정’**으로 돌아갑니다. 파일을 교체하기 전에 전원이 꺼졌다면 Redis는 그보다 앞서 완성한 RDB를 읽고, 그런 파일이 없으면 빈 데이터로 시작합니다.
 
 AOF에는 `ready`를 쓴 명령과 `live`로 바꾼 명령이 남았습니다. 둘을 차례로 실행하면 **‘방송 중’**이 됩니다. 두 방식을 함께 켜 두면 Redis는 재시작할 때 AOF를 읽습니다.
 
-## AOF 파일이 여러 개면 어디서부터 읽을까
-
-Redis 7.0부터는 AOF를 여러 파일로 나눠 관리합니다. 어떤 파일을 어떤 순서로 읽을지는 `manifest`라는 목록 파일에 적습니다.
-
-AOF가 커지면 Redis는 현재 값을 복구하는 데 필요한 내용만 추려서 새로 씁니다. 이 작업을 AOF 재작성이라고 합니다. 가령 정전 없이 방송을 마치고 재작성을 시작했다면 `demo:show`에는 `ended` 하나만 남겨도 됩니다.
-
-재작성을 시작할 때의 상태를 담는 파일이 기본 파일(`base`)입니다. 재작성 도중에 다음 방송을 다른 이름으로 등록하면 그 명령은 증분 파일(`incr`)에 들어갑니다. 새 기본 파일이 완성되면 Redis는 목록을 한 번에 교체합니다.
-
-[기본 파일과 증분 파일](https://github.com/redis/redis/blob/8.12.2/redis.conf#L1553-L1576)의 번호가 모두 1이라고 가정합니다. 두 파일을 하나씩 새로 만들면 번호가 [각각 1씩 늘어](https://github.com/redis/redis/blob/8.12.2/src/aof.c#L436-L483) 둘 다 2가 됩니다.
-
-```dirs
-title: AOF 재작성을 마친 뒤의 파일 구성 예
-items:
-  - t: appendonlydir
-    children:
-      - appendonly.aof.manifest | 복구할 파일과 순서
-      - appendonly.aof.2.base.rdb | 끝난 방송의 상태
-      - appendonly.aof.2.incr.aof | 다음 방송을 등록한 명령
-```
-
-이 예에서 `.rdb`는 AOF의 기본 파일을 RDB 형식으로 썼다는 뜻입니다. Redis는 이 파일을 먼저 읽고 증분 파일의 명령을 차례로 실행합니다. 증분 파일만으로는 끝난 방송의 상태를 알 수 없습니다.
+AOF가 커지면 Redis는 현재 값을 복구하는 데 필요한 내용만 추려 새로 씁니다. 이 작업을 AOF 재작성이라고 합니다. Redis 7.0부터는 재작성한 기본 파일(`base`)과 그 뒤의 명령을 담은 증분 파일(`incr`)을 따로 둡니다. 재시작할 때는 [목록 파일 `manifest`](https://github.com/redis/redis/blob/8.12.2/redis.conf#L1553-L1576)에 적힌 순서대로 읽습니다. 그래서 재작성을 거쳐도 복구 결과는 같습니다.
 
 ## OK를 보내기 전에 디스크를 기다릴까
 
@@ -158,10 +138,10 @@ OK
 2) (integer) 0
 ```
 
-첫 인수 `1`은 이 서버의 동기화를 기다리라는 뜻입니다. 두 번째 `0`은 복사본을 둔 다른 서버를 기다리지 않는다는 뜻입니다. 대기 시간은 2초(2 × 1,000밀리초)로 정했습니다.
+첫 인수 `1`은 이 서버의 동기화를 기다리라는 뜻입니다. 두 번째 `0`은 복제본을 기다리지 않는다는 뜻입니다. 복제본은 이 서버가 보낸 명령을 같은 순서로 실행해 사본을 유지하는 다른 Redis 서버입니다. 대기 시간은 2초(2 × 1,000밀리초)로 정했습니다.
 
-`OK` 다음 줄의 `1`은 이 서버에서 `ended`까지 동기화를 마쳤다는 뜻입니다. 마지막 줄은 복사본을 둔 서버가 없어서 `0`입니다. 관리 화면에서는 첫 번째 정수가 `1`인 걸 확인한 뒤 ‘종료’를 표시합니다.
+`OK` 다음 줄의 `1`은 이 서버에서 `ended`까지 동기화를 마쳤다는 뜻입니다. 마지막 줄은 복제본이 없어서 `0`입니다. 관리 화면에서는 첫 번째 정수가 `1`인 걸 확인한 뒤 ‘종료’를 표시합니다.
 
 시간이 다 돼서 첫 번째 정수가 `0`이면 동기화를 확인하지 못한 상태입니다. 이미 적용한 `SET`이 취소되지는 않습니다.
 
-확인을 마치면 같은 셸에서 `redis-cli -s "$work/r.sock" SHUTDOWN`으로 테스트 서버를 끕니다. [정상 종료](https://redis.io/docs/latest/commands/shutdown/) 때는 Redis가 남은 기록을 디스크에 쓰므로 정전 때와 결과가 다를 수 있습니다.
+확인을 마치면 같은 셸에서 `redis-cli -s "$work/r.sock" SHUTDOWN`으로 테스트 서버를 끄고 `rm -r -- "$work"`로 실습 폴더를 지웁니다. [정상 종료](https://redis.io/docs/latest/commands/shutdown/) 때는 Redis가 남은 기록을 디스크에 쓰므로 정전 때와 결과가 다를 수 있습니다.

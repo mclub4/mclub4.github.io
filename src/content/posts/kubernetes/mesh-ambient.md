@@ -4,7 +4,7 @@ description: "주문 앱이 재고를 조회할 때 노드의 ztunnel이 어떤 
 category: kubernetes
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Istio Ambient에 속한 두 파드가 TCP로 통신하면 노드의 ztunnel이 앱의 서비스 계정에 맞는 인증서를 골라 mTLS로 연결합니다."
   - "계정과 포트별로 연결을 제한할 때는 ztunnel만으로 충분하지만, 평문 HTTP 요청을 경로별로 허용하거나 막으려면 waypoint가 필요합니다."
@@ -30,10 +30,11 @@ Istio는 [1.24에서 Ambient 모드를 정식 출시했습니다](https://istio.
 
 주문 앱이 재고 조회를 마치고 연결을 닫았습니다. `istio-system` 네임스페이스에 있는 ztunnel 파드들의 최근 로그에서 받는 쪽 기록(`inbound`)을 찾습니다.
 
-시험 클러스터의 파드와 로그를 조회할 수 있는 PC에서 `kubectl`을 실행합니다. 이름과 주소는 바꾸고 로그 한 줄을 여러 줄로 나눴습니다. 아래는 [Istio 공식 문서](https://istio.io/latest/docs/ambient/usage/troubleshoot-ztunnel/)와 [1.32.2의 수신 로그 형식](https://github.com/istio/ztunnel/blob/1.32.2/src/proxy/inbound.rs#L496-L512)을 따른 예시입니다.
+시험 클러스터의 파드와 로그를 조회할 수 있는 PC에서 `kubectl`을 실행합니다. `-l`로 고르면 파드마다 마지막 10줄만 보여 주므로 `--tail=-1`로 풀고 `--since=5m`으로 최근 5분만 봅니다. 이름과 주소는 바꾸고 로그 한 줄을 여러 줄로 나눴습니다. 아래는 [Istio 공식 문서](https://istio.io/latest/docs/ambient/usage/troubleshoot-ztunnel/)와 [1.32.2의 수신 로그 형식](https://github.com/istio/ztunnel/blob/1.32.2/src/proxy/inbound.rs#L496-L512)을 따른 예시입니다.
 
 ```console
-$ kubectl -n istio-system logs -l app=ztunnel | grep 'direction="inbound"'
+$ kubectl -n istio-system logs -l app=ztunnel --tail=-1 --since=5m \
+    | grep 'direction="inbound"'
 ... connection complete ...
 src.identity="spiffe://example.com/ns/shop/sa/orders" ...
 dst.addr=192.0.2.10:15008 dst.hbone_addr=192.0.2.10:9080 ...
@@ -93,9 +94,31 @@ foot: 암호화는 주문 파드의 네트워크 안에서 시작하고 재고 �
 
 HTTP 요청마다 경로를 읽고 허용 여부를 정하는 규칙은 응용 계층(L7) 정책입니다. Ambient에서 이 일을 맡는 프록시가 **waypoint**입니다. 여기서는 `shop`에 Envoy를 별도 파드로 띄워 waypoint로 씁니다. 이름과 서비스 계정은 둘 다 `stock-waypoint`입니다.
 
-waypoint를 띄운 뒤에는 어느 Service가 쓸지 정합니다. 이 예에서는 재고 Service에 `istio.io/use-waypoint=stock-waypoint` 라벨이 붙어 있습니다. 이제 주문 쪽 ztunnel은 재고 파드를 직접 고르지 않고 이 waypoint로 연결합니다.
+waypoint를 띄운 뒤에는 어느 Service가 쓸지 라벨로 정합니다. 같은 PC에서 [공식 문서](https://istio.io/latest/docs/ambient/usage/waypoint/)의 명령으로 waypoint를 만들고 재고 Service에 붙입니다. 이제 주문 쪽 ztunnel은 재고 파드를 직접 고르지 않고 이 waypoint로 연결합니다.
 
-Istio에서 접근 권한을 정하는 설정은 [`AuthorizationPolicy`](https://istio.io/latest/docs/reference/config/security/authorization-policy/)입니다. waypoint가 검사할 Service는 정책의 `targetRefs`에 적습니다. 여기서는 `inventory`에 허용 규칙이 하나뿐입니다. `shop/orders`가 보낸 `GET /stock`만 받습니다.
+```bash
+istioctl waypoint apply -n shop --name stock-waypoint &&
+  kubectl -n shop label service inventory istio.io/use-waypoint=stock-waypoint
+```
+
+Istio에서 접근 권한을 정하는 설정은 [`AuthorizationPolicy`](https://istio.io/latest/docs/reference/config/security/authorization-policy/)입니다. waypoint가 검사할 Service는 정책의 `targetRefs`에 적습니다. 여기서는 `inventory`에 허용 규칙이 하나뿐입니다. `shop/orders`가 보낸 `GET /stock`만 받습니다. `principals`에는 신원에서 `spiffe://`를 뺀 값을 씁니다.
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: inventory-l7
+  namespace: shop
+spec:
+  targetRefs:
+    - { kind: Service, group: "", name: inventory }
+  action: ALLOW
+  rules:
+    - from:
+        - source: { principals: ["example.com/ns/shop/sa/orders"] }
+      to:
+        - operation: { methods: ["GET"], paths: ["/stock"] }
+```
 
 ```seq
 title: 주문 앱이 재고 Service의 waypoint를 거칠 때
@@ -119,10 +142,11 @@ msgs:
 
 ## 재고 쪽에서 확인한 계정이 바뀝니다
 
-이번에도 같은 재고 파드가 수량 조회를 받았습니다. 재고 쪽 연결이 닫힌 뒤 같은 PC에서 수신 기록을 다시 찾습니다. [ztunnel의 로그 형식](https://github.com/istio/ztunnel/blob/1.32.2/src/proxy/metrics.rs#L784-L822)과 [Istio가 설명한 구간별 신원](https://istio.io/latest/docs/ambient/usage/l4-policy/#choosing-enforcement-points-when-waypoints-are-introduced)을 따른 예시입니다.
+이번에도 같은 재고 파드가 수량 조회를 받았습니다. 재고 쪽 연결이 닫힌 뒤 같은 PC에서 수신 기록을 다시 찾습니다. [ztunnel의 로그 형식](https://github.com/istio/ztunnel/blob/1.32.2/src/proxy/metrics.rs#L784-L822)과 [Istio가 설명한 구간별 신원](https://istio.io/latest/docs/ambient/usage/l4-policy/#considerations)을 따른 예시입니다.
 
 ```console
-$ kubectl -n istio-system logs -l app=ztunnel | grep 'direction="inbound"'
+$ kubectl -n istio-system logs -l app=ztunnel --tail=-1 --since=5m \
+    | grep 'direction="inbound"'
 ... connection complete ...
 src.identity="spiffe://example.com/ns/shop/sa/stock-waypoint" ...
 dst.addr=192.0.2.10:15008 dst.hbone_addr=192.0.2.10:9080 ...
@@ -132,12 +156,29 @@ direction="inbound" ...
 
 목적지 IP와 포트는 그대로인데 `src.identity` 끝이 `orders`에서 `stock-waypoint`로 바뀌었습니다. 두 번째 터널을 열 때 waypoint가 자기 인증서를 썼기 때문입니다.
 
-그래서 재고 쪽 ztunnel에 `orders`만 허용하는 규칙이 남아 있으면 수량 조회도 막힙니다. 반대로 waypoint에만 정책을 두면 원가 조회를 막지 못하는 경우가 있습니다.
+그래서 재고 쪽 ztunnel에 `orders`만 허용하는 규칙이 남아 있으면 수량 조회도 막힙니다. 반대로 waypoint에만 정책을 두면, waypoint를 거치지 않고 들어온 원가 조회는 막지 못합니다.
 
 > [!WARNING]
-> waypoint를 고르는 기준은 **처음 접속한 주소**입니다. 기본 설정의 waypoint는 Service로 보낸 트래픽만 처리합니다. 재고 Service에만 waypoint를 지정했다면 같은 재고 파드라도 파드 IP로 직접 접속할 때는 이 검사를 거치지 않습니다.
+> waypoint를 고르는 기준은 **처음 접속한 주소**입니다. 기본 설정의 waypoint는 Service로 보낸 트래픽만 처리하므로, 파드 IP로 직접 접속하면 이 검사를 거치지 않습니다. Istio ingress gateway에서 온 트래픽도 기본으로는 Service의 waypoint를 [거치지 않습니다](https://istio.io/latest/docs/ambient/usage/waypoint/#ingress-and-waypoints). 외부에서 들어온 원가 조회까지 막으려면 Service에 `istio.io/ingress-use-waypoint=true` 라벨도 붙입니다.
 
-이 예에서 재고 파드가 waypoint를 거친 연결만 받으려면 [파드에도 별도 정책](https://istio.io/latest/docs/ambient/usage/waypoint/#require-traffic-to-traverse-the-waypoint)이 필요합니다. 이 정책은 `selector`로 재고 파드를 고릅니다. 두 곳에 각각 다음 허용 규칙만 있다고 해 봅니다.
+이 예에서 재고 파드가 waypoint를 거친 연결만 받으려면 [파드에도 별도 정책](https://istio.io/latest/docs/ambient/usage/waypoint/#require-waypoint)이 필요합니다. 이 정책은 `selector`로 재고 파드를 고르므로 ztunnel이 L4에서 검사합니다. 재고 파드의 라벨을 `app: inventory`라고 가정한 예입니다.
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: inventory-require-waypoint
+  namespace: shop
+spec:
+  selector:
+    matchLabels: { app: inventory }
+  action: ALLOW
+  rules:
+    - from:
+        - source: { principals: ["example.com/ns/shop/sa/stock-waypoint"] }
+```
+
+두 정책을 정리하면 다음과 같습니다.
 
 | 정책을 적용하는 곳 | 정책 대상 | 허용 조건 |
 | --- | --- | --- |
@@ -145,3 +186,5 @@ direction="inbound" ...
 | 재고 쪽 ztunnel | `selector`로 고른 재고 파드 | `shop/stock-waypoint`가 연 연결 |
 
 앞의 두 기록에서 `src.identity`를 다시 봅니다. 이 규칙이라면 첫 기록처럼 `orders`가 직접 연결할 때 재고 쪽 ztunnel이 거절합니다. 두 번째 기록처럼 `stock-waypoint`가 연결해야 수량 조회가 재고 앱에 도착합니다.
+
+시험을 마치면 같은 PC에서 두 정책을 `kubectl -n shop delete authorizationpolicy inventory-l7 inventory-require-waypoint`로 지웁니다. `kubectl -n shop label service inventory istio.io/use-waypoint-`로 라벨을 떼고 `istioctl waypoint delete -n shop stock-waypoint`로 waypoint를 지웁니다.

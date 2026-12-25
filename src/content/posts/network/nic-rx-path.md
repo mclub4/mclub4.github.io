@@ -4,14 +4,14 @@ description: "UDP로 보낸 측정값이 빠졌을 때 랜카드가 놓쳤는지
 category: network
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "UDP 패킷은 순서가 바뀔 수 있으니 빠진 번호가 뒤늦게 도착했는지 먼저 확인합니다."
   - "번호가 빠진 동안 `igb` 드라이버의 `rx_missed_errors`가 늘었다면 랜카드의 수신 링을 살핍니다."
   - "IPv4의 `UdpRcvbufErrors`와 해당 소켓의 폐기 횟수가 함께 늘면 소켓 수신 버퍼가 찼는지 봅니다."
 tags: [rx ring, UDP, NAPI, ethtool, RSS, 패킷 손실]
 needs: [ring-buffer]
-next: [xdp, ebpf, dpu]
+next: [rss-rps-xps, xdp, ebpf, dpu]
 sources:
   - { t: "Red Hat Enterprise Linux 9 네트워크 성능 조정 가이드", u: "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/monitoring_and_managing_system_status_and_performance/tuning-the-network-performance_monitoring-and-managing-system-status-and-performance" }
   - { t: "udp(7) 매뉴얼의 패킷 순서와 중복", u: "https://man7.org/linux/man-pages/man7/udp.7.html" }
@@ -58,7 +58,7 @@ layers:
     items: [rx_missed_errors]
     tone: red
   - t: CPU별 대기열
-    d: 대기열에 넣지 못해 버림
+    d: RPS로 넘길 때만 지남. 차면 버림
     items: ["softnet_stat 두 번째 칸"]
     tone: orange
   - t: IP와 UDP
@@ -99,7 +99,7 @@ softirq에서 드라이버는 링을 훑어 수신이 끝난 패킷을 커널에
 
 양쪽 주소와 포트가 같으면 패킷은 대개 같은 큐로 갑니다. 그 큐를 맡은 CPU가 처리를 못 따라가면 옆 CPU가 한가해도 패킷을 놓칠 수 있습니다. 수신 서버의 `/proc/interrupts`에서 큐별로 어느 CPU의 인터럽트 횟수가 늘어나는지 봅니다.
 
-커널이 패킷을 다른 CPU에 넘길 때는 그 CPU의 대기열(backlog)에 넣습니다. 대기열이 가득 차면 패킷을 버립니다. [흐름 제한](https://docs.kernel.org/networking/scaling.html)을 켜 두면 한 흐름에 패킷이 몰릴 때 대기열이 차기 전에도 일부를 버릴 수 있습니다. 두 경우 모두 `softnet_stat`의 둘째 칸에 잡힙니다.
+NAPI 드라이버에서 RPS(받은 패킷을 다른 CPU에 나눠 주는 기능)를 켜지 않았다면 패킷은 softirq에서 [바로 IP 처리로 갑니다](https://github.com/torvalds/linux/blob/v6.12/net/core/dev.c#L5847-L5872). RPS를 켰다면 커널은 고른 CPU의 대기열(backlog)에 패킷을 넣습니다. 대기열이 가득 차면 패킷을 버립니다. [흐름 제한](https://docs.kernel.org/networking/scaling.html)을 켜 두면 한 흐름에 패킷이 몰릴 때 대기열이 차기 전에도 일부를 버릴 수 있습니다. 두 경우 모두 `softnet_stat`의 둘째 칸에 잡힙니다.
 
 수신 서버에서 CPU별 통계의 앞 두 줄만 봅니다. [리눅스 6.12 소스 코드](https://raw.githubusercontent.com/torvalds/linux/v6.12/net/core/net-procfs.c)의 출력 형식을 따른 예시입니다.
 
@@ -192,4 +192,4 @@ RX:             4096
 ...
 ```
 
-4096칸으로 바뀌었어도 손실이 줄었는지는 따로 봐야 합니다. 수신 서버에서 같은 양의 패킷이 같은 시간 동안 몰릴 때 `ethtool -S enp1s0`을 다시 봅니다. 변경 전보다 놓친 패킷 수의 증가폭이 작아졌는지 비교합니다.
+4096칸으로 바뀌었어도 손실이 줄었는지는 따로 봐야 합니다. 수신 서버에서 같은 양의 패킷이 같은 시간 동안 몰릴 때 `ethtool -S enp1s0`을 다시 봅니다. 변경 전보다 놓친 패킷 수의 증가폭이 작아졌는지 비교합니다. 효과가 없으면 처음에 본 값으로 되돌립니다(`sudo ethtool -G enp1s0 rx 255`). `ethtool -G`로 바꾼 크기는 재부팅하면 사라지므로, 계속 쓰려면 부팅 때 다시 적용되게 설정해야 합니다.

@@ -4,7 +4,7 @@ description: "PostgreSQL에서 복제본이 멈춘 동안 주 서버가 남겨 �
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "영구 복제 슬롯을 쓰는 복제본을 꺼도 주 서버는 복제본이 나중에 받을 변경 기록(WAL)을 남겨 둡니다."
   - "기본 설정에서는 슬롯이 보관할 수 있는 WAL의 양에 제한이 없어, 쓰기가 계속되면 주 서버의 디스크가 찰 수 있습니다."
@@ -56,7 +56,7 @@ slot_name,active,wal_status,gap_mib
 rep1,f,reserved,64
 ```
 
-`active`가 두 번 다 `f`입니다. 지금 이 슬롯으로 WAL을 받는 복제본이 없다는 뜻입니다. 그런데 `wal_status`는 여전히 `reserved`입니다. **연결은 끊겼어도 복제본에 보낼 WAL은 주 서버에 남아 있습니다.**
+`active`가 두 번 다 `f`입니다. 지금 이 슬롯으로 WAL을 받는 복제본이 없다는 뜻입니다. 그런데 `wal_status`는 여전히 `reserved`입니다. **연결은 끊겼어도 복제본에 보낼 WAL은 주 서버에 남아 있습니다.** [`reserved`](https://www.postgresql.org/docs/19/view-pg-replication-slots.html)는 남겨 둔 WAL이 `max_wal_size` 안에 있다는 뜻입니다. 이 크기를 넘으면 `extended`로 바뀌지만 파일은 계속 남습니다.
 
 ## 한쪽 끝만 움직이면 간격이 벌어집니다
 
@@ -101,9 +101,9 @@ max_slot_wal_keep_size
 -1
 ```
 
-`-1`은 크기 제한이 없다는 뜻입니다. 주 서버가 장애를 복구할 때는 더 이상 필요 없는 WAL도 복제본은 아직 못 받았을 수 있습니다. 주 서버는 이 파일들을 남겨 두고 새 파일에 WAL을 씁니다. 점검이 길어지면 이렇게 쌓인 파일이 디스크를 가득 채울 수 있습니다.
+`-1`은 크기 제한이 없다는 뜻입니다. 주 서버 자신은 체크포인트가 끝난 WAL을 장애 복구에 더 쓰지 않습니다. 하지만 복제본은 그 WAL을 아직 받지 못했을 수 있습니다. 주 서버는 이 파일들을 남겨 두고 새 파일에 WAL을 씁니다. 점검이 길어지면 이렇게 쌓인 파일이 디스크를 가득 채울 수 있습니다.
 
-[PostgreSQL 13부터](https://www.postgresql.org/docs/13/release-13.html) `max_slot_wal_keep_size`로 슬롯이 보관할 WAL의 양을 제한할 수 있습니다. 한도를 두면 주 서버는 체크포인트 때 `restart_lsn`이 현재 위치에서 얼마나 뒤처졌는지 봅니다. 차이가 한도를 넘으면 복제본에 필요한 파일까지 정리할 수 있습니다. [PostgreSQL 18부터](https://www.postgresql.org/docs/18/release-18.html)는 [`idle_replication_slot_timeout`](https://www.postgresql.org/docs/19/runtime-config-replication.html#GUC-IDLE-REPLICATION-SLOT-TIMEOUT)으로 정한 시간보다 오래 쓰지 않은 슬롯을 체크포인트 때 무효로 만들 수도 있습니다. 기본값 `0`은 이 기능을 꺼 둔 상태를 뜻합니다.
+[PostgreSQL 13부터](https://www.postgresql.org/docs/13/release-13.html) `max_slot_wal_keep_size`로 슬롯이 보관할 WAL의 양을 제한할 수 있습니다. 한도를 두면 주 서버는 체크포인트 때 `restart_lsn`이 현재 위치에서 얼마나 뒤처졌는지 봅니다. 차이가 한도를 넘으면 복제본에 필요한 파일까지 정리할 수 있습니다. [PostgreSQL 18부터](https://www.postgresql.org/docs/18/release-18.html)는 [`idle_replication_slot_timeout`](https://www.postgresql.org/docs/19/runtime-config-replication.html#GUC-IDLE-REPLICATION-SLOT-TIMEOUT)으로 정한 시간보다 오래 쓰지 않은 슬롯을 체크포인트 때 무효로 만들 수도 있습니다. 단위 없이 쓰면 초이고, 기본값 `0`은 이 기능을 꺼 둔 상태를 뜻합니다. 한도를 두었다면 `safe_wal_size` 열을 감시합니다. 이 슬롯이 `lost`가 되기 전까지 더 쓸 수 있는 WAL 바이트 수이고, 한도가 `-1`이면 NULL입니다.
 
 한도를 넘어도 다음 체크포인트 전까지는 파일이 남아 있을 수 있습니다. 또 [별도 보관소로 복사](/posts/pitr-window/)하도록 설정했다면 복사를 마칠 때까지 파일을 지울 수 없습니다. 그래서 슬롯에 한도를 둬도 `pg_wal` 전체가 그 크기에서 멈추지는 않습니다.
 
@@ -136,7 +136,7 @@ rep1,lost,wal_removed
 
 ## 점검이 끝나면 간격이 줄어드는지 봅니다
 
-한도를 두지 않은 첫 예로 돌아갑니다. 복제본을 꺼 둔 1분 동안 두 위치의 차이가 `64 - 16 = 48`MiB 늘었습니다. 이 속도로 30분 더 점검하면 WAL이 `48 × 30 = 1,440`MiB 더 쌓입니다. 점검을 연장하기 전에 이 예상치와 `pg_wal`이 있는 디스크의 남은 공간을 비교합니다.
+한도를 두지 않은 첫 예로 돌아갑니다. 복제본을 꺼 둔 1분 동안 두 위치의 차이가 `64 - 16 = 48`MiB 늘었습니다. 이 속도로 30분 더 점검하면 WAL이 `48 × 30 = 1,440`MiB 더 쌓입니다. [`max_wal_size`의 기본값 1GB](https://www.postgresql.org/docs/19/runtime-config-wal.html#GUC-MAX-WAL-SIZE)를 넘으므로 그때 조회하면 `wal_status`는 `extended`입니다. 점검을 연장하기 전에 이 예상치와 `pg_wal`이 있는 디스크의 남은 공간을 비교합니다.
 
 여기서는 두 번째 조회 직후 점검을 마치고 복제본을 다시 켰다고 해 봅니다. 주 서버가 WAL을 한 파일 분량 더 쓰면 그림에서 쓰기 위치는 `64 + 16 = 80`MiB입니다. 그사이 복제본이 64MiB 지점까지 디스크에 동기화했다고 알립니다.
 

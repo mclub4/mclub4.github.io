@@ -4,14 +4,14 @@ description: "앱 주문 한 건 때문에 뒤에 들어온 매장 주문까지 
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "`read_committed` 컨슈머는 열린 트랜잭션의 첫 메시지에서 멈추므로 같은 파티션에 뒤이어 쓴 다른 프로듀서의 메시지도 읽지 못합니다."
   - "복제 경계(HW)만 커지고 다음 읽기 위치와 읽기 경계(LSO)가 같은 값에 멈췄다면 이 파티션에서 더 읽을 수 없습니다."
   - "커밋이나 취소 표시까지 복제되고 같은 파티션에 결과를 기다리는 트랜잭션이 더 없으면 LSO가 HW까지 올라갑니다."
 tags: [Kafka, LSO, high watermark, read_committed, 트랜잭션, lag]
 needs: [kafka-eos, kafka-acks]
-next: [kafka-tombstone]
+next: [kafka-poll, kafka-tombstone]
 sources:
   - { t: "Kafka 4.4 자바 API, 트랜잭션 메시지와 endOffsets()", u: "https://kafka.apache.org/44/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html" }
   - { t: "Kafka 4.4.0 소스, describe-producers의 출력 형식", u: "https://github.com/apache/kafka/blob/4.4.0/tools/src/main/java/org/apache/kafka/tools/TransactionsCommand.java#L289-L374" }
@@ -32,7 +32,7 @@ A는 [트랜잭션](/posts/kafka-eos/)을 열고 2번을 썼습니다. 아직 �
 
 관리 서버에 [Kafka 4.4.0](https://kafka.apache.org/community/downloads/) 배포판과 [JDK 21](https://kafka.apache.org/44/operations/java-version/)이 설치돼 있다고 가정합니다. 이 서버에서 `localhost:9092`로 별도 인증 없이 Kafka에 접속할 수 있습니다. 주문 토픽의 [읽기와 조회 권한](https://kafka.apache.org/44/security/authorization-and-acls/)이 필요합니다.
 
-관리 서버의 Kafka 설치 폴더에서 실행합니다. 아래는 Kafka의 `TransactionsCommand` 소스에 나온 형식에 맞춰 두 프로듀서의 마지막 열만 남긴 예입니다.
+관리 서버의 Kafka 설치 폴더에서 실행합니다. 아래는 Kafka의 `TransactionsCommand` 소스에 나온 형식에 맞춰 두 프로듀서의 마지막 열만 남긴 예입니다. 첫 줄이 A, 둘째 줄이 B입니다. 실제 출력에서는 `ProducerId` 열로 구별합니다.
 
 ```console
 $ bin/kafka-transactions.sh --bootstrap-server localhost:9092 \
@@ -87,8 +87,7 @@ foot: 글자는 프로듀서, 숫자는 오프셋입니다. 경계와 같은 번
 
 ```bash
 kafka=$PWD
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > Ends.java <<'EOF'
 import java.util.List;
 import java.util.Map;
@@ -131,7 +130,7 @@ read_committed 2
 
 반대로 일곱 건 모두 트랜잭션 없이 썼다면 LSO도 HW와 같은 7입니다. 다음 읽기 위치가 2라면 `records-lag`는 `7 − 2 = 5`입니다. 이번에는 다섯 건을 지금 읽을 수 있습니다.
 
-이 차이가 계속 커진다면 주방 프로그램이 [`poll()`을 얼마나 자주 부르는지](/posts/kafka-poll/) 확인합니다. `poll()`은 주문을 한 묶음씩 받아 오는 함수입니다. 이미 받은 주문을 화면에 띄우느라 다음 호출이 늦어질 수 있습니다.
+열린 트랜잭션이 없는데도 `records-lag`가 계속 커진다면 주방 프로그램이 [`poll()`을 얼마나 자주 부르는지](/posts/kafka-poll/) 확인합니다. `poll()`은 주문을 한 묶음씩 받아 오는 함수입니다. 이미 받은 주문을 화면에 띄우느라 다음 호출이 늦어질 수 있습니다.
 
 ## 앱 주문을 취소해도 매장 주문은 들어옵니다
 
@@ -139,7 +138,10 @@ read_committed 2
 
 트랜잭션을 관리하는 브로커를 트랜잭션 코디네이터라고 합니다. A가 아무것도 하지 않아도 제한 시간이 지나면 코디네이터가 트랜잭션을 취소합니다. A는 [`transaction.timeout.ms`](https://kafka.apache.org/44/configuration/producer-configs/#producerconfigs_transaction.timeout.ms)로 제한 시간을 정합니다. 기본값은 60초입니다. 이 시간은 브로커의 [`transaction.max.timeout.ms`](https://kafka.apache.org/44/configuration/broker-configs/#brokerconfigs_transaction.max.timeout.ms)로 정한 최댓값을 넘을 수 없습니다. 이 설정의 기본값은 15분입니다.
 
-브로커가 정한 최대 시간이 지나도 `CurrentTransactionStartOffset`이 2라면 [KIP-664](https://cwiki.apache.org/confluence/display/KAFKA/KIP-664%3A+Provide+tooling+to+detect+and+abort+hanging+transactions)에서 도입한 `kafka-transactions.sh`를 씁니다. `find-hanging`으로 끝나지 않은 트랜잭션을 확인한 뒤 `abort`로 취소합니다.
+브로커가 정한 최대 시간이 지나도 `CurrentTransactionStartOffset`이 2라면 [KIP-664](https://cwiki.apache.org/confluence/display/KAFKA/KIP-664%3A+Provide+tooling+to+detect+and+abort+hanging+transactions)에서 도입한 `kafka-transactions.sh`를 씁니다. `find-hanging`으로 끝나지 않은 트랜잭션을 확인한 뒤 `abort`로 취소합니다. 이 파티션이라면 `abort --topic orders --partition 0 --start-offset 2`입니다.
+
+> [!WARNING]
+> `abort`는 되돌릴 수 없습니다. 취소한 트랜잭션의 2번 앱 주문은 `read_committed` 컨슈머에게 전달되지 않으므로 A가 다시 보내야 합니다. 먼저 A의 프로세스가 끝났는지 확인합니다. 도구 도움말에는 이 명령에 관리자 권한이 필요하다고 적혀 있습니다([`TransactionsCommand` 소스](https://github.com/apache/kafka/blob/4.4.0/tools/src/main/java/org/apache/kafka/tools/TransactionsCommand.java#L105-L127)). 브로커는 클러스터 자원의 `Alter` 권한을, 그것이 없으면 `ClusterAction` 권한을 확인합니다([`KafkaApis` 소스](https://github.com/apache/kafka/blob/4.4.0/core/src/main/scala/kafka/server/KafkaApis.scala#L1749-L1754)). 앞에서 말한 읽기와 조회 권한으로는 실행할 수 없습니다.
 
 A가 트랜잭션을 커밋하거나 취소하면 Kafka는 같은 파티션에 결과를 표시합니다. 이 종료 표시도 오프셋 하나를 차지합니다. B가 6번에서 쓰기를 멈췄다면 종료 표시는 7번입니다.
 
@@ -166,3 +168,9 @@ read_committed 8
 | A가 취소 | 3, 4, 5, 6 | 매장 4건 |
 
 7번은 Kafka가 트랜잭션 결과를 적어 둔 자리라 주방에는 전달하지 않습니다. 앱 주문을 취소했다면 화면에는 1번 다음에 매장 주문 3번이 뜹니다.
+
+확인을 마쳤으면 같은 셸에서 작업 폴더를 나와 조회 코드를 넣은 폴더를 지웁니다.
+
+```bash
+cd "$kafka" && rm -r -- "$work"
+```

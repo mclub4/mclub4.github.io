@@ -4,13 +4,13 @@ description: "리눅스에서 메모리 교정 오류가 얼마나 자주 나는
 category: hardware
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "교정 오류(CE)의 누적 횟수만으로는 메모리 교체를 결정할 수 없습니다."
   - "같은 메모리에서 CE가 계속 늘면 시간당 증가량을 기록하고, 서버 관리 기록과 해당 모델의 슬롯 표로 위치를 확인합니다."
   - "제조사 지침에 따라 자리를 바꿔 점검했을 때 같은 메모리에서 오류가 재발하면 그 부품을 교체할 근거가 됩니다."
 tags: [ECC, EDAC, DIMM, 메모리 오류, CE, UE]
-needs: [server-anatomy, bmc]
+needs: [server-anatomy, bmc, bmc-sel]
 next: [numa]
 sources:
   - { t: "리눅스 6.12 RAS 문서, 메모리 오류의 종류와 EDAC 파일", u: "https://docs.kernel.org/6.12/admin-guide/RAS/main.html" }
@@ -51,7 +51,7 @@ $ grep -H . /sys/devices/system/edac/mc/mc*/dimm*/dimm_[cu]e_count
 
 해당 파일이 없는 서버에서는 이 방법으로 횟수를 알 수 없습니다. 이때는 서버 관리 화면에서 메모리 경고를 찾습니다.
 
-로그 줄 수와 실제 오류 횟수는 다를 수 있습니다. 예를 들어 [커널이 CE 두 건을 한꺼번에 보고받으면](https://github.com/torvalds/linux/blob/v6.12/drivers/edac/edac_mc.c#L804-L848) 로그는 한 줄만 남아도 누적 횟수는 2건 늘어납니다.
+[커널이 CE 두 건을 한꺼번에 보고받으면](https://github.com/torvalds/linux/blob/v6.12/drivers/edac/edac_mc.c#L804-L848) 로그는 한 줄이어도 누적 횟수는 2건 늘어납니다.
 
 같은 서버에서 위 명령을 한 시간 간격으로 두 번 더 실행합니다. 이번에도 `mc0/dimm0`에서만 CE가 늘었다고 해 봅니다. 처음 한 시간에 한 건, 그다음 한 시간에 두 건이 더 생겼습니다.
 
@@ -120,7 +120,7 @@ panels:
 
 ## 정비 후에도 새 오류가 생기는지 봅니다
 
-처음에 살펴본 리눅스 서버에서 재부팅 직후와 한 시간 뒤에 같은 명령을 실행합니다. 두 DIMM 모두 오류 횟수가 0건에서 시작해 한 시간 동안 그대로였다고 해 봅니다. 아래는 [리눅스 6.12 커널 소스의 형식](https://github.com/torvalds/linux/blob/v6.12/drivers/edac/edac_mc_sysfs.c#L576-L592)에 맞춘 출력 예시입니다.
+정비 전에는 시간당 1~2건이 났으므로 한 시간 동안 0건이어도 우연일 수 있습니다. 처음에 살펴본 리눅스 서버에서 재부팅 직후부터 같은 명령을 한 시간 간격으로 하루 이상 실행합니다. 두 DIMM 모두 오류 횟수가 0건에서 시작해 하루 내내 그대로였다고 해 봅니다. 아래는 [리눅스 6.12 커널 소스의 형식](https://github.com/torvalds/linux/blob/v6.12/drivers/edac/edac_mc_sysfs.c#L576-L592)에 맞춘 출력 예시입니다.
 
 ```console
 $ grep -H . /sys/devices/system/edac/mc/mc*/dimm*/dimm_[cu]e_count
@@ -130,4 +130,4 @@ $ grep -H . /sys/devices/system/edac/mc/mc*/dimm*/dimm_[cu]e_count
 /sys/devices/system/edac/mc/mc1/dimm0/dimm_ue_count:0
 ```
 
-재부팅 직후에는 집계를 새로 시작하니 0만 보고 문제가 해결됐다고 판단하기 어렵습니다. 이 예에서는 한 시간 뒤에도 네 값이 그대로입니다. BMC에도 새 경고가 없다면 적어도 그 한 시간 동안은 두 곳 모두에 새 오류 기록이 없습니다.
+재부팅 직후에는 집계를 새로 시작하니 0만 보고 문제가 해결됐다고 판단하기 어렵습니다. 이 예에서는 하루 뒤에도 네 값이 그대로입니다. BMC에도 새 경고가 없다면, 정비 전이라면 수십 건이 났을 시간 동안 두 곳 모두 새 오류가 없었다는 뜻입니다. 그 뒤에도 같은 간격으로 계속 기록해 둡니다.

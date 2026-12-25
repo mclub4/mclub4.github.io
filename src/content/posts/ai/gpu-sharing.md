@@ -11,7 +11,7 @@ tldr:
   - "MIG 지원 기종에서 두 팀에 서로 다른 GPU 인스턴스를 주면 연산 장치와 메모리, L2 캐시까지 분리됩니다."
 tags: [GPU, 쿠버네티스, time-slicing, MPS, MIG, nvidia-smi]
 needs: [requests-limits]
-next: [llm-serving, numa]
+next: [gpu-dra, llm-serving, numa]
 sources:
   - { t: "NVIDIA nvidia-smi 사용률 항목", u: "https://docs.nvidia.com/deploy/nvidia-smi/index.html" }
   - { t: "NVIDIA 장치 플러그인 v0.20.2의 GPU 공유 설정", u: "https://github.com/NVIDIA/k8s-device-plugin/blob/v0.20.2/README.md" }
@@ -35,7 +35,7 @@ $ nvidia-smi
 ...
 ```
 
-오른쪽 `GPU-Util`은 0%입니다. 그런데 바로 왼쪽 `Memory-Usage`를 보면 81,559MiB 가운데 44,191MiB를 쓰고 있습니다. 노트북에서 AI 모델을 GPU 메모리에 올려 두면 계산이 끝난 뒤에도 이렇게 자리를 차지할 수 있습니다.
+오른쪽 `GPU-Util`은 0%입니다. 그런데 바로 왼쪽 `Memory-Usage`를 보면 81,559MiB 가운데 44,191MiB를 쓰고 있습니다. 노트북에서 AI 모델을 GPU 메모리에 올려 두면 계산이 끝난 뒤에도 이렇게 자리를 차지할 수 있습니다. 이 화면은 문서에 나온 80GB, 700W GPU의 것입니다. 뒤에서 실습할 노드의 GPU는 A100 40GB라서 메모리 합계가 이보다 작게 나옵니다.
 
 GPU에서 실행하는 함수를 커널이라고 합니다. `GPU-Util`은 측정 시간 가운데 **커널이 하나라도 돌았던 시간의 비율**입니다. 측정 시간은 기종에 따라 다릅니다. 가령 1초 중 50밀리초만 커널이 돌면 50 ÷ 1,000 = 5%입니다.
 
@@ -136,8 +136,7 @@ Allocatable:
 내 PC에서 Bash로 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 아래 내용을 `gpu-a.yaml`로 저장합니다. `metadata.name`만 `gpu-b`로 바꿔 `gpu-b.yaml`도 만듭니다. 두 파드는 GPU를 받은 채 10분(600초) 동안 기다립니다. 파드가 종료돼도 노드의 공유 설정은 남습니다.
@@ -181,6 +180,14 @@ GPU 0: A100-SXM4-40GB (UUID: GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)
 
 > [!WARNING]
 > 차례가 바뀌어도 노트북이 쓰던 GPU 메모리는 그대로 남습니다. 메모리가 모자라면 옆 팀이 모델을 올릴 때 새 할당 요청이 실패할 수 있습니다. 시간 나누기는 장애도 격리하지 않습니다. 한쪽에서 치명적인 GPU 오류가 나면 같은 GPU를 쓰는 옆 팀의 계산까지 멈출 수 있습니다.
+
+실습이 끝나면 내 PC의 같은 작업 폴더에서 파드를 지우고 노드 라벨을 뗍니다. 라벨이 없으면 플러그인은 기본 설정 `single`을 씁니다. `kubectl describe node gpu-01`의 `Allocatable`이 다시 1로 돌아오는지 봅니다.
+
+```bash
+kubectl delete pod gpu-a gpu-b
+kubectl label node gpu-01 nvidia.com/device-plugin.config-
+cd ~ && rm -r "$work"
+```
 
 ## 작은 계산 두 개를 동시에 돌릴 수는 없을까
 

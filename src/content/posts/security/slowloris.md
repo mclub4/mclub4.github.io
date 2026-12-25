@@ -4,7 +4,7 @@ description: "Slowloris가 적은 트래픽으로도 새 요청을 지연시키�
 category: security
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Slowloris는 HTTP/1.1 요청의 머리글을 끝까지 보내지 않습니다."
   - "Apache의 `prefork`에서 한도까지 띄운 자식 프로세스가 모두 머리글을 기다리면 새 연결은 대기열에 쌓입니다."
@@ -145,7 +145,25 @@ panels:
 
 마지막 빈 줄이 6초 뒤에 도착한다고 가정합니다. 기본값이면 nginx는 그때까지 기다립니다. nginx의 `http` 블록에서 `client_header_timeout 5s;`로 정했다면 대기 시간은 5초입니다. 이 설정이 적용되면 같은 요청도 빈 줄이 오기 전에 시간 초과(408)로 끝납니다.
 
-Apache 2.4에서는 `mod_reqtimeout`을 켰는지 확인합니다. 이 모듈의 [RequestReadTimeout 기본값](https://httpd.apache.org/docs/2.4/mod/mod_reqtimeout.html) 중 머리글 부분은 `header=20-40,MinRate=500`입니다. 처음에 20초를 주고 500바이트를 받을 때마다 1초씩 늘려 줍니다. 아무리 늘려도 40초를 넘기지 않습니다.
+nginx 서버에서 설정 파일을 고치기 전에 작업 폴더에 저장합니다.
+
+```bash
+work=$(mktemp -d) &&
+sudo cp /etc/nginx/nginx.conf "$work/nginx.conf.before"
+```
+
+`http` 블록에 `client_header_timeout 5s;`를 넣고 문법을 검사한 뒤 다시 읽게 합니다. 검사 문구는 nginx 1.30.9의 [`ngx_cycle.c`](https://github.com/nginx/nginx/blob/release-1.30.9/src/core/ngx_cycle.c#L291)와 [`nginx.c`](https://github.com/nginx/nginx/blob/release-1.30.9/src/core/nginx.c#L305)에 있는 문구입니다. `reload`는 새 worker를 띄우고 기존 worker가 맡은 연결을 마저 처리하게 하므로 열린 연결을 끊지 않습니다.
+
+```console
+$ sudo nginx -t
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+$ sudo systemctl reload nginx
+```
+
+문제가 생기면 `sudo cp "$work/nginx.conf.before" /etc/nginx/nginx.conf`로 되돌리고 같은 검사와 `reload`를 반복합니다.
+
+Apache 2.4에서는 `mod_reqtimeout`을 켰는지 확인합니다. `sudo apachectl -M | grep reqtimeout`에 `reqtimeout_module`이 나오면 켜진 것입니다. 이 모듈의 [RequestReadTimeout 기본값](https://httpd.apache.org/docs/2.4/mod/mod_reqtimeout.html) 중 머리글 부분은 `header=20-40,MinRate=500`입니다. 처음에 20초를 주고 500바이트를 받을 때마다 1초씩 늘려 줍니다. 아무리 늘려도 40초를 넘기지 않습니다.
 
 웹 서버 앞에서 CDN이나 프록시가 HTTP 요청을 먼저 받는다면 그쪽 설정부터 봅니다. 대기 시간을 너무 줄이면 통신이 느린 사용자도 접속에 실패할 수 있습니다.
 

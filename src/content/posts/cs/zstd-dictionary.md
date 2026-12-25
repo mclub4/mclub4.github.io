@@ -4,13 +4,13 @@ description: "온도 기록 100건을 zstd로 한 건씩 압축할 때, 사전�
 category: cs
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "한 건씩 따로 압축하면 센서 이름이 매번 같아도 앞 기록에서 복사할 수 없습니다."
   - "같은 센서의 기록으로 만든 사전을 양쪽이 미리 공유하니 첫 건이 756바이트에서 136바이트로 줄었습니다."
   - "이 기록은 100건을 한꺼번에 압축할 때 가장 작지만, 1초에 한 건씩 모으면 첫 건은 99초를 기다립니다."
 tags: [zstd, 사전 압축, JSON, 압축률, Zstandard]
-needs: [compression-tradeoff]
+needs: [compression-tradeoff, deflate]
 next: [gorilla-tsdb]
 sources:
   - { t: "RFC 8878, Zstandard 프레임과 사전 형식", u: "https://www.rfc-editor.org/rfc/rfc8878.html#section-5" }
@@ -20,7 +20,7 @@ sources:
   - { t: "zstd 1.6.0 소스, 복사 거리와 길이에 쓸 부호표 선택", u: "https://github.com/meta/zstd/blob/v1.6.0/lib/compress/zstd_compress_sequences.c#L157-L236" }
 ---
 
-창고에 온도 센서가 40개 있습니다. 1초마다 센서 이름과 온도를 짝지어 한 줄짜리 JSON으로 보냅니다. 매번 바뀌는 건 온도와 일련번호뿐입니다. 길고 복잡한 센서 이름은 압축하면 쏙 빠지지 않을까요?
+창고에 온도 센서가 40개 있습니다. 1초마다 센서 이름과 온도를 짝지어 한 줄짜리 JSON으로 보냅니다. 매번 바뀌는 건 온도와 일련번호뿐입니다. 길고 복잡한 센서 이름은 압축하면 거의 사라지지 않을까요?
 
 ## 이름만 해도 640바이트입니다
 
@@ -29,11 +29,10 @@ sources:
 파이썬 3.12와 zstd 1.6.0이 설치된 리눅스 PC를 씁니다. 글에 실린 크기와 사전 번호는 처음 발행할 때 zstd 1.5.5로 잰 값입니다. 이후 [레벨 3 압축 방식과 사전 학습 방식이 바뀌어](https://github.com/meta/zstd/blob/v1.6.0/CHANGELOG#L50-L73) 1.6.0에서는 결과가 다를 수 있습니다. 내 PC의 Bash에서 빈 작업 폴더를 만들고 기록을 한 건씩 별도 파일로 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-set -o noclobber
-set -o pipefail
-mkdir train test || exit 1
+work=$(mktemp -d) && cd "$work" &&
+set -o noclobber &&
+set -o pipefail &&
+mkdir train test &&
 python3 - <<'PY'
 import json, random, string
 from pathlib import Path
@@ -50,6 +49,8 @@ for i in range(1100):
         f.write(line)
 PY
 ```
+
+`set -o noclobber`는 `>`가 이미 있는 파일을 덮어쓰지 못하게 하고, `set -o pipefail`은 파이프 중간 명령의 실패도 결과에 반영합니다. 두 설정은 이 Bash 창을 닫을 때까지 남으므로 실습이 끝나면 `set +o noclobber +o pipefail`로 되돌립니다.
 
 내 PC의 같은 폴더에서 1초 차이로 찍힌 두 줄의 앞부분을 봅니다. 아래는 이 글을 처음 발행할 때 실은 출력입니다.
 
@@ -74,7 +75,7 @@ $ zstd -3c test/1000.json | wc -c
 
 ## 같은 이름이 어디에 두 번 나올까
 
-zstd는 같은 문자열을 다시 만나면 [복사할 위치와 길이](/posts/compression-tradeoff/)만 적을 수 있습니다.
+zstd는 같은 문자열을 다시 만나면 [복사할 위치와 길이](/posts/deflate/)만 적을 수 있습니다.
 
 두 줄을 이어 놓고 둘째 줄의 `"temperature_c"`에서 잠깐 멈춰 봅니다. 거기서 첫 줄 길이인 1,002바이트만큼 거슬러 올라갑니다. 그 자리부터 36바이트를 복사하면 첫 센서의 온도 바로 앞까지 채울 수 있습니다.
 
@@ -213,7 +214,7 @@ $ zstd -3c test-changed/*.json | wc -c
 
 옛 사전을 빼니 100건이 **8,804바이트** 줄었습니다. 첫 센서 이름부터 `Nbrn`이 `nBRN`으로 바뀌었습니다. 바이트가 달라서 옛 이름을 통째로 복사할 수 없습니다.
 
-앞에서 본 사전 번호는 프레임마다 4바이트를 차지합니다. 100건에 400바이트이니 번호만으로는 차이를 설명할 수 없습니다.
+앞에서 본 사전 번호는 65,535보다 커서 [프레임마다 4바이트](https://www.rfc-editor.org/rfc/rfc8878.html#section-3.1.1.1.3)를 차지합니다. 100건에 400바이트이니 번호만으로는 차이를 설명할 수 없습니다.
 
 옛 사전의 부호표를 다시 쓰면 새 이름에 자주 나오는 글자에 긴 부호가 붙을 수 있습니다. 짧은 부분만 여러 번 복사하면 매번 거리와 길이를 적는 데도 비트가 듭니다. 어느 쪽이 얼마나 영향을 줬는지는 전체 크기만으로 알 수 없습니다. 프레임마다 어떤 부호표를 썼는지, 복사 거리와 길이에 몇 비트를 썼는지 따로 재야 합니다.
 

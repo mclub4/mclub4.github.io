@@ -4,7 +4,7 @@ description: "PgBouncer에 두 창으로 접속해 한쪽에서 정한 쿼리 �
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "PgBouncer의 `session` 모드에서는 앱이 연결을 끊을 때까지 같은 PostgreSQL 세션을 씁니다."
   - "`transaction` 모드에서 다음 트랜잭션이 다른 세션을 받으면 PgBouncer는 앞서 `SET`으로 정한 제한 시간(`statement_timeout`)을 새 세션에 옮겨 주지 않습니다."
@@ -151,19 +151,21 @@ foot: statement_timeout의 초기값은 0입니다. transaction 모드에서 설
 
 혼자 시험하면 왼쪽 창에 계속 1분이 나올 수도 있습니다. PgBouncer는 기본적으로 [가장 최근에 돌아온 연결](https://github.com/pgbouncer/pgbouncer/blob/pgbouncer_1_26_2/doc/config.md#server_round_robin)부터 다시 빌려줍니다. 오른쪽 창이 A를 쓰지 않았다면 왼쪽 창이 다시 A를 받을 수 있습니다.
 
-PgBouncer가 [클라이언트별로 기억해 두는 값](https://github.com/pgbouncer/pgbouncer/blob/pgbouncer_1_26_2/doc/config.md#track_extra_parameters)도 있습니다. 시간대(`TimeZone`)가 한 예입니다. 서버 연결이 바뀌면 PgBouncer가 그 창에서 정한 시간대로 맞춰 줍니다. 반면 PostgreSQL 19는 `statement_timeout`을 바꿔도 [새 값을 알려 주지 않습니다](https://www.postgresql.org/docs/19/protocol-flow.html#PROTOCOL-ASYNC). 그래서 PgBouncer는 이 설정의 변경을 추적할 수 없습니다. 다만 `track_extra_parameters`에 `statement_timeout`을 적고 접속할 때 `options`로 값을 보낼 수 있습니다. 그러면 PgBouncer는 그 클라이언트가 서버 연결을 받을 때마다 처음 받은 값을 다시 넣습니다. 접속한 뒤 `SET`으로 바꾼 값은 이때도 따라가지 않습니다.
+PgBouncer가 [클라이언트별로 기억해 두는 값](https://github.com/pgbouncer/pgbouncer/blob/pgbouncer_1_26_2/doc/config.md#track_extra_parameters)도 있습니다. 시간대(`TimeZone`)가 한 예입니다. 서버 연결이 바뀌면 PgBouncer가 그 창에서 정한 시간대로 맞춰 줍니다. 반면 PostgreSQL 19는 `statement_timeout`을 바꿔도 [새 값을 알려 주지 않습니다](https://www.postgresql.org/docs/19/protocol-flow.html#PROTOCOL-ASYNC). 그래서 PgBouncer는 이 값의 변경을 따라가지 못합니다.
+
+다만 `track_extra_parameters`에 `statement_timeout`을 적고 접속할 때 `options`로 값을 보낼 수 있습니다. 그러면 PgBouncer는 그 클라이언트가 서버 연결을 받을 때마다 처음 받은 값을 다시 넣습니다. 접속한 뒤 `SET`으로 바꾼 값은 이때도 따라가지 않습니다.
 
 ## 임시 테이블도 다음 조회에 쓸 수 있을까
 
 임시 테이블은 만든 세션에서만 볼 수 있는 표입니다. 주문 번호를 이 표에 모아 뒀다가 다음 트랜잭션에서 읽는다면 `session` 모드에서 같은 클라이언트 연결을 유지합니다.
 
-PostgreSQL의 기본값인 `ON COMMIT PRESERVE ROWS`는 커밋해도 테이블과 데이터를 그 세션에 남깁니다. `ON COMMIT DELETE ROWS`는 행만 지우고 테이블은 남깁니다. 두 경우 모두 `transaction` 모드에서 다음 트랜잭션이 다른 세션을 받으면 그 테이블이 보이지 않습니다.
+PostgreSQL의 기본값인 `ON COMMIT PRESERVE ROWS`는 커밋해도 테이블과 데이터를 그 세션에 남깁니다. `ON COMMIT DELETE ROWS`는 행만 지우고 테이블은 남깁니다. 두 경우 모두 `transaction` 모드에서 다음 트랜잭션이 다른 세션을 받으면 그 테이블이 보이지 않습니다. 반대로 그 세션을 받은 다른 클라이언트에게는 이 테이블과 행이 보입니다. [PgBouncer 기능표](https://www.pgbouncer.org/features.html)도 이 둘을 `transaction` 모드에서 Never로 적었습니다.
 
 한 트랜잭션 안에서 주문 번호를 모으고 조회까지 끝낸다면 `ON COMMIT DROP`을 씁니다. 커밋할 때 임시 테이블까지 지우므로 두 모드에서 모두 쓸 수 있습니다.
 
 ## 주문을 조회할 때만 1분으로 정합니다
 
-제한 시간도 주문을 조회하는 동안만 필요합니다. `transaction` 모드를 그대로 쓰고 조회할 때마다 `BEGIN` 뒤에 `SET LOCAL`을 넣습니다. [자동 커밋](https://www.postgresql.org/docs/19/sql-begin.html) 상태에서 `SET LOCAL`만 따로 실행하면 경고가 나오고 다음 조회에는 적용되지 않습니다.
+제한 시간도 주문을 조회하는 동안만 필요합니다. `transaction` 모드를 그대로 쓰고 조회할 때마다 `BEGIN` 뒤에 `SET LOCAL`을 넣습니다. [자동 커밋](https://www.postgresql.org/docs/19/sql-set.html) 상태에서 `SET LOCAL`만 따로 실행하면 경고가 나오고 다음 조회에는 적용되지 않습니다. 그 계정의 모든 문장에 같은 제한이 필요하다면 [`ALTER ROLE app SET statement_timeout = '1min'`](https://www.postgresql.org/docs/19/sql-alterrole.html)으로 계정 기본값을 둡니다. 새 서버 연결마다 적용되어 풀 방식과 상관없습니다. 일부 조회에만 필요하면 `SET LOCAL`입니다.
 
 왼쪽 창의 같은 `psql`에서 주문 조회 자리에 앞의 `SHOW`를 넣습니다. 커밋한 뒤에도 같은 명령으로 한 번 더 확인합니다.
 

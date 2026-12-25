@@ -4,13 +4,13 @@ description: "helm template으로 만든 Deployment에서 파드 수가 어디�
 category: tools
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "이 차트에서는 두 파일에 모두 `replicaCount`가 있어 뒤에 넘긴 공통 파일의 2가 운영용 파일의 3을 덮어씁니다."
-  - "템플릿이 읽는 키를 `--set`에서 먼저 찾고, 없으면 `-f`로 넘긴 파일을 오른쪽부터 살핀 뒤 차트 기본값을 봅니다."
+  - "템플릿이 읽는 키를 `--set` 계열 옵션에서 먼저 찾고, 없으면 `-f`로 넘긴 파일을 오른쪽부터 살핀 뒤 차트 기본값을 봅니다."
   - "기본 설정의 `helm template`은 내 PC에서 YAML을 만들고 서버 검증은 생략합니다."
 tags: [Helm, helm template, values.yaml, Deployment, 쿠버네티스]
-needs: [pod-deployment-service, configmap-reload]
+needs: [pod-deployment-service]
 next: [argo-cd-gitops, helm-crd-lifecycle]
 sources:
   - { t: "Helm 4, helm template의 기본 동작과 서버 검증 범위", u: "https://helm.sh/docs/helm/helm_template/" }
@@ -57,10 +57,9 @@ docker run --rm -it --entrypoint /bin/bash alpine/helm:4.3.3
 웹 서버 이미지 주소는 예시용입니다. 렌더링할 때는 이 이미지를 내려받지 않습니다. 컨테이너 안의 Bash에서 빈 작업 폴더를 만들고 그 안에 [차트](https://helm.sh/docs/topics/charts/)를 준비합니다. `Chart.yaml`에 차트 이름과 버전을 적고 `values.yaml`에 기본값을 둡니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-mkdir -p web/templates || exit 1
-cat > web/Chart.yaml <<'YAML'
+work=$(mktemp -d) && cd "$work" &&
+mkdir -p web/templates &&
+cat > web/Chart.yaml <<'YAML' &&
 apiVersion: v2
 name: web
 version: 0.1.0
@@ -126,7 +125,7 @@ $ helm template demo ./web -f prod.yaml -f base.yaml | grep replicas:
 
 운영용 파일만 넣었을 때는 3이 맞습니다. 공통 파일을 추가하자 2로 돌아갑니다.
 
-배포 명령이 길어도 값의 출처는 거꾸로 찾을 수 있습니다. 먼저 명령행에서 `--set`으로 `replicaCount`를 직접 지정했는지 봅니다. 위 명령에는 없으니 `-f`로 넘긴 파일을 오른쪽부터 살핍니다. 이 파일들에도 키가 없으면 `web/values.yaml`의 기본값을 씁니다.
+배포 명령이 길어도 값의 출처는 거꾸로 찾을 수 있습니다. 먼저 명령행에서 `--set` 계열 옵션(`--set-string`, `--set-json`, `--set-file`, `--set-literal` 포함)으로 `replicaCount`를 직접 지정했는지 봅니다. [Helm 4.3.3 소스](https://github.com/helm/helm/blob/v4.3.3/pkg/cli/values/options.go#L43-L116)는 이 값들을 `-f` 파일 다음에 합칩니다. 위 명령에는 없으니 `-f`로 넘긴 파일을 오른쪽부터 살핍니다. 이 파일들에도 키가 없으면 `web/values.yaml`의 기본값을 씁니다.
 
 ```compare
 title: "같은 명령에서 두 키를 따로 찾는 순서"

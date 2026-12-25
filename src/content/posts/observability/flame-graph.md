@@ -15,7 +15,7 @@ next: [ebpf-hooks]
 sources:
   - { t: "Brendan Gregg, CPU Flame Graphs", u: "https://www.brendangregg.com/FlameGraphs/cpuflamegraphs.html" }
   - { t: "FlameGraph, 호출 스택별 period 합산", u: "https://github.com/brendangregg/FlameGraph/blob/master/stackcollapse-perf.pl#L225-L270" }
-  - { t: "리눅스 커널 v6.18, cpu-clock의 표본 주기 계산", u: "https://github.com/torvalds/linux/blob/v6.18/kernel/events/core.c#L11856" }
+  - { t: "리눅스 커널 v6.12, cpu-clock의 표본 주기 계산", u: "https://github.com/torvalds/linux/blob/v6.12/kernel/events/core.c#L11286" }
   - { t: "리눅스 perf-record 매뉴얼, 표본 수집과 호출 경로 기록", u: "https://man7.org/linux/man-pages/man1/perf-record.1.html" }
   - { t: "GNU gprof 매뉴얼, 함수별 시간과 호출 횟수", u: "https://sourceware.org/binutils/docs/gprof/Flat-Profile.html" }
 ---
@@ -29,8 +29,7 @@ sources:
 GCC와 GNU `gprof`가 있는 리눅스 PC에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 아래 코드를 `work.c`로 저장합니다.
@@ -53,7 +52,7 @@ int main(void) {
 }
 ```
 
-먼저 함수별로 CPU를 얼마나 썼는지 `gprof`로 재 봅니다. 컴파일할 때 `-pg`를 붙이면 프로그램이 정상 종료할 때 `gmon.out`에 기록을 남깁니다. 같은 PC의 작업 폴더에서 실행합니다.
+먼저 함수별로 CPU를 얼마나 썼는지 `gprof`로 재 봅니다. 컴파일할 때 `-pg`를 붙이면 프로그램이 정상 종료할 때 `gmon.out`에 기록을 남깁니다. 같은 PC의 작업 폴더에서 실행합니다. 출력의 형식은 [GNU gprof 매뉴얼의 flat profile](https://sourceware.org/binutils/docs/gprof/Flat-Profile.html)과 같고, 시간 값은 컴퓨터와 실행마다 조금씩 다릅니다.
 
 ```console
 $ gcc -O0 -g -fno-omit-frame-pointer -pg work.c -o work-gprof
@@ -107,7 +106,7 @@ rows:
 이번에는 리눅스의 성능 측정 도구인 `perf`를 씁니다. 그림을 그리려면 Git과 Perl도 필요합니다. `cpu-clock:u`는 사용자 공간에서 실행할 때만 CPU 시간 표본을 모읍니다. 같은 PC의 작업 폴더에서 일반 사용자로 측정할 수 있는지 먼저 확인합니다.
 
 ```bash
-perf record -o check.data -e cpu-clock:u -F 99 -g -- /bin/true || exit 1
+perf record -o check.data -e cpu-clock:u -F 99 -g -- /bin/true
 ```
 
 > [!WARNING]
@@ -116,11 +115,11 @@ perf record -o check.data -e cpu-clock:u -F 99 -g -- /bin/true || exit 1
 `perf record`의 `-F 99`는 초당 99번을 목표로 표본을 모으라는 뜻입니다. `-g`는 호출 스택도 기록합니다. `perf script`로 `perf.data`를 읽어 [FlameGraph](https://github.com/brendangregg/FlameGraph) 스크립트에 넘깁니다. 같은 PC의 작업 폴더에서 `-pg`를 빼고 다시 컴파일해 실행합니다.
 
 ```bash
-gcc -O0 -g -fno-omit-frame-pointer work.c -o work || exit 1
-perf record -e cpu-clock:u -F 99 -g -- ./work || exit 1
-perf script -F comm,tid,time,period,event,ip,sym,dso > stacks.txt || exit 1
-git clone https://github.com/brendangregg/FlameGraph.git || exit 1
-perl FlameGraph/stackcollapse-perf.pl stacks.txt > stacks.folded || exit 1
+gcc -O0 -g -fno-omit-frame-pointer work.c -o work &&
+perf record -e cpu-clock:u -F 99 -g -- ./work &&
+perf script -F comm,tid,time,period,event,ip,sym,dso > stacks.txt &&
+git clone https://github.com/brendangregg/FlameGraph.git &&
+perl FlameGraph/stackcollapse-perf.pl stacks.txt > stacks.folded &&
 perl FlameGraph/flamegraph.pl --countname=ns stacks.folded > cpu.svg
 ```
 

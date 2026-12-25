@@ -50,9 +50,8 @@ sources:
 실습에는 파이썬 3.8 이상을 설치한 리눅스 6.12 시험 서버를 씁니다. 기본 페이지 크기는 4KiB로 가정합니다. 많은 배포판에서 `/tmp`는 메모리에 만든 파일 시스템(tmpfs)입니다. 그래서 이 서버에서는 디스크에 있는 `/var/tmp` 아래에 작업 폴더를 만듭니다. 시험 서버의 Bash에서 다음 명령으로 64MiB 파일을 만들고 디스크에 기록합니다.
 
 ```bash
-work=$(mktemp -d /var/tmp/fault.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-head -c 64M /dev/urandom > data.bin
+work=$(mktemp -d /var/tmp/fault.XXXXXXXX) && cd "$work" &&
+head -c 64M /dev/urandom > data.bin &&
 sync data.bin
 ```
 
@@ -118,7 +117,7 @@ warm major 0 minor ...
 	Minor (reclaiming a frame) page faults: ...
 ```
 
-스크립트는 파일을 읽는 동안 발생한 폴트만 셉니다. GNU time은 파이썬이 시작할 때부터 끝날 때까지 모두 셉니다. 그래서 두 항목 모두 GNU time의 값이 스크립트의 값과 같거나 더 큽니다.
+스크립트는 파일을 읽는 동안 발생한 폴트만 셉니다. GNU time은 파이썬이 시작할 때부터 끝날 때까지 모두 셉니다. 그래서 두 항목 모두 GNU time의 값이 스크립트의 값과 같거나 더 큽니다. 실습을 마치면 같은 셸에서 `cd ~ && rm -r -- "$work"`로 64MiB 파일과 작업 폴더를 지웁니다.
 
 `perf stat -e minor-faults,major-faults -- 명령`으로도 두 종류의 폴트를 셀 수 있습니다. 커널은 같은 함수에서 프로세스의 폴트 수와 perf 이벤트 수를 함께 늘립니다.
 
@@ -140,7 +139,7 @@ paste <(echo "$a") <(echo "$b") | awk '{print $1, $4 - $2}'
 
 `pgmajfault`는 서버 전체의 메이저 폴트 수입니다. 이 값과 함께 어떤 지표가 늘었는지 확인합니다.
 
-- `workingset_refault_file`은 캐시에서 밀려난 파일 페이지를 다시 읽은 횟수입니다. 이 값이 함께 늘면 페이지 캐시가 부족합니다.
+- `workingset_refault_file`은 캐시에서 밀려난 파일 페이지를 다시 읽은 횟수입니다. 이 값이 함께 늘면 페이지 캐시가 작업 집합보다 작을 가능성이 큽니다. 작업 집합은 프로그램이 한동안 되풀이해 읽는 페이지 묶음입니다.
 - `pswpin`은 스왑에서 읽어 온 페이지 수입니다. 이 값이 함께 늘면 커널이 스왑에서 페이지를 읽고 있습니다.
 
 서버에 메모리가 남아 있어도 컨테이너가 속한 그룹(cgroup)은 메모리 한도에 먼저 도달할 수 있습니다. cgroup v2라면 그 그룹 폴더의 `memory.stat`에도 [`pgmajfault`와 `workingset_refault_file`](https://docs.kernel.org/6.12/admin-guide/cgroup-v2.html)이 있습니다. 서버 메모리에는 여유가 있는데 이 두 값이 오르면 그룹의 메모리 한도인 `memory.max`부터 확인합니다.

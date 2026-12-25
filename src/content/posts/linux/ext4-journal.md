@@ -4,7 +4,7 @@ description: "빈 파일을 만들고 나중에 점검 결과를 쓰는 예로, 
 category: linux
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "정전 뒤 저널을 재생할 때 ext4는 어디까지 변경을 확정했는지 먼저 찾고, 폴더와 inode 같은 관리 정보를 복구합니다."
   - "기본 모드인 `data=ordered`에서는 일반 파일의 데이터 블록을 저널에 복사하지 않습니다."

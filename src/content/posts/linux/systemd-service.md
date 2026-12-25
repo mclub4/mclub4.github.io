@@ -4,7 +4,7 @@ description: "메일 프로그램 대신 짧은 시험 프로그램을 systemd �
 category: linux
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "서버에서 `worker.service`에 실행 명령과 `WantedBy=multi-user.target`을 적습니다."
   - "`sudo systemctl enable --now worker.service`로 지금 시작하고 부팅 때 `multi-user.target`과 함께 시작하도록 등록합니다."
@@ -42,7 +42,7 @@ $ readlink multi-user.target.wants/worker.service
 
 메일 프로그램은 발송 요청이 쌓이는 대기열에서 한 건씩 꺼내 메일을 보냅니다. 실습에서는 메일을 보내는 대신 대기열 이름을 출력하고 기다리는 프로그램을 씁니다.
 
-systemd와 GNU `sleep`을 쓰는 시험 서버에서 실습합니다. 재부팅해도 되는 서버를 고릅니다. 다음 명령으로 `worker.service`나 `app` 계정 또는 그룹이 있는지 봅니다. 하나라도 있으면 멈춥니다.
+systemd와 GNU `sleep`을 쓰는 시험 서버에서 실습합니다. 재부팅해도 되는 서버를 고릅니다. 다음 명령으로 `worker.service`나 `app` 계정 또는 그룹이 있는지 봅니다. 하나라도 있으면 멈춥니다. 같은 이름의 계정이 있으면 뒤에서 쓸 [`DynamicUser=`](https://github.com/systemd/systemd/blob/v263/man/systemd.exec.xml)가 새 계정 대신 그 계정으로 실행합니다.
 
 ```bash
 systemctl list-unit-files worker.service
@@ -53,17 +53,16 @@ getent group app
 시험 서버에서 빈 폴더를 만들고 프로그램과 환경 변수 파일을 준비합니다. `/opt/queue`가 이미 있으면 설치를 중단합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-cat > worker <<'EOF'
+work=$(mktemp -d) && cd "$work" &&
+cat > worker <<'EOF' &&
 #!/bin/sh
 printf 'QUEUE=%s\n' "$QUEUE"
 [ "$QUEUE" = mail ] || exit 1
 exec /usr/bin/sleep infinity
 EOF
-printf 'QUEUE=mail\n' > worker.env
-sudo mkdir -m 755 /opt/queue || exit 1
-sudo install -m 755 worker /opt/queue/worker
+printf 'QUEUE=mail\n' > worker.env &&
+sudo mkdir -m 755 /opt/queue &&
+sudo install -m 755 worker /opt/queue/worker &&
 sudo install -m 644 worker.env /opt/queue/worker.env
 ```
 
@@ -72,6 +71,12 @@ sudo install -m 644 worker.env /opt/queue/worker.env
 ```console
 $ QUEUE=mail sh ./worker
 QUEUE=mail
+```
+
+뒤에서 재부팅하니 작업 폴더는 지금 지웁니다.
+
+```bash
+cd ~ && rm -r -- "$work"
 ```
 
 systemd가 관리하는 대상 하나를 유닛(unit)이라고 합니다. 시험 서버에서 `sudoedit /etc/systemd/system/worker.service`로 새 유닛 파일을 만듭니다.
@@ -110,6 +115,8 @@ WantedBy=multi-user.target
 | `PrivateTmp=yes` | 이 서비스만 쓰는 `/tmp`와 `/var/tmp`가 생깁니다. |
 | `ProtectSystem=strict` | 파일 시스템 대부분이 읽기 전용으로 보입니다. |
 
+systemd v263의 `systemd.exec(5)`에 따르면 `DynamicUser=yes`는 `NoNewPrivileges=`와 `ProtectSystem=strict`를 이미 켭니다. `PrivateTmp=`를 적지 않으면 새 tmpfs를 붙이는 `disconnected`가 됩니다. `yes`라고 적으면 전용 폴더가 호스트의 `/tmp` 아래에 생깁니다. 앞의 두 줄은 뜻을 보이려고 적었습니다.
+
 전용 임시 폴더에는 파일을 쓸 수 있습니다. 이 예에서는 `StandardOutput=journal`로 프로그램이 출력한 줄을 시스템 로그에 남깁니다.
 
 ## 지금도 띄우고 다음 부팅 때도 띄웁니다
@@ -117,8 +124,8 @@ WantedBy=multi-user.target
 시험 서버에서 유닛 파일을 검사합니다. 오류가 없으면 `daemon-reload`로 설정을 다시 읽고 서비스를 등록합니다.
 
 ```bash
-sudo systemd-analyze verify /etc/systemd/system/worker.service || exit 1
-sudo systemctl daemon-reload || exit 1
+sudo systemd-analyze verify /etc/systemd/system/worker.service &&
+sudo systemctl daemon-reload &&
 sudo systemctl enable --now worker.service
 ```
 
@@ -219,3 +226,12 @@ sudo journalctl -b -u worker.service
 ```
 
 상태가 `active`로 돌아오고 새 로그에 `QUEUE=mail`이 찍히는지 확인합니다.
+
+실습을 마치면 시험 서버에서 서비스를 멈추고 만든 파일을 지웁니다. `daemon-reload`로 지운 유닛 파일을 systemd가 잊게 합니다.
+
+```bash
+sudo systemctl disable --now worker.service
+sudo rm /etc/systemd/system/worker.service
+sudo rm -r /opt/queue
+sudo systemctl daemon-reload
+```

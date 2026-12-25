@@ -4,14 +4,14 @@ description: "OpenTelemetry Collector가 느린 결제를 고를 때 120ms 만�
 category: observability
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "결제를 한 건씩 독립적으로 10% 확률로 뽑으면 느린 다섯 건을 모두 놓칠 확률은 약 59%입니다."
   - "테일 샘플링은 같은 트레이스의 스팬을 모은 뒤 걸린 시간이나 오류를 보고 트레이스를 고릅니다."
   - "느린 결제와 짧은 주문 조회를 함께 고르려면 두 스팬이 결정 전에 같은 Collector에 도착해야 합니다."
 tags: [테일 샘플링, 헤드 샘플링, OpenTelemetry, Collector, tail_sampling, 트레이스]
 needs: [trace-context]
-next: [flame-graph]
+next: [collector-queue]
 sources:
   - { t: "OpenTelemetry, Collector 설정과 검증", u: "https://opentelemetry.io/docs/collector/configuration/" }
   - { t: "Collector Contrib, 테일 샘플링 설정과 누락 원인", u: "https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/tailsamplingprocessor/README.md" }
@@ -75,9 +75,8 @@ msgs:
 내 PC의 새 Bash 터미널에서 빈 폴더를 만들고 설정을 저장합니다. 시간 조건으로 뽑혔는지 확인하려고 세 번째 조건은 주석으로 남겨 둡니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-cat > collector.yaml <<'YAML' || exit 1
+work=$(mktemp -d) && cd "$work" &&
+cat > collector.yaml <<'YAML'
 receivers:
   otlp:
     protocols:
@@ -113,7 +112,7 @@ YAML
 
 `latency`는 모인 스팬 중 가장 이른 시작 시각과 가장 늦은 종료 시각의 차이를 봅니다. 위 결제는 800ms이니 주문 조회에 오류가 없어도 남습니다.
 
-위 설정에서는 **501ms부터** 시간 조건을 통과합니다. 상한을 두지 않으면 v0.156.0에서는 500ms도 골랐습니다. [v0.157.0부터](https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/v0.157.0/processor/tailsamplingprocessor/internal/sampling/latency.go)는 밀리초로 환산해 소수점 아래를 버린 값이 500보다 커야 합니다. 500.9ms도 500으로 계산해 시간 조건에 못 미칩니다.
+위 설정에서는 **501ms부터** 시간 조건을 통과합니다. Collector는 시간을 밀리초 정수로 버림한 뒤 500보다 커야 고릅니다. 그래서 500.9ms도 통과하지 못합니다([v0.167.0 `latency.go`](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/tailsamplingprocessor/internal/sampling/latency.go#L54-L57)).
 
 세 번째 조건의 주석을 풀면 `probabilistic`이 `trace_id`를 기준으로 약 10%를 뽑습니다. 평소에 빨리 끝난 결제와 비교할 때 쓸 표본입니다.
 
@@ -124,7 +123,7 @@ YAML
 내 PC의 같은 터미널에서 세 번째 조건을 주석으로 둔 채 설정을 검사합니다. 검사를 통과하면 Collector를 실행합니다.
 
 ```bash
-otelcol-contrib validate --config=collector.yaml || exit 1
+otelcol-contrib validate --config=collector.yaml &&
 otelcol-contrib --config=collector.yaml
 ```
 
@@ -206,6 +205,32 @@ Collector는 결정을 내리기도 전에 버린 트레이스 수를 셉니다.
 
 이럴 때는 A와 B 앞에 스팬을 나눠 보내는 Collector를 둡니다. 앞단의 `load_balancing` 익스포터에 `routing_key: traceID`를 지정합니다. [v0.153.0부터](https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/v0.167.0/CHANGELOG.md) 이름이 `loadbalancing`에서 `load_balancing`으로 바뀌었습니다.
 
+앞단 Collector의 설정은 [v0.167.0 README](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/exporter/loadbalancingexporter/README.md)의 예에서 값만 바꾼 것입니다. `collector-a`와 `collector-b`는 A와 B의 주소입니다. 시험망이라 TLS를 끕니다.
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: localhost:4318
+exporters:
+  load_balancing:
+    routing_key: traceID
+    protocol:
+      otlp:
+        tls: {insecure: true}
+    resolver:
+      static:
+        hostnames: [collector-a:4317, collector-b:4317]
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [load_balancing]
+```
+
+A와 B는 시험망의 서버 두 대에서 하나씩 띄웁니다. 한 PC에서 셋을 함께 띄우면 포트가 겹칩니다. 각 서버에서 앞 절의 `collector.yaml`의 `protocols` 아래에 `grpc: {endpoint: 0.0.0.0:4317}`을 더해 실행합니다. 앞단은 내 PC에서 `otelcol-contrib validate`로 검사한 뒤 실행합니다.
+
 주문 조회 스팬을 A로 보낸 뒤 **전송 대상 목록이 그대로라면** 같은 `trace_id`의 결제 스팬도 A로 보냅니다. 두 스팬이 도착하는 사이에 증설이나 재배포로 목록이 바뀌면 전송 대상이 달라질 수 있습니다.
 
-시험 환경에서는 10% 표본 추출을 끕니다. B가 조회 스팬을 표본으로 남기면 두 스팬이 갈라진 줄 모를 수 있습니다. 이번에는 두 서버에서 같은 결제의 스팬을 따로 보냅니다. 두 스팬이 결정 전에 한곳에 모였다면 A와 B 중 한쪽에만 앞서 본 두 이름이 함께 나옵니다.
+시험 환경에서는 10% 표본 추출을 끕니다. B가 조회 스팬을 표본으로 남기면 두 스팬이 갈라진 줄 모를 수 있습니다. 이번에는 앞 절의 `curl`을 고쳐 스팬을 하나씩 두 번 앞단의 4318번으로 보냅니다. 첫 요청의 `spans`에는 주문 조회만, 둘째 요청에는 결제만 남깁니다. 약 30초 뒤 A와 B의 터미널을 봅니다. 두 스팬이 결정 전에 한곳에 모였다면 한쪽에만 `order-lookup`과 `payment`가 함께 나오고 다른 쪽에는 아무것도 나오지 않습니다. 끝나면 세 터미널에서 Ctrl+C로 Collector를 멈춥니다.

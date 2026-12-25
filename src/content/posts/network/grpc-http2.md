@@ -10,7 +10,7 @@ tldr:
   - "서버가 gRPC 오류를 보내도 HTTP 상태는 200입니다. 호출 결과를 확인하려면 프록시 접속 기록에 트레일러의 `grpc-status`도 남깁니다."
   - "여러 호출이 한 연결을 공유할 수 있습니다. 스트리밍 호출은 끝날 때까지 같은 스트림을 씁니다. 마감 시각까지 남은 시간은 `grpc-timeout`으로 보냅니다."
 tags: [gRPC, HTTP/2, 스트림, grpc-status, 트레일러, grpc-timeout]
-needs: [h2-goaway, proto-field]
+needs: [l4-l7, proto-field]
 next: [grpc-lb]
 sources:
   - { t: "gRPC 1.86.1, gRPC over HTTP2 프로토콜 문서", u: "https://github.com/grpc/grpc/blob/v1.86.1/doc/PROTOCOL-HTTP2.md" }
@@ -121,6 +121,8 @@ access_log:
         text_format_source:
           inline_string: "%REQ(:PATH)% %RESPONSE_CODE% %GRPC_STATUS(SNAKE_STRING)%\n"
 ```
+
+`access_log`는 목록이라 기존 기록 설정을 지우지 않고 이 항목을 하나 더 넣어도 됩니다. Envoy 서버에서 바꾸기 전 설정 파일을 복사해 두고, [`envoy --mode validate -c <설정 파일>`](https://www.envoyproxy.io/docs/envoy/v1.40.2/operations/cli)이 종료 코드 0으로 끝난 뒤에 Envoy를 다시 시작합니다. 되돌릴 때는 복사본을 제자리에 놓고 같은 순서를 밟습니다. 확인이 끝나면 복사본을 둔 작업 폴더를 지웁니다.
 
 이제 Envoy는 접속 기록을 표준 출력에 씁니다. 같은 요청을 Envoy 문서의 형식에 맞춰 적은 예입니다.
 

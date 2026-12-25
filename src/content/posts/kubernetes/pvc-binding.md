@@ -4,7 +4,7 @@ description: "PVC에 파드 이름이 보이는데도 첫 사용자를 기다린
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "저장 공간 요청(PVC)이 `Pending`이면 아직 볼륨(PV)과 짝을 짓지 못한 상태입니다."
   - "`WaitForFirstConsumer` 방식으로 새 볼륨을 만들 때는 스케줄러가 파드를 놓을 노드를 먼저 골라야 합니다."
@@ -76,7 +76,7 @@ spec:
 | `accessModes: [ReadWriteOnce]` | `ACCESS MODES`에 요청한 모드가 모두 있음. 여기서는 `RWO` |
 | `storageClassName: zonal` | `STORAGECLASS`도 `zonal` |
 
-공식 실습에서는 양쪽 클래스가 `manual`이고 접근 모드도 같습니다. 3Gi를 요청했는데 바인딩 뒤 PVC의 용량에는 `10Gi`가 찍힙니다. 10Gi짜리 PV 하나를 통째로 배정했기 때문입니다. 요청량을 뺀 나머지 7Gi를 다른 PVC에 나눠 줄 수는 없습니다.
+공식 실습에서는 3Gi를 요청한 PVC의 용량에 바인딩 뒤 `10Gi`가 찍힙니다. 10Gi짜리 PV를 통째로 배정했기 때문이며, 남은 7Gi를 다른 PVC에 나눠 줄 수는 없습니다.
 
 ## 볼륨을 만들기 전에 노드를 고르는 이유
 
@@ -146,12 +146,17 @@ web-01
 
 이 라벨 값을 가진 노드가 `web-01` 한 대뿐이라고 해 봅니다. `nodeSelector`를 쓰면 후보가 한 대여도 스케줄러가 직접 고릅니다. 이제 PVC에도 선택한 노드를 표시할 수 있습니다.
 
-이미 만든 파드에서 [`nodeName`을 지우고 `nodeSelector`를 추가할 수는 없습니다](https://kubernetes.io/docs/concepts/workloads/pods/#pod-update-and-replacement). 여기서는 따로 만든 `web` 파드만 교체하고 `uploads`는 그대로 둡니다.
+이미 만든 파드에서 [`nodeName`을 지우고 `nodeSelector`를 추가할 수는 없습니다](https://kubernetes.io/docs/concepts/workloads/pods/#pod-update-and-replacement). 여기서는 따로 만든 `web` 파드만 교체하고 `uploads`는 그대로 둡니다. 내 PC의 Bash에서 작업 폴더를 만들고 지금 파드 설정을 저장해 둡니다.
+
+```bash
+work=$(mktemp -d) && cd "$work" &&
+kubectl get pod web -o yaml > web-pod.before.yaml
+```
 
 > [!WARNING]
-> PV의 회수 정책이 `Delete`라면 바인딩된 PVC를 지울 때 실제 볼륨과 그 안의 파일도 지워질 수 있습니다.
+> PV의 회수 정책이 `Delete`라면 바인딩된 PVC를 지울 때 실제 볼륨과 그 안의 파일도 지워질 수 있습니다. 파드를 교체하는 동안에는 웹 서비스가 멈춥니다.
 
-다음은 [공식 문서의 파드 예제](https://kubernetes.io/docs/concepts/storage/storage-classes/#volume-binding-mode)를 바탕으로 쓴 새 파드 설정입니다. 원본의 `nodeName: web-01` 한 줄을 `nodeSelector`와 그 아래 라벨로 바꿨습니다.
+다음은 [공식 문서의 파드 예제](https://kubernetes.io/docs/concepts/storage/storage-classes/#volume-binding-mode)를 바탕으로 쓴 새 파드 설정입니다. 원본의 `nodeName: web-01` 한 줄을 `nodeSelector`와 그 아래 라벨로 바꿨습니다. 같은 폴더에 `web-pod.yaml`로 저장합니다.
 
 ```yaml
 apiVersion: v1
@@ -167,11 +172,20 @@ spec:
         claimName: uploads
   containers:
     - name: web
-      image: nginx
+      image: nginx:1.30.9
       volumeMounts:
         - name: files
           mountPath: /usr/share/nginx/html/uploads
 ```
+
+같은 셸에서 기존 파드를 지우고 새 설정으로 만듭니다.
+
+```bash
+kubectl delete pod web
+kubectl create -f web-pod.yaml
+```
+
+되돌릴 때는 새 파드를 지우고, 저장한 `web-pod.before.yaml`에서 `resourceVersion` 줄을 지운 뒤 `kubectl create -f web-pod.before.yaml`로 원래 파드를 만듭니다.
 
 파드는 자기 네임스페이스에서 `claimName`으로 PVC를 찾습니다. 한 번 바인딩이 끝나면 파드만 교체해도 PVC와 PV의 짝은 그대로 남습니다. 새 파드에 같은 PVC의 볼륨을 마운트하면 그동안 저장한 사진을 다시 읽을 수 있습니다.
 

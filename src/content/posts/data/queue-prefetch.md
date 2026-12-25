@@ -4,7 +4,7 @@ description: "RabbitMQ에서 미확인 메시지가 두 건일 때 한 작업자
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "다른 작업자가 먼저 일을 마쳤다고 해서 RabbitMQ가 느린 작업자에게 이미 보낸 메시지를 회수해 다시 나눠 주지는 않습니다."
   - "RabbitMQ 4.4에서 AMQP 0-9-1로 구독할 때 `global=false`로 정한 미확인 건수 상한(prefetch)은 새 소비자마다 따로 적용됩니다."
@@ -78,13 +78,18 @@ foot: B의 응답을 받은 뒤에도 A의 미확인 건수는 2입니다.
 
 B가 2번을 끝냈을 때 새 요청이 들어오면 B가 받을 수 있습니다. 하지만 3번은 이미 A에게 갔습니다. B가 일을 마쳤다는 이유로 RabbitMQ가 3번을 회수하지는 않습니다.
 
-여기서 A가 멈추고 연결까지 끊겼다고 해 봅니다. 큐가 그대로 남아 있다면 RabbitMQ는 연결이 끊긴 걸 감지한 뒤 1번과 3번을 다시 큐에 넣습니다. B가 멀쩡해도 3번은 그때까지 기다려야 합니다.
+여기서 A가 멈추고 연결까지 끊겼다고 해 봅니다. 큐가 그대로 남아 있다면 RabbitMQ는 연결이 끊긴 걸 감지한 뒤 1번과 3번을 다시 큐에 넣습니다. B가 멀쩡해도 3번은 그때까지 기다려야 합니다. 프로세스가 멈췄는데 TCP 연결이 남아 있으면 [하트비트](https://www.rabbitmq.com/docs/heartbeats) 시간 초과(RabbitMQ가 권하는 기본값 60초)가 지나야 감지합니다.
 
 ## 3번을 큐에 남겨 두려면
 
 두 작업자는 AMQP 0-9-1이라는 통신 규칙을 씁니다. `basic.qos`로 메시지를 몇 건까지 미리 받을지 정합니다. RabbitMQ [3.3.0부터](https://github.com/rabbitmq/rabbitmq-server/blob/v4.4.2/release-notes/README-3.3.0.txt#L69-L71)는 `global=false`로 상한을 정하면 새 소비자마다 그 상한을 따로 적용합니다. 예를 들어 상한을 1로 정하고 같은 채널에 소비자 둘을 등록합니다. 그러면 각각 한 건씩, 합쳐서 두 건까지 받을 수 있습니다.
 
-시험 환경에서 두 작업자의 [자바 코드](https://www.rabbitmq.com/docs/consumer-prefetch)를 봅니다. `channel.basicConsume`으로 구독하기 직전에 `channel.basicQos(2, false)`가 있습니다. 첫 번째 인수만 바꿔 `channel.basicQos(1, false)`로 씁니다. 두 번째 인수는 앞에서 본 `global`입니다.
+시험 환경에서 두 작업자 서버의 [자바 코드](https://www.rabbitmq.com/docs/consumer-prefetch)를 봅니다. `channel.basicConsume`으로 구독하기 직전에 `channel.basicQos(2, false)`가 있습니다. 첫 번째 인수만 바꿔 아래처럼 씁니다. 두 번째 인수는 앞에서 본 `global`이고, `basicConsume`의 `false`는 수동 확인을 쓴다는 뜻입니다.
+
+```java
+channel.basicQos(1, false);                  // 소비자마다 미확인 1건까지
+channel.basicConsume("photo", false, consumer);
+```
 
 앞선 작업이 다 끝나면 기존 구독을 종료합니다. 두 작업자가 새 설정으로 다시 구독한 뒤 같은 순서로 세 건을 보냅니다. 이번에도 A가 1번을 먼저 받습니다.
 

@@ -4,7 +4,7 @@ description: "랜카드가 두 개인 리눅스 서버에서 ip route get에 출
 category: network
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "리눅스는 응답을 보낼 때 경로를 따로 고르므로 요청을 받은 랜카드와 답을 내보낼 랜카드가 다를 수 있습니다."
   - "출발지별로 라우팅 표를 나눴다면 `ip route get`의 `from`에 응답의 출발지 IP를 넣습니다."
@@ -24,7 +24,7 @@ sources:
 
 ## 출발지를 적으면 랜카드가 바뀝니다
 
-관리자 PC의 주소는 `203.0.113.42`입니다. 이 PC에서 서버의 관리망 주소 `192.0.2.10`으로 원격 접속(SSH)을 시도합니다. 관리망 쪽 랜카드 이름은 `mgmt0`, 서비스망 쪽은 `svc0`입니다.
+관리자 PC의 주소는 `203.0.113.42`입니다. 이 PC에서 서버의 관리망 주소 `192.0.2.10`으로 원격 접속(SSH)을 시도합니다. 관리망 쪽 랜카드 이름은 `mgmt0`, 서비스망 쪽은 `svc0`이고 서비스망 주소는 `198.51.100.10`입니다.
 
 리눅스 서버에서 `ip` 명령으로 관리자 PC까지의 IPv4 경로를 두 번 조회합니다. 두 번째 조회에서만 `from` 뒤에 서버의 관리망 주소를 적습니다. 아래는 [iproute2 소스](https://github.com/iproute2/iproute2/blob/v7.4.0/ip/iproute.c#L842-L976)의 출력 형식에 맞춘 예시입니다.
 
@@ -94,48 +94,6 @@ panels:
 
 응답은 5000번 표의 기본 경로를 따라 서비스망으로 나갑니다. 그 표에서 경로를 찾았으니 `main`의 `/24`와는 비교하지 않습니다. 5000번 표에 기본 경로마저 없었다면 그때는 32766번 규칙으로 넘어갑니다.
 
-## 두 표를 놓고 출발지만 바꿔 봅니다
-
-서버의 서비스망 주소는 `198.51.100.10`입니다. 이번에는 두 주소를 번갈아 출발지로 넣어 봅니다. 관리자 PC로 갈 때 쓰는 규칙 두 개와 앞에서 추린 경로만 있으면 됩니다.
-
-파이썬의 [ipaddress](https://docs.python.org/3/library/ipaddress.html#ipaddress.IPv4Network)에서 `(0, 0)`은 주소 0부터 시작하는 `/0` 대역입니다. 어느 IPv4 주소든 여기에 들어가므로 `from all`과 기본 경로 양쪽에 씁니다. 파이썬 3이 설치된 내 PC의 Bash에서 아래 코드를 실행합니다.
-
-```bash
-python3 - <<'PY'
-from ipaddress import ip_address, ip_network
-
-pc = ip_address("203.0.113.42")
-any_ip = ip_network((0, 0))
-admins = ip_network("203.0.113.0/24")
-rules = [(5, ip_network("192.0.2.0/24"), "5000"), (32766, any_ip, "main")]
-tables = {
-    "5000": {any_ip: "svc0"},
-    "main": {any_ip: "svc0", admins: "mgmt0"},
-}
-
-def lookup(source):
-    for priority, subnet, name in sorted(rules):
-        if ip_address(source) not in subnet:
-            continue
-        matches = [net for net in tables[name] if pc in net]
-        if matches:
-            best = max(matches, key=lambda net: net.prefixlen)
-            return priority, name, tables[name][best]
-
-for source in ("192.0.2.10", "198.51.100.10"):
-    print(source, *lookup(source))
-PY
-```
-
-`sorted`는 규칙 번호가 작은 순서로 정렬합니다. `max`는 지금 보는 표 안에서만 `/` 뒤 숫자가 가장 큰 대역을 찾습니다. 왼쪽부터 출발지, 규칙 번호, 표, 랜카드 순으로 출력합니다. 아래는 위 코드의 순서대로 손으로 계산한 결과입니다.
-
-```text
-192.0.2.10 5 5000 svc0
-198.51.100.10 32766 main mgmt0
-```
-
-둘째 줄에서는 서비스망 주소를 **출발지**로 썼으니 5번 규칙을 건너뜁니다. 그러면 `main` 표에서 관리자 PC 대역을 찾아 관리망으로 나갑니다.
-
 ## 요청은 보이는데 답이 아예 없다면
 
 관리망 랜카드에서 접속 요청을 봤는데 어느 랜카드에서도 답이 보이지 않을 수 있습니다. 리눅스는 요청을 프로그램에 넘기기 전에 보낸 쪽으로 돌아갈 경로를 검사할 수 있습니다. 이 역방향 경로 검사를 설정하는 값이 `rp_filter`입니다.
@@ -156,9 +114,9 @@ net.ipv4.conf.mgmt0.rp_filter = 2
 
 관리자 PC가 속한 `203.0.113.0/24`로는 관리망을 거쳐야 한다고 해 봅니다. `main`에는 이미 그 경로가 있습니다. 5번 규칙을 그대로 두고 5000번 표에도 같은 경로를 넣으면 다른 목적지에 쓸 기본 경로는 바뀌지 않습니다.
 
-서버 설정을 건드리지 않고 확인하려면 [`unshare --net`](https://man7.org/linux/man-pages/man1/unshare.1.html)으로 [네트워크 설정을 따로 쓰는 공간](https://man7.org/linux/man-pages/man7/network_namespaces.7.html)을 만듭니다. 그 안에 가상 랜카드 두 개와 앞의 규칙, 경로를 준비합니다. 마지막에는 경로를 한 줄 추가하기 전과 후에 같은 명령으로 조회합니다.
+서버 설정을 건드리지 않고 확인하려면 [`unshare --net`](https://man7.org/linux/man-pages/man1/unshare.1.html)으로 [네트워크 설정을 따로 쓰는 공간](https://man7.org/linux/man-pages/man7/network_namespaces.7.html)을 만듭니다. 그 안에 가상 랜카드 두 개와 앞의 규칙, 경로를 준비합니다. 먼저 출발지만 바꿔 두 번 조회하고, 경로를 한 줄 추가한 뒤 다시 조회합니다.
 
-`ip`와 `unshare`가 설치된 리눅스 시험용 PC에서 `sudo` 권한으로 아래 블록 전체를 실행합니다. 이 셸이 끝나면 안에서 만든 랜카드와 경로도 사라집니다.
+`ip`와 `unshare`가 설치된 리눅스 시험용 PC에서 `sudo` 권한으로 아래 블록 전체를 실행합니다. 이 셸이 끝나면 안에서 만든 랜카드와 경로도 사라집니다. `ip link add`가 `Unknown device type`으로 실패하면 `sudo modprobe dummy`로 dummy 커널 모듈을 먼저 올립니다.
 
 ```bash
 sudo unshare --net bash -eu <<'SH'
@@ -176,18 +134,35 @@ ip route add table 5000 default via 198.51.100.1 dev svc0
 ip rule add priority 5 from 192.0.2.0/24 lookup 5000
 
 ip -4 route get 203.0.113.42 from 192.0.2.10
+ip -4 route get 203.0.113.42 from 198.51.100.10
 ip route add table 5000 203.0.113.0/24 via 192.0.2.1 dev mgmt0
 ip -4 route get 203.0.113.42 from 192.0.2.10
 SH
 ```
 
-아래는 두 번의 조회 결과를 [iproute2 소스](https://github.com/iproute2/iproute2/blob/v7.4.0/ip/iproute.c#L842-L976)의 출력 형식에 맞춰 쓴 예시입니다.
+아래는 세 번의 조회 결과를 [iproute2 소스](https://github.com/iproute2/iproute2/blob/v7.4.0/ip/iproute.c#L842-L976)의 출력 형식에 맞춰 쓴 예시입니다. 이 코드는 `main`이 아닌 표만 `table` 뒤에 이름을 적습니다.
 
 ```text
 203.0.113.42 from 192.0.2.10 via 198.51.100.1 dev svc0 table 5000 ...
+203.0.113.42 from 198.51.100.10 via 192.0.2.1 dev mgmt0 ...
 203.0.113.42 from 192.0.2.10 via 192.0.2.1 dev mgmt0 table 5000 ...
 ```
 
-두 줄 모두 `table 5000`입니다. 이번에는 그 표 안에서 `/24`가 기본 경로보다 앞섭니다. 응답이 나갈 랜카드는 `svc0`에서 `mgmt0`으로, 게이트웨이는 관리망의 `192.0.2.1`로 바뀌었습니다.
+둘째 줄은 서비스망 주소를 출발지로 썼으니 5번 규칙을 건너뛰고 `main` 표의 `/24`를 따라 관리망으로 나갑니다. 셋째 줄은 경로를 넣은 뒤의 관리망 주소입니다. 이번에는 5000번 표 안에서 `/24`가 기본 경로보다 앞섭니다. 응답이 나갈 랜카드는 `svc0`에서 `mgmt0`으로, 게이트웨이는 `192.0.2.1`로 바뀌었습니다.
 
-`ip route get`은 실제로 데이터를 보내지 않습니다. 운영 서버에 경로를 반영했다면 관리자 PC에서 서버의 관리망 주소로 새로 SSH 접속을 시도합니다. 로그인한 뒤 셸이 뜨는지까지 확인합니다.
+> [!WARNING]
+> 운영 서버에서 경로와 규칙을 SSH로 바꾸다 틀리면 그 SSH 연결부터 끊길 수 있습니다. 콘솔 접속을 먼저 준비하고, `work=$(mktemp -d)` 뒤 `ip route show table 5000 > "$work/table5000.before"`로 지금 내용을 저장해 둡니다. 넣은 경로는 `sudo ip route del table 5000 203.0.113.0/24`로 뺍니다.
+
+운영 서버에서 `sudo ip route add table 5000 203.0.113.0/24 via 192.0.2.1 dev mgmt0`으로 넣은 경로는 재부팅하면 사라집니다. 계속 쓰려면 네트워크 설정에 넣습니다. netplan을 쓰는 서버는 [`mgmt0`의 `routes`에 `table: 5000`을 붙인 항목](https://github.com/canonical/netplan/blob/1.2.3/doc/netplan-yaml.md)을 더하고 `sudo netplan try`로 적용합니다. [`netplan try`](https://github.com/canonical/netplan/blob/1.2.3/doc/netplan-try.md)는 120초 안에 확인하지 않으면 이전 설정으로 되돌립니다. NetworkManager를 쓰는 서버는 [`ipv4.routes`의 `table=5000` 속성](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html)으로 같은 경로를 적습니다.
+
+```yaml
+network:
+  ethernets:
+    mgmt0:
+      routes:
+        - to: 203.0.113.0/24
+          via: 192.0.2.1
+          table: 5000
+```
+
+`ip route get`은 실제로 데이터를 보내지 않습니다. 경로를 반영했다면 관리자 PC에서 서버의 관리망 주소로 새로 SSH 접속을 시도합니다. 로그인한 뒤 셸이 뜨는지까지 확인합니다.

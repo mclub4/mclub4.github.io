@@ -4,7 +4,7 @@ description: "RabbitMQ에서 사진 변환 요청이 큐에 들어가지 못한 
 category: data
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "발행 확인을 켜면 작업자가 사진을 열기도 전에 RabbitMQ가 발행 프로그램에 성공 응답(`basic.ack`)을 보낼 수 있습니다."
   - "`mandatory=true`로 보낸 메시지가 어느 큐에도 가지 못하면 `basic.ack`보다 먼저 `basic.return`이 옵니다."
@@ -61,7 +61,7 @@ msgs:
   - { from: 작업자, to: RabbitMQ, t: basic.ack, d: 소비자 확인, tone: green }
 ```
 
-그림에서 첫 번째 `basic.ack`가 나갈 때는 작업자가 접속하기도 전입니다. 이 예에서는 `photo` 큐가 메시지를 받으면 RabbitMQ가 발행 프로그램에 성공이라고 답할 수 있습니다.
+그림에서 첫 번째 `basic.ack`가 나갈 때는 작업자가 접속하기도 전입니다. 이 예에서는 `photo` 큐가 메시지를 받으면 RabbitMQ가 발행 프로그램에 성공이라고 답할 수 있습니다. 디스크에 남기라고 표시한 지속 메시지를 서버를 다시 켜도 남는 내구 큐에 [보냈다면](https://www.rabbitmq.com/docs/confirms#when-publishes-are-confirmed) RabbitMQ는 디스크에 쓴 뒤에 답합니다. 그래도 작업자가 사진을 받았다는 뜻은 아닙니다.
 
 수동 확인 방식에서는 작업자가 두 번째 `basic.ack`를 언제 보낼지 정합니다. 이 예에서는 작은 사진을 저장한 뒤에 보냅니다. RabbitMQ는 이 답을 받으면 큐에서 메시지를 지워도 됩니다. 발행 프로그램에는 이 답이 가지 않습니다.
 
@@ -75,7 +75,7 @@ msgs:
 
 ```compare
 title: 큐 이름을 phto로 잘못 적었을 때
-desc: 발행 확인을 켜고 기본 교환기에 보냅니다. phto 큐는 없습니다.
+desc: 발행 확인을 켜고 기본 교환기에 보냅니다. phto 큐도, 갈 곳 없는 메시지를 대신 받을 대체 교환기도 없습니다.
 panels:
   - t: "mandatory=false"
     sub: 기본값
@@ -92,6 +92,16 @@ panels:
 ```
 
 `mandatory=true`를 쓸 때는 발행 프로그램에 돌아온 메시지를 기록하는 코드도 둡니다. 같은 요청의 `basic.ack` 앞에 **`basic.return`이 왔다면** 작업자에게는 이 요청이 가지 않습니다.
+
+발행 프로그램이 [RabbitMQ 자바 클라이언트](https://rabbitmq.github.io/rabbitmq-java-client/api/current/com/rabbitmq/client/Channel.html)를 쓴다면 세 가지를 이렇게 넣습니다. 메시지를 보내는 채널(`channel`)을 연 뒤의 코드입니다.
+
+```java
+channel.confirmSelect();                       // 이 채널에서 발행 확인을 켭니다
+channel.addReturnListener(ret ->               // basic.return을 받으면 기록합니다
+    log.warn("돌아온 메시지: {} {}", ret.getRoutingKey(), ret.getReplyText()));
+channel.basicPublish("", "photo", true, props, body);  // 셋째 인자가 mandatory
+channel.waitForConfirmsOrDie(5_000);           // basic.ack를 5초까지 기다립니다
+```
 
 ## 사진을 줄이기 전에 연결이 끊기면
 

@@ -11,16 +11,16 @@ tldr:
   - "차이 파일만으로는 원본을 복구할 수 없어 백업이 따로 필요합니다. 스냅샷을 찍을 때 삭제 기한을 정하고 업데이트를 확인하면 지웁니다."
 tags: [스냅샷, qcow2, virsh blockcommit, VMware, 델타 디스크, 백업]
 needs: [vm-create-button, backup-restore]
-next: [backup-restore]
+next: [sparse-file]
 sources:
   - { t: "QEMU 11.2.0 문서, 디스크 이미지 사슬과 block-commit", u: "https://gitlab.com/qemu-project/qemu/-/blob/v11.2.0/docs/interop/live-block-operations.rst" }
   - { t: "libvirt 12.10.0, virsh snapshot-create-as와 blockcommit", u: "https://gitlab.com/libvirt/libvirt/-/blob/v12.10.0/docs/manpages/virsh.rst" }
   - { t: "QEMU 11.2.0 소스, qcow2 기본 클러스터 크기", u: "https://gitlab.com/qemu-project/qemu/-/blob/v11.2.0/block/qcow2.h#L130" }
   - { t: "vSphere 9.1, 스냅샷 파일과 제약", u: "https://techdocs.broadcom.com/us/en/vmware-cis/vsphere/vsphere/9-1/vsphere-virtual-machine-administration/managing-virtual-machines/using-snapshots-to-manage-virtual-machines/snapshot-file-names-and-description.html" }
-  - { t: "vSphere 9.0, 스냅샷 삭제와 통합", u: "https://techdocs.broadcom.com/us/en/vmware-cis/vsphere/vsphere/9-0/vsphere-virtual-machine-administration/managing-virtual-machines/using-snapshots-to-manage-virtual-machines/managing-existing-snapshots/delete-a-snapshot.html" }
+  - { t: "vSphere 9.1, 스냅샷 삭제와 통합", u: "https://techdocs.broadcom.com/us/en/vmware-cis/vsphere/vsphere/9-1/vsphere-virtual-machine-administration/managing-virtual-machines/using-snapshots-to-manage-virtual-machines/managing-existing-snapshots/delete-a-snapshot.html" }
 ---
 
-9월에 가상 머신(VM) `web-01`의 운영체제를 업데이트하기 전에 스냅샷을 찍었다고 해 봅니다. 업데이트는 잘 끝났지만 스냅샷을 지우는 걸 잊었습니다. 12월이 되니 저장소에 빈 공간이 얼마 남지 않았습니다. 뒤늦게 스냅샷을 지우자 몇 시간 동안 VM의 디스크가 느려졌습니다.
+9월에 가상 머신(VM) `web-01`의 운영체제를 업데이트하기 전에 스냅샷을 찍었다고 해 봅니다. 업데이트는 잘 끝났지만 스냅샷을 지우는 걸 잊었습니다. 12월에는 저장소의 빈 공간이 얼마 없습니다. 뒤늦게 스냅샷을 지우자 몇 시간 동안 VM의 디스크가 느려졌습니다.
 
 ## 외부 스냅샷을 찍으면 파일이 하나 더 생깁니다
 
@@ -66,7 +66,7 @@ VM은 이제 첫 줄의 `overlay1`에 씁니다. 둘째 줄의 `web-01.qcow2`는
 
 ## 읽을 때는 맨 위 파일부터 찾습니다
 
-QEMU는 맨 위 파일부터 확인합니다. 읽을 위치에 아직 공간을 할당하지 않았다면 아래 파일에서 읽습니다. [같은 원본을 공유하는 새 서버](/posts/vm-create-button/)도 마찬가지입니다.
+QEMU는 맨 위 파일부터 확인합니다. 읽을 위치에 아직 공간을 할당하지 않았다면 아래 파일에서 읽습니다. 여러 VM의 차이 파일이 원본 하나를 함께 참조할 때도 같습니다.
 
 스냅샷을 한 번 더 찍으면 원본에만 있는 데이터를 읽을 때 차이 파일 두 개를 거칩니다.
 
@@ -103,16 +103,28 @@ VMware vSphere의 델타 디스크도 이런 차이 파일입니다. 기본적�
 
 ## 스냅샷을 지울 때 왜 디스크가 느려질까요?
 
-스냅샷을 한 번 찍은 `web-01`로 돌아가 봅니다. 업데이트한 내용을 남기려면 차이 파일에서 변경분을 읽어 원본에 써야 합니다. QEMU에서는 이를 block commit, VMware에서는 통합(consolidation)이라고 합니다. 이때 읽고 쓰는 양이 많으면 VM의 디스크가 느려질 수 있습니다.
+스냅샷을 한 번 찍은 `web-01`로 돌아갑니다. 업데이트한 내용을 남기려면 차이 파일에서 변경분을 읽어 원본에 써야 합니다. QEMU에서는 이를 block commit, VMware에서는 통합(consolidation)이라고 합니다. 이때 읽고 쓰는 양이 많으면 VM의 디스크가 느려질 수 있습니다.
 
-원본에 복사할 데이터가 200GiB라면 100MiB/s로도 204,800 ÷ 100 = 2,048초, 약 34분이 걸립니다. 그사이 VM이 새로 쓴 데이터도 반영해야 해서 쓰기가 잦으면 더 걸릴 수 있습니다.
+원본에 복사할 데이터가 200GiB라면 100MiB/s로도 204,800 ÷ 100 = 2,048초, 약 34분이 걸립니다. 그사이 VM이 새로 쓴 데이터도 반영하므로 쓰기가 잦으면 더 걸립니다.
 
-libvirt 9.0.0부터는 `virsh snapshot-delete`로 QEMU의 외부 스냅샷을 지울 수 있습니다. 이 예에서는 libvirt가 block commit을 실행합니다.
+libvirt 9.0.0부터는 `virsh snapshot-delete`로 QEMU의 외부 스냅샷을 지울 수 있고, 이때 libvirt가 block commit을 실행합니다.
 
 합치는 과정을 보려고 여기서는 `snapshot-delete` 대신 `virsh blockcommit`을 씁니다. `--active`로 맨 위 파일까지 합치고 `--pivot`으로 VM이 다시 원본에 쓰도록 전환합니다. `--bandwidth`로 복사 속도를 제한합니다. 단위는 MiB/s입니다.
 
 > [!WARNING]
 > 아래 명령은 사슬 전체를 합칩니다. 차이 파일이 하나뿐인지, 원본을 다른 VM이나 이미지와 공유하지 않는지 확인합니다. 원본도 커질 수 있으니 여유 공간을 확보합니다. VM이 쓰는 파일을 `rm`으로 지우거나 `qemu-img commit`으로 합치면 데이터를 잃을 수 있습니다.
+
+`--active` commit이 원본을 바꾸므로, 원본을 backing file로 쓰는 다른 이미지는 깨집니다. 호스트에서 이미지마다 backing file을 봅니다. `grep -H --label`은 찾은 줄 앞에 파일 이름을 붙입니다.
+
+```console
+$ cd /var/lib/libvirt/images
+$ for f in *.qcow2; do
+>   sudo qemu-img info -U "$f" | grep -H --label="$f" '^backing file:'
+> done
+web-01.overlay1.qcow2:backing file: /var/lib/libvirt/images/web-01.qcow2
+```
+
+`qemu-img info` 형식을 따른 예시입니다. `overlay1` 말고도 `web-01.qcow2`를 가리키는 파일이 있으면 합치지 않습니다. 다른 폴더에 있는 VM 디스크는 `virsh domblklist <VM 이름>`으로 찾아 같은 방법으로 봅니다.
 
 호스트에서 실행합니다. 마지막 진행률과 성공 메시지는 libvirt 12.10.0 `virsh` 소스를 따른 예시입니다.
 
@@ -122,9 +134,16 @@ Block commit: [100.00 %]
 Successfully pivoted
 ```
 
-호스트에서 `virsh domblklist web-01`로 `vda`가 `web-01.qcow2`를 가리키는지 확인합니다. `qemu-img info`만으로는 VM이 어느 파일을 쓰는지 알 수 없습니다.
+호스트에서 `virsh domblklist web-01`로 `vda`가 `web-01.qcow2`를 가리키는지 확인합니다. `qemu-img info`만으로는 VM이 어느 파일을 쓰는지 알 수 없습니다. 아래는 libvirt 12.10.0 `vsh-table.c`의 표 형식을 따른 예시입니다.
 
-호스트에서 사슬도 다시 봅니다. 이번 QEMU 출력 예시에는 `backing file` 줄이 없습니다.
+```console
+$ sudo virsh domblklist web-01
+ Target   Source
+------------------------------------------------
+ vda      /var/lib/libvirt/images/web-01.qcow2
+```
+
+호스트에서 사슬도 봅니다. 이번 QEMU 출력 예시에는 `backing file` 줄이 없습니다.
 
 ```console
 $ sudo qemu-img info -U --backing-chain \

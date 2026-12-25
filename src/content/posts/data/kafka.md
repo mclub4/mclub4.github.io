@@ -4,13 +4,13 @@ description: "알림 서비스가 놓친 주문을 어제 것부터 다시 읽�
 category: data
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Kafka는 메시지를 읽어도 지우지 않습니다. 일반 컨슈머 그룹은 파티션마다 다음에 읽을 위치(offset)를 저장합니다."
   - "메시지가 남아 있으면 알림 그룹의 컨슈머를 모두 멈추고 그 그룹의 위치만 되돌릴 수 있습니다."
 tags: [Kafka, offset, 컨슈머 그룹, 파티션, lag]
-needs: []
-next: [airflow, retry-storm]
+needs: [kafka-basics]
+next: [kafka-commit-gap, kafka-poll, kafka-acks]
 sources:
   - { t: "Apache Kafka의 토픽과 메시지 보관", u: "https://kafka.apache.org/intro/" }
   - { t: "Apache Kafka 컨슈머 그룹 조회와 offset 변경", u: "https://kafka.apache.org/44/operations/basic-kafka-operations/" }
@@ -29,18 +29,18 @@ sources:
 
 내 PC에서 Kafka 4.4가 `localhost:9092`로 실행 중이라고 가정합니다. 주문 토픽은 `my-topic`이고 알림 프로그램은 일반 컨슈머 그룹 `my-group`으로 이 토픽을 구독합니다.
 
-내 PC의 Kafka 설치 폴더에서 그룹이 커밋한 위치를 조회합니다. 아래는 Kafka 공식 문서의 출력에서 오른쪽 열을 생략한 예입니다.
+내 PC의 Kafka 설치 폴더에서 그룹이 커밋한 위치를 조회합니다. 아래는 Kafka 공식 문서의 출력에 4.4의 `GROUP` 열을 더하고 오른쪽 열을 생략한 예입니다.
 
 ```console
 $ bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
   --describe --group my-group
-TOPIC     PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG  ...
-my-topic  0          2               4               2    ...
-my-topic  1          2               3               1    ...
-my-topic  2          2               3               1    ...
+GROUP     TOPIC     PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG  ...
+my-group  my-topic  0          2               4               2    ...
+my-group  my-topic  1          2               3               1    ...
+my-group  my-topic  2          2               3               1    ...
 ```
 
-Kafka 4.4에서는 맨 앞에 `GROUP` 열도 나옵니다. 0번 파티션의 2와 4를 봅니다. 파티션 안에서 메시지의 위치를 나타내는 번호가 offset입니다. `CURRENT-OFFSET`이 2면 이 그룹은 **2번부터 다시 읽겠다**고 저장한 겁니다.
+0번 파티션의 2와 4를 봅니다. 파티션 안에서 메시지의 위치를 나타내는 번호가 offset입니다. `CURRENT-OFFSET`이 2면 이 그룹은 **2번부터 다시 읽겠다**고 저장한 겁니다.
 
 `LOG-END-OFFSET`은 로그 끝의 위치입니다. 끝에서 그룹이 저장한 위치를 뺀 값이 `LAG`입니다. 여기서는 4에서 2를 빼면 2입니다. 중간에 빈 번호가 있으면 이 차이와 남은 메시지 수가 다를 수 있습니다.
 
@@ -81,16 +81,24 @@ bin/kafka-configs.sh --bootstrap-server localhost:9092 \
 
 `message.timestamp.type`의 기본값은 `CreateTime`입니다. 메시지를 보낸 쪽에서 붙인 시각을 씁니다. `LogAppendTime`이면 Kafka 서버가 로그에 쓴 시각을 씁니다. 둘 다 실제 결제 시각과 다를 수 있습니다.
 
-어제 결제 내역과 알림함을 결제 번호로 대조해 빠진 알림을 세어 둡니다. 해당 주문의 결제 시각과 메시지 시각을 비교합니다. 자정 직후 결제한 주문에 전날 시각이 찍혔다면 읽는 범위를 전날까지 넓힙니다. 다시 읽은 주문 중 복구할 대상은 실제 결제 시각으로 고릅니다.
+어제 결제 내역과 알림함을 결제 번호로 대조해 빠진 알림을 세어 둡니다. 해당 주문의 결제 시각과 메시지 시각을 비교합니다. 메시지 시각이 결제 시각보다 이르게 찍혔다면 그 차이만큼 뒤의 `--to-datetime` 시각을 앞당깁니다. 다시 읽은 주문 중 복구할 대상은 실제 결제 시각으로 고릅니다.
 
-위치를 바꾸기 전에 알림 그룹의 컨슈머를 모두 멈춥니다. 내 PC의 Kafka 설치 폴더에서 처음 쓴 조회 명령에 `--state`를 붙여 실행합니다.
+위치를 바꾸기 전에 알림 그룹의 컨슈머를 모두 멈춥니다. 그룹에 실행 중인 컨슈머가 있으면 도구가 위치 변경을 거부합니다. 내 PC의 Kafka 설치 폴더에서 처음 쓴 조회 명령에 `--state`를 붙여 실행합니다.
 
 ```bash
 bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
   --describe --group my-group --state
 ```
 
-`#MEMBERS`가 0이면 같은 폴더에서 `--state`를 빼고 다시 조회합니다. 파티션별로 `CURRENT-OFFSET`을 적어 둡니다.
+`#MEMBERS`가 0이면 지금 위치를 파일로 남겨 둡니다. 같은 셸과 폴더에서 빈 작업 폴더를 만들고, 지금 커밋된 위치(`--to-current`)를 CSV로 저장합니다. `--dry-run`이므로 위치는 바뀌지 않습니다.
+
+```bash
+work=$(mktemp -d) &&
+bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --group my-group --topic my-topic --reset-offsets \
+  --to-current --dry-run --export > "$work/before.csv"
+cat "$work/before.csv"
+```
 
 여기서는 한국 시각으로 12월 23일 자정부터 읽으면 된다고 가정합니다. 내 PC의 같은 폴더에서 변경할 위치를 미리 봅니다.
 
@@ -105,6 +113,13 @@ bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
 그림의 0번 파티션에서는 기존 값이 2이고 예상한 새 값은 0입니다. 각 파티션의 값이 예상과 맞으면 내 PC의 같은 폴더에서 `--dry-run`을 `--execute`로 바꿔 실행합니다.
 
 프로그램을 켜기 전에 같은 폴더에서 처음의 `--describe` 명령을 다시 실행합니다. `CURRENT-OFFSET`이 미리 본 값과 일치해야 합니다. 0번 파티션이라면 2에서 0으로 바뀌어야 합니다.
+
+값이 틀렸다면 프로그램을 켜지 말고 저장해 둔 CSV로 되돌립니다. 같은 셸과 폴더에서 실행한 뒤 `--describe`로 다시 확인합니다.
+
+```bash
+bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --group my-group --reset-offsets --from-file "$work/before.csv" --execute
+```
 
 ## 어제 알림이 두 개씩 생기지 않을까
 
@@ -135,4 +150,4 @@ Kafka 4.4의 자바 컨슈머는 기본 설정에서 자동으로 커밋합니�
 
 알림 그룹이 얼마나 따라잡았는지는 내 PC의 Kafka 설치 폴더에서 처음의 `--describe` 명령으로 확인합니다. `LAG`가 0이 돼도 알림이 다 생겼는지는 따로 봅니다.
 
-어제 결제 내역과 알림함을 결제 번호로 다시 대조합니다. 쿠폰 주문 한 건의 알림만 빠졌다면 누락은 1건에서 0건으로 줄어야 합니다. 이미 알림이 있던 주문도 결제 번호마다 알림이 한 건씩이어야 합니다.
+어제 결제 내역과 알림함을 결제 번호로 다시 대조합니다. 쿠폰 주문 한 건의 알림만 빠졌다면 누락은 1건에서 0건으로 줄어야 합니다. 이미 알림이 있던 주문도 결제 번호마다 알림이 한 건씩이어야 합니다. 대조까지 끝나 되돌릴 일이 없으면 `rm -r -- "$work"`로 CSV를 넣어 둔 작업 폴더를 지웁니다.

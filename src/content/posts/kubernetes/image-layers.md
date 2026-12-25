@@ -4,14 +4,14 @@ description: "100MB짜리 파일을 언제 지우느냐에 따라 Docker 이미�
 category: kubernetes
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "한 RUN에서 만든 파일을 같은 빌드 단계의 다음 RUN에서 지우면 위층에 삭제 표시가 생기고 아래층에는 원본이 남습니다."
   - "새 임시 파일은 만든 RUN 안에서 지웁니다."
   - "빌드 도구까지 덜어 내려면 실행에 필요한 파일만 새 이미지로 복사합니다."
 tags: [Docker, Dockerfile, 이미지 레이어, whiteout, BuildKit]
 needs: [container-is-a-process]
-next: [k8s-2027-stack, npm-whitespace]
+next: [image-digest]
 sources:
   - { t: "OCI 이미지 표준 1.1.1의 파일 변경과 삭제 표시", u: "https://github.com/opencontainers/image-spec/blob/v1.1.1/layer.md" }
   - { t: "Docker의 이미지 이력과 크기", u: "https://docs.docker.com/reference/cli/docker/image/history/" }
@@ -26,12 +26,10 @@ Docker 이미지가 커서 안을 살펴보니 다 쓴 설치 파일이 들어 �
 
 Docker가 이미지를 만들 때 읽는 작업 지시서가 Dockerfile입니다. 그 안에서 셸 명령을 실행하는 줄이 `RUN`입니다. 이번 실습에는 Linux 컨테이너를 빌드할 수 있는 Docker와 Python 3가 필요합니다.
 
-내 PC의 Bash에서 빈 작업 폴더를 만듭니다. 이후 명령은 같은 터미널에서 실행합니다.
+내 PC의 Bash에서 빈 작업 폴더를 만듭니다. 이후 명령은 같은 터미널에서 실행합니다. 폴더를 만들거나 옮기지 못하면 거기서 멈추고 경로가 찍히지 않습니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-pwd
+work=$(mktemp -d) && cd "$work" && pwd
 ```
 
 마지막에 나온 경로에 아래 두 파일을 각각 `split`과 `joined`라는 이름으로 저장합니다.
@@ -39,7 +37,7 @@ pwd
 먼저 `split`입니다. `dd`로 무작위 데이터를 100만 바이트씩 100번 씁니다. `iflag=fullblock`은 한 번에 덜 읽어도 한 블록을 채우게 합니다. 다음 `RUN`에서 그 파일을 지웁니다.
 
 ```dockerfile
-FROM alpine
+FROM alpine:3.25.1
 RUN dd if=/dev/urandom of=/tmp/data iflag=fullblock bs=1000000 count=100
 RUN rm /tmp/data
 ```
@@ -47,15 +45,18 @@ RUN rm /tmp/data
 `joined`에서는 두 명령을 `&&`로 잇습니다. 파일을 다 쓰면 같은 `RUN` 안에서 바로 지웁니다.
 
 ```dockerfile
-FROM alpine
+FROM alpine:3.25.1
 RUN dd if=/dev/urandom of=/tmp/data iflag=fullblock bs=1000000 count=100 && rm /tmp/data
 ```
 
-내 PC의 작업 폴더에서 두 이미지를 만듭니다. `layers:split`과 `layers:joined`는 실습용 태그입니다. 이미 쓰는 태그라면 아래 예시 전체에서 다른 이름으로 바꿉니다.
+내 PC의 작업 폴더에서 두 이미지를 만듭니다. `layers:split`과 `layers:joined`는 실습용 태그입니다. 이미 쓰는 태그라면 아래 예시 전체에서 다른 이름으로 바꿉니다. `--load`는 빌드한 이미지를 내 PC의 이미지 목록에 넣으라는 옵션입니다.
 
 ```bash
-docker build --load -f split -t layers:split . || exit 1
-docker build --load -f joined -t layers:joined . || exit 1
+(
+  set -e
+  docker build --load -f split -t layers:split .
+  docker build --load -f joined -t layers:joined .
+)
 ```
 
 내 PC에서 두 이미지의 크기를 비교합니다. Docker의 `Size` 값을 읽어 `split`이 더 클 때만 Bash가 한 줄을 출력하는 예시입니다.
@@ -144,10 +145,25 @@ joined
 
 `split`의 아래층에서 읽은 양은 100만 바이트에 100을 곱한 1억 바이트(100MB)입니다. 위층의 삭제 표시는 빈 파일이라 0바이트입니다. `joined` 아래에는 두 이름 모두 나오지 않습니다.
 
+실습이 끝나면 같은 터미널에서 실습 이미지와 100MB가 넘는 tar 파일을 지웁니다.
+
+```bash
+docker image rm layers:split layers:joined
+rm "$work/split.tar" "$work/joined.tar"
+```
+
 > [!WARNING]
 > 비밀번호가 든 파일을 `COPY`로 넣고 다음 줄에서 지우면 이미지를 받은 누구나 아래층에서 읽을 수 있습니다. 이미 배포했다면 비밀번호부터 바꿉니다.
 
-빌드할 때만 필요한 비밀번호는 Docker의 빌드 도구인 BuildKit에 secret으로 넘깁니다. `auth`라는 secret을 파일로 연결하면 기본 경로는 `/run/secrets/auth`입니다. 해당 `RUN`을 실행하는 동안만 파일이 보입니다. 명령이 내용을 다른 파일에 쓰면 그 복사본은 남습니다.
+빌드할 때만 필요한 비밀번호는 Docker의 빌드 도구인 BuildKit에 secret으로 넘깁니다. `auth`라는 secret을 파일로 연결하면 기본 경로는 `/run/secrets/auth`입니다. 해당 `RUN`을 실행하는 동안만 파일이 보입니다. 명령이 내용을 다른 파일에 쓰면 그 복사본은 남습니다. [Docker 문서](https://docs.docker.com/build/building/secrets/)의 형식으로 쓰면 Dockerfile과 빌드 명령은 다음과 같습니다.
+
+```dockerfile
+RUN --mount=type=secret,id=auth cat /run/secrets/auth > /dev/null
+```
+
+```bash
+docker build --secret id=auth,src=<파일 경로> .
+```
 
 ## 소유자만 바꿨는데 왜 또 커질까
 
@@ -190,4 +206,16 @@ panels:
 
 컴파일러처럼 프로그램을 만들 때만 쓰는 도구는 지울 필요가 없습니다. Dockerfile에 `FROM`을 한 번 더 써서 새 이미지에서 시작합니다. 이렇게 빌드를 여러 단계로 나누는 방식을 멀티 스테이지 빌드라고 합니다.
 
-첫 단계의 `FROM` 줄 끝에 `AS build`를 붙여 이름을 짓습니다. 다음 단계에서 `COPY --from=build /out/app /app`으로 실행 파일만 가져옵니다. 실행에 필요한 라이브러리는 새 이미지에도 있어야 합니다. 컴파일러를 설치한 층은 첫 단계에만 남습니다.
+첫 단계의 `FROM` 줄 끝에 `AS build`를 붙여 이름을 짓습니다. 다음 단계에서 `COPY --from=build /out/app /app`으로 실행 파일만 가져옵니다. Go 앱이라면 이렇게 씁니다.
+
+```dockerfile
+FROM golang:1.27.5 AS build
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 go build -o /out/app .
+FROM alpine:3.25.1
+COPY --from=build /out/app /app
+ENTRYPOINT ["/app"]
+```
+
+실행에 필요한 라이브러리는 새 이미지에도 있어야 합니다. 컴파일러를 설치한 층은 첫 단계에만 남습니다.

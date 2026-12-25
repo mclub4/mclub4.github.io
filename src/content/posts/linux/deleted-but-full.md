@@ -4,14 +4,14 @@ description: "지운 로그를 누가 아직 열고 있는지 찾고, 그 로그
 category: linux
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "프로그램이 열어 둔 로그는 마지막 이름을 지워도 `df` 사용량에 잡힙니다."
   - "지운 로그의 내용을 그대로 두면 마지막 프로그램이 파일을 닫을 때 공간이 돌아옵니다."
   - "서버에서 `sudo lsof +L1`으로 지운 로그를 열고 있는 프로세스를 찾습니다."
 tags: [디스크 용량, df, du, lsof, inode, tail]
-needs: [directories]
-next: [page-cache-fsync, everything-is-a-file]
+needs: [directories, file-links]
+next: [logrotate, page-cache-fsync, everything-is-a-file]
 sources:
   - { t: "Linux 매뉴얼: unlink(2)", u: "https://man7.org/linux/man-pages/man2/unlink.2.html" }
   - { t: "Linux 매뉴얼: truncate(2)", u: "https://man7.org/linux/man-pages/man2/truncate.2.html" }
@@ -36,18 +36,16 @@ $ df -BM --output=avail /tmp
 
 여기서는 `/tmp`가 ext4에 있고 빈 공간(`Avail`)도 8MiB보다 넉넉합니다. `tmpfs`라면 가상 메모리에 파일을 저장합니다. 디스크 사용량을 비교하려면 `/tmp`가 ext4나 XFS 같은 디스크 파일시스템에 있는 시험 서버를 고릅니다.
 
-시험 서버에서 `bash --norc`로 실습용 셸을 새로 엽니다. 이 셸에서 빈 폴더를 만들고 그 안으로 들어갑니다. 어느 쪽이든 실패하면 실습용 셸이 끝나니 거기서 멈춥니다.
+시험 서버에서 `bash --norc`로 실습용 셸을 새로 엽니다. 이 셸에서 빈 폴더를 만들고 그 안으로 들어갑니다. 이 글의 명령은 어느 하나라도 오류가 나면 다음 줄로 넘어가지 말고 거기서 멈춥니다.
 
-```console
-$ work=$(mktemp -d /tmp/log.XXXXXX) || exit 1
-$ cd "$work" || exit 1
-$ set -C
+```bash
+work=$(mktemp -d /tmp/log.XXXXXX) && cd "$work" && set -C
 ```
 
 `set -C`는 `>`로 기존 일반 파일을 덮어쓰지 못하게 합니다. 시험 서버의 빈 폴더에서 로그 파일을 만들고 `tail`로 읽습니다. 아래 출력에서 계정과 경로, 프로세스 번호와 장치 번호는 예시로 바꿨습니다.
 
 ```console
-$ fallocate -l 8M app.log || exit 1
+$ fallocate -l 8M app.log
 $ tail -n 0 -f app.log &
 [1] 2410
 $ pid=$!
@@ -131,10 +129,10 @@ lr-x------ 1 app app 64 Dec 24 20:14 3 -> /tmp/log.a1b2c3/app.log
 
 이번에도 3번입니다. 시험 서버의 같은 셸에서 방금 확인한 번호로 `fd`를 다시 정합니다. 로그를 쓰는 서비스 역할은 Bash가 맡습니다. `exec 9>>app.log`로 9번을 열어 둔 뒤 파일을 지우고 새 파일에 `new`를 적습니다.
 
-```console
-$ fd=/proc/$pid/fd/3
-$ exec 9>>app.log || exit 1
-$ [[ "$fd" -ef app.log ]] && rm app.log && echo new > app.log
+```bash
+fd=/proc/$pid/fd/3
+exec 9>>app.log
+[[ "$fd" -ef app.log ]] && rm app.log && echo new > app.log
 ```
 
 시험 서버에서 같은 셸로 두 경로를 읽어 봅니다. 이름으로 찾으면 새 파일이, `tail`의 3번을 따라가면 옛 파일이 나옵니다.
@@ -172,7 +170,7 @@ tail    2421 app  3r  REG    8,1        4     0 4173977 /tmp/log.a1b2c3/app.log 
 그대로 9번에 쓰면 옛 로그가 커집니다. 시험 서버의 같은 셸에서 9번으로 새 로그를 열고 한 줄을 덧붙입니다. 새 파일을 읽고 옛 로그를 누가 열고 있는지도 다시 봅니다.
 
 ```console
-$ exec 9>>app.log || exit 1
+$ exec 9>>app.log
 $ echo next >&9
 $ cat app.log
 new
@@ -194,18 +192,20 @@ $ lsof -a -p "$$,$pid" +L1 | grep -Fc "$work/app.log (deleted)"
 
 이제 옛 로그가 한 줄도 나오지 않습니다. 다만 로그가 있는 파일 시스템을 조회하지 못했다는 경고가 뜨면 0만 보고 판단할 수 없습니다. 시험 서버에서 9번을 닫고 실습 파일과 폴더를 정리합니다.
 
-```console
-$ exec 9>&-
-$ [[ "$PWD" == "$work" ]] && rm app.log
-$ cd /tmp && rmdir "$work"
-$ exit
+```bash
+exec 9>&-
+[[ "$PWD" == "$work" ]] && rm app.log
+cd /tmp && rmdir "$work"
+exit
 ```
 
-운영 서버에서는 먼저 로그 폴더에서 `df -h .`로 빈 공간을 봅니다. `sudo lsof +L1`의 `COMMAND`와 `PID`로 해당 로그를 연 프로세스를 모두 확인합니다. 서비스 설명서에 따라 로그를 다시 엽니다. 로그만 따로 열 수 없다면 서비스 상태와 중단 영향을 확인한 뒤 점검 시간에 재시작합니다.
+운영 서버에서는 먼저 로그 폴더에서 `df -h .`로 빈 공간을 봅니다. `sudo lsof +L1`의 `COMMAND`와 `PID`로 해당 로그를 연 프로세스를 모두 확인합니다. 그다음 서비스가 정한 방법으로 로그를 다시 엽니다. 예를 들어 nginx는 [`sudo nginx -s reopen`](https://nginx.org/en/docs/beginners_guide.html)으로 로그 파일을 다시 엽니다. systemd 서비스의 `sudo systemctl reload <서비스>`는 유닛에 `ExecReload=`가 있을 때만 동작하고, 로그를 다시 여는지는 서비스마다 다릅니다. 로그만 따로 열 수 없다면 서비스 상태와 중단 영향을 확인한 뒤 점검 시간에 재시작합니다.
+
+재시작도 할 수 없다면 지운 로그의 내용만 비워 공간을 돌려받습니다. `lsof` 출력의 `PID`와 `FD` 숫자(`9w`라면 9)로 `sudo truncate -s 0 /proc/<PID>/fd/<FD>`를 실행합니다. 비운 내용은 되살릴 수 없으므로 남길 부분은 먼저 다른 디스크로 `sudo cp /proc/<PID>/fd/<FD> <보관 경로>`처럼 복사합니다.
 
 같은 서버에서 `sudo lsof +L1`으로 옛 로그가 목록에서 빠졌는지 봅니다. 같은 로그 폴더에서 `df -h .`로 `Avail`이 늘었는지 확인합니다. 새 로그에 기록이 쌓이는지도 봅니다.
 
 > [!WARNING]
 > 많은 서비스는 HUP 신호를 받으면 로그 파일을 다시 열거나 설정을 다시 읽습니다. HUP 신호를 받으면 종료하는 프로그램도 있습니다. 서비스마다 어떤 신호를 어느 프로세스에 보내야 하는지 먼저 확인합니다.
 >
-> 열려 있는 로그 파일도 `truncate`로 줄이면 그만큼 내용이 사라집니다. 파일을 열어 둔 프로그램의 쓰기 위치는 그대로입니다. 그래서 프로그램이 다음에 로그를 쓰면 파일 크기가 다시 커질 수 있습니다.
+> 열려 있는 로그 파일도 `truncate`로 줄이면 그만큼 내용이 사라집니다. 다음 기록의 위치는 프로그램이 파일을 연 방식에 따라 다릅니다. [`O_APPEND`](https://man7.org/linux/man-pages/man2/open.2.html)로 열었다면 쓸 때마다 파일 끝으로 옮겨 0바이트부터 다시 씁니다. `O_APPEND` 없이 열었다면 예전 위치에 이어 써서 `ls -l`의 크기가 다시 커집니다. 이때 앞부분은 [구멍(hole)](https://man7.org/linux/man-pages/man2/lseek.2.html)이라 보통 디스크 블록을 다시 차지하지 않으므로 `du`로 확인합니다.

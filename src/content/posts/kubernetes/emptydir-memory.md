@@ -11,7 +11,7 @@ tldr:
   - "디스크 emptyDir은 임시 저장 공간으로 셉니다. kubelet이 볼륨의 sizeLimit 초과나 파드의 ephemeral-storage 한도 초과를 감지하면 파드를 축출합니다."
 tags: [emptyDir, tmpfs, sizeLimit, OOMKilled, ephemeral-storage]
 needs: [qos-eviction, cgroup-memory]
-next: [qos-eviction]
+next: [local-path-size]
 sources:
   - { t: "쿠버네티스 문서, emptyDir 볼륨", u: "https://kubernetes.io/docs/reference/storage/volume-types/#emptydir" }
   - { t: "쿠버네티스 문서, 메모리 emptyDir을 쓸 때 주의할 점", u: "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#memory-backed-emptydir" }
@@ -31,8 +31,7 @@ sources:
 내 PC에서 시험 클러스터와 네임스페이스를 확인합니다. `convert`라는 파드가 없으면 PC에 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 공식 문서의 예시를 아래처럼 바꿔 `convert.yaml`로 저장합니다. 앱 대신 `sleep`만 실행합니다.
@@ -104,7 +103,7 @@ foot: 셋을 더하면 1,100Mi로 한도 1,024Mi를 넘습니다. tmpfs 자체�
 
 kubelet v1.38.0은 노드의 할당 가능 메모리, 파드 메모리 한도, `sizeLimit` 중 가장 작은 값을 씁니다.
 
-파드 메모리 한도는 파드 자체나 모든 컨테이너에 한도를 지정해야 적용됩니다. 표에서도 노드의 할당 가능 메모리는 1Gi 이상입니다.
+파드 메모리 한도는 파드 자체나 모든 컨테이너에 한도를 지정해야 적용됩니다. 아래 표는 노드의 할당 가능 메모리가 1Gi보다 크다고 가정합니다.
 
 | 설정 | tmpfs 크기 |
 | --- | --- |
@@ -141,15 +140,34 @@ dd: error writing '/scratch/a': No space left on device
 
 이번에는 tmpfs가 먼저 차서 프로세스가 죽지 않고 파일 쓰기만 실패합니다. 일부만 쓴 파일을 닫고 지워도 512Mi 공간에 600MiB 파일은 들어가지 않습니다. 작업을 나누거나 공간을 더 확보해야 합니다.
 
+실패한 `/scratch/a`도 약 512MiB를 차지한 채 메모리 한도를 나눠 씁니다. 내 PC에서 `kubectl exec convert -- rm /scratch/a`로 지웁니다.
+
 앱과 파일이 평소에 900Mi 남짓을 쓴다면 메모리 요청량도 그에 맞춥니다. 스케줄러는 요청량을 보고 파드를 배치합니다. 요청량을 올려도 한도는 그대로입니다. 노드에 메모리가 부족하면 파드가 축출될 수도 있습니다.
 
 ## 디스크 emptyDir은 임시 저장 공간으로 셉니다
 
 `medium`을 비워 두면 kubelet의 작업 폴더(기본값 `/var/lib/kubelet`)와 같은 저장 장치를 씁니다. 여기서는 kubelet이 노드 디스크의 임시 저장 공간(`ephemeral-storage`) 사용량을 잰다고 가정합니다. 컨테이너 로그와 파일 변경 내용을 담는 쓰기 계층도 합산합니다.
 
-앱이 emptyDir에 로그를 쓰고 다른 컨테이너가 읽어 전송합니다. kubelet은 기본적으로 표준 출력과 표준 오류 로그를 10Mi 기준으로 돌려 씁니다. 컨테이너당 최대 5개를 보관합니다. 앱이 직접 쓴 파일에는 적용되지 않습니다.
+다음과 같은 `web` 파드가 있다고 해 봅니다. 앱이 emptyDir에 로그를 쓰고 다른 컨테이너가 읽어 전송합니다. 이미지 등 나머지 줄은 뺐습니다.
 
-`web` 파드의 `logs` 볼륨에 `sizeLimit: 500Mi`를 지정해도 쓰기가 즉시 막히지는 않습니다. kubelet이 주기적으로 사용량을 재다가 한도 초과를 확인하면 파드를 축출합니다.
+```yaml
+spec:
+  containers:
+    - name: app
+      volumeMounts:
+        - {name: logs, mountPath: /var/log/app}
+    - name: shipper
+      volumeMounts:
+        - {name: logs, mountPath: /var/log/app, readOnly: true}
+  volumes:
+    - name: logs
+      emptyDir:
+        sizeLimit: 500Mi
+```
+
+kubelet은 기본적으로 표준 출력과 표준 오류 로그를 10Mi 기준으로 돌려 씁니다. 컨테이너당 최대 5개를 보관합니다. 앱이 직접 쓴 파일에는 적용되지 않습니다.
+
+이렇게 `logs` 볼륨에 `sizeLimit: 500Mi`를 지정해도 쓰기가 즉시 막히지는 않습니다. kubelet이 주기적으로 사용량을 재다가 한도 초과를 확인하면 파드를 축출합니다.
 
 내 PC에서 파드 기록을 봅니다. kubelet과 kubectl v1.38.0 소스를 따른 예시입니다.
 
@@ -168,3 +186,5 @@ Message:  Usage of EmptyDir volume "logs" exceeds the limit "500Mi".
 
 > [!WARNING]
 > kubelet이 폴더를 주기적으로 훑어 재는 방식이라면 지웠지만 아직 열려 있는 파일을 세지 못합니다. 이 파일은 계속 디스크 공간을 차지합니다. 로그는 표준 출력으로 보내거나 파일 교체 시 앱이 이전 파일을 닫는지 확인합니다.
+
+실습이 끝나면 내 PC에서 `kubectl delete pod convert`와 `rm -r -- "$work"`로 파드와 작업 폴더를 지웁니다.

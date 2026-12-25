@@ -4,14 +4,14 @@ description: "주문 앱이 보낸 재고 조회 요청을 따라가며 두 파�
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Istio 사이드카 모드로 두 앱을 연결하면 주문 쪽 Envoy가 재고 파드를 고르고 재고 쪽 Envoy가 요청을 허용할지 정합니다."
   - "두 Envoy가 mTLS로 연결하면 서로의 인증서를 확인하고 그 사이의 통신을 암호화합니다."
   - "재고 조회 요청은 설정을 배포하고 인증서를 발급하는 Istiod를 거치지 않습니다."
 tags: [서비스 메시, Istio, Envoy, 사이드카, mTLS, 인가]
 needs: [pod-deployment-service, l4-l7, pod-pair]
-next: [mesh-ambient, trace-context, mesh-compare]
+next: [mesh-ambient, native-sidecar, trace-context, mesh-compare]
 sources:
   - { t: "Istio 1.32, 사이드카 모드의 구성과 역할", u: "https://istio.io/latest/docs/ops/deployment/architecture/" }
   - { t: "Istio 1.32, 인증서 발급과 상호 인증, 인가", u: "https://istio.io/latest/docs/concepts/security/" }
@@ -58,7 +58,22 @@ foot: 응답은 같은 길을 거꾸로 돌아갑니다.
 
 쿠버네티스에서 파드에 부여하는 계정을 서비스 계정이라고 합니다. 주문 파드에는 `orders`, 장바구니 파드에는 `cart`라는 계정을 따로 줬습니다. 재고 쪽 Envoy는 상대 인증서에서 네임스페이스와 서비스 계정을 확인합니다. 이렇게 호출한 쪽이 누구인지 확인하는 일이 인증입니다.
 
-그 상대에게 어떤 요청을 허용할지 정하는 일이 인가입니다. 재고 앱에 적용하는 [인가 정책](https://istio.io/latest/docs/reference/config/security/authorization-policy/)이 하나뿐이라고 해 봅니다. `shop` 네임스페이스의 `orders` 계정에 `GET /stock`을 허용하는 규칙입니다. 이때는 계정과 요청이 둘 다 맞아야 통과합니다.
+그 상대에게 어떤 요청을 허용할지 정하는 일이 인가입니다. 재고 앱에 적용하는 [인가 정책](https://istio.io/latest/docs/reference/config/security/authorization-policy/)이 하나뿐이라고 해 봅니다. `shop` 네임스페이스의 `orders` 계정에 `GET /stock`을 허용하는 규칙입니다. 이때는 계정과 요청이 둘 다 맞아야 통과합니다. 재고 파드에 `app: inventory` 라벨이 있다고 가정한 `AuthorizationPolicy`의 핵심 줄입니다.
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: { name: inventory-read, namespace: shop }
+spec:
+  selector:
+    matchLabels: { app: inventory }
+  action: ALLOW
+  rules:
+    - from:
+        - source: { principals: ["cluster.local/ns/shop/sa/orders"] }
+      to:
+        - operation: { methods: ["GET"], paths: ["/stock"] }
+```
 
 주문 앱이 `GET /stock`을 보내면 재고 앱까지 요청이 갑니다. 같은 연결로 수량을 바꾸려고 `POST /stock`을 보내면 재고 쪽 Envoy가 거절합니다. 장바구니 앱이 보낸 `GET /stock`도 거절합니다. 이번에는 계정이 `cart`라서 조건에 맞지 않습니다.
 
@@ -93,9 +108,30 @@ foot: 주문 파드와 재고 파드가 각자 이 과정을 거칩니다.
 
 ## 새 버전으로 보낼지 주문 쪽에서 정합니다
 
-이번에는 재고 앱의 새 버전을 띄우고 일부 요청만 보내려고 합니다. 주문 앱은 계속 `inventory`를 호출합니다. 운영자가 재고 파드를 버전별로 묶고 각 묶음에 보낼 요청의 비율을 정합니다. Istiod는 이 규칙을 주문 쪽 Envoy가 읽을 설정으로 바꿉니다.
+이번에는 재고 앱의 새 버전을 띄우고 일부 요청만 보내려고 합니다. 주문 앱은 계속 `inventory`를 호출합니다. 운영자가 `DestinationRule`의 `subsets`로 재고 파드를 `version` 라벨별로 묶고, `VirtualService`에 각 묶음에 보낼 비율을 적습니다. Istiod는 이 규칙을 주문 쪽 Envoy가 읽을 설정으로 바꿉니다.
 
-Envoy에서는 요청을 보낼 대상의 묶음을 클러스터라고 합니다. 아래 예시는 주문 쪽 Envoy의 HTTP 경로 설정에서 가중치 부분만 보여 줍니다. [Istio 문서의 가중치](https://istio.io/latest/docs/concepts/traffic-management/)와 [소스의 설정 형식](https://github.com/istio/istio/blob/1.32.2/pilot/pkg/networking/core/route/route.go#L828-L838)을 따랐습니다.
+```yaml
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata: { name: inventory, namespace: shop }
+spec:
+  host: inventory
+  subsets:
+    - { name: v1, labels: { version: v1 } }
+    - { name: v2, labels: { version: v2 } }
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata: { name: inventory, namespace: shop }
+spec:
+  hosts: [inventory]
+  http:
+    - route:
+        - { destination: { host: inventory, subset: v1 }, weight: 75 }
+        - { destination: { host: inventory, subset: v2 }, weight: 25 }
+```
+
+Envoy에서는 요청을 보낼 대상의 묶음을 클러스터라고 합니다. 아래 예시는 주문 쪽 Envoy의 HTTP 경로 설정에서 가중치 부분만 보여 줍니다. 클러스터에 접속한 PC에서 `istioctl proxy-config route <주문 파드 이름> -n shop -o json`으로 전체를 볼 수 있습니다. [Istio 문서의 가중치](https://istio.io/latest/docs/concepts/traffic-management/)와 [소스의 설정 형식](https://github.com/istio/istio/blob/1.32.2/pilot/pkg/networking/core/route/route.go#L828-L838)을 따랐습니다.
 
 ```json
 {

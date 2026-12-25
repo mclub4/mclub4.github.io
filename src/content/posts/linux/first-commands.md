@@ -4,7 +4,7 @@ description: "SSH로 접속한 뒤 서버 이름을 확인하고, 웹 요청이 
 category: linux
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "먼저 `whoami`로 계정을, `hostname`으로 서버를, `pwd`로 현재 폴더를 확인합니다."
   - "로그 폴더에서 `df -h .`의 `Avail`로 남은 공간을, `free -h`의 `available`로 메모리 여유를 가늠합니다."
@@ -22,7 +22,7 @@ sources:
 
 웹 페이지가 열리지 않는다고 합니다. 처음 보는 서버에 SSH로 원격 접속하니 까만 화면에 커서만 깜빡입니다. 옆에 띄워 둔 다른 서버 창도 똑같이 생겼습니다. 어느 쪽이 방금 들어온 서버일까요?
 
-두 창에서 각각 계정과 서버 이름을 확인합니다. `whoami`와 `hostname` 매뉴얼을 따른 예시입니다.
+두 창에서 각각 계정과 서버 이름을 확인합니다. 아래는 방금 들어온 창의 출력이고, `whoami`와 `hostname` 매뉴얼을 따른 예시입니다.
 
 ```console
 $ whoami
@@ -35,12 +35,11 @@ web-01
 
 ## 로그 파일은 어디에 있을까
 
-로그는 프로그램이 남긴 기록입니다. 연습용 서버의 첫 번째 창에서 Bash로 두 줄짜리 로그를 만듭니다. `mktemp -d`로 빈 폴더를 만들고 경로를 `work`에 담습니다. 폴더 생성이나 이동에 실패하면 `exit 1`로 멈춥니다.
+로그는 프로그램이 남긴 기록입니다. 연습용 서버의 첫 번째 창에서 Bash로 두 줄짜리 로그를 만듭니다. `mktemp -d`로 빈 폴더를 만들고 경로를 `work`에 담습니다. 폴더 생성이나 이동에 실패하면 `&&` 뒤의 명령은 실행하지 않습니다.
 
 ```bash
-work=$(mktemp -d /tmp/check-web.XXXXXX) || exit 1
-cd "$work" || exit 1
-mkdir -p logs/old || exit 1
+work=$(mktemp -d /tmp/check-web.XXXXXX) && cd "$work" &&
+mkdir -p logs/old &&
 printf 'request received\nresponse sent\n' > logs/access.log
 ```
 
@@ -49,7 +48,7 @@ printf 'request received\nresponse sent\n' > logs/access.log
 ```console
 $ pwd
 /tmp/check-web.AbcDef
-$ cd ./logs || exit 1
+$ cd ./logs
 $ pwd
 /tmp/check-web.AbcDef/logs
 $ ls -al
@@ -82,9 +81,6 @@ items:
 
 첫 창에서 `less access.log`로 파일을 엽니다. `/response`를 치고 Enter를 누르면 둘째 줄을 찾습니다. `q`로 나옵니다.
 
-> [!WARNING]
-> Bash에서 `>`는 기본적으로 파일을 비웁니다. `less`와 파일 이름 사이에 넣지 않습니다.
-
 같은 서버에 같은 계정으로 창을 하나 더 엽니다. 새 창에서 경로의 `AbcDef`를 첫 창의 `pwd`에 나온 값으로 바꿔 실행합니다. `tail` 매뉴얼과 연습 파일을 바탕으로 한 예시입니다.
 
 ```console
@@ -95,7 +91,7 @@ response sent
 
 `tail`은 기본으로 끝에서 10줄까지 보여 줍니다. `-f`를 붙이면 파일에 새 내용이 추가될 때마다 보여 줍니다.
 
-첫 번째 창으로 돌아가 `>>`로 연습 파일 끝에 한 줄을 덧붙입니다.
+첫 번째 창으로 돌아가 `>>`로 연습 파일 끝에 한 줄을 덧붙입니다. `>>`는 파일 끝에 덧붙이고, `>`는 파일을 비우고 새로 씁니다. 실제 로그에 `>`를 잘못 쓰면 기록이 사라집니다.
 
 ```bash
 printf 'request received\n' >> "$work/logs/access.log"
@@ -107,7 +103,7 @@ printf 'request received\n' >> "$work/logs/access.log"
 request received
 ```
 
-`Ctrl+C`로 멈춥니다.
+`Ctrl+C`로 멈춥니다. 연습이 끝나면 첫 창에서 `cd / && rm -r -- "$work"`로 연습 폴더를 지웁니다.
 
 실제 웹 서버에서는 `tail -f`로 접속 로그를 열어 둡니다. 내 PC에서 페이지를 새로 고치고 요청 시각과 경로가 맞는 줄을 찾습니다. 새 줄이 없으면 다른 파일에 쓰는지, 여러 줄을 모아 쓰는지도 봅니다.
 
@@ -148,21 +144,21 @@ foot: available은 메모리의 일부를 저장 장치로 옮기는 스왑 없�
 
 ## 웹 서버가 연결을 받고 있을까
 
-포트는 연결할 서비스를 구분하는 번호입니다. 두 웹 서버에서 각각 TCP 연결을 기다리는 포트를 봅니다. 아래는 `ss` 소스 코드와 `ip` 매뉴얼을 바탕으로 만든 예시입니다.
+포트는 연결할 서비스를 구분하는 번호입니다. 웹 서버가 여러 대라면 잘 되는 서버와 안 되는 서버를 비교할 때 차이가 잘 보입니다. 두 웹 서버에서 각각 TCP 연결을 기다리는 포트를 봅니다. `-p`는 포트를 연 프로그램 이름을 보여 주는데, 다른 계정의 프로그램은 `sudo`를 붙여야 보입니다. 아래는 `ss` 소스 코드와 `ip` 매뉴얼을 바탕으로 만든 예시입니다.
 
 ```console
-$ ss -tlnp
+$ sudo ss -tlnp
 State  ... Local Address:Port ...
 LISTEN ...     127.0.0.1:80 ...
 
-$ ss -tlnp
+$ sudo ss -tlnp
 State  ... Local Address:Port ...
 LISTEN ...       0.0.0.0:80 ...
 ```
 
 두 출력 모두 콜론 뒤에 포트 번호 80이 보입니다. `127.0.0.1`로만 기다리면 같은 서버 안에서만 직접 연결할 수 있습니다. `0.0.0.0`이면 서버의 모든 IPv4 주소에서 기다립니다. 이때도 방화벽이 연결을 막을 수 있습니다.
 
-서버에서 systemd로 웹 서버 nginx를 관리한다면 실행 상태도 봅니다. Ubuntu 공식 문서의 출력 일부입니다.
+systemd는 서비스를 시작하고 관리하는 프로그램이고, journalctl은 systemd가 모은 로그를 읽는 명령입니다. 서버에서 systemd로 웹 서버 nginx를 관리한다면 실행 상태도 봅니다. Ubuntu 공식 문서의 출력 일부입니다.
 
 ```console
 $ systemctl status nginx
@@ -196,6 +192,6 @@ $ journalctl -u nginx
 | `tail -f access.log` | 요청 시각과 경로 |
 | `df -h .` | 현재 폴더가 속한 파일시스템의 `Avail` |
 | `free -h` | `Mem:` 줄의 `available` 추정치 |
-| `ss -tlnp` | `Local Address:Port` |
+| `sudo ss -tlnp` | `Local Address:Port` |
 | `systemctl status nginx` | 현재 상태(`Active:`) |
 | `journalctl -u nginx` | 장애 시각의 서비스 기록 |

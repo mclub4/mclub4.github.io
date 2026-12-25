@@ -4,7 +4,7 @@ description: "백업이 웹 서버에 CPU를 얼마나 양보하는지 논리 CP
 category: linux
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "일반 작업은 nice 값이 낮을수록 CPU 시간을 나눌 때 가중치가 커져 덜 양보합니다."
   - "같은 그룹의 일반 스레드 둘이 한 CPU를 두고 계속 경쟁하면 nice 값이 한 단계 낮은 쪽이 약 1.25배 오래 실행됩니다."
@@ -48,11 +48,12 @@ $ nice -n 10 nice
   set -o noclobber
   printf 'example\n' > sample.txt || exit 1
   nice -n 10 gzip -c sample.txt > sample.txt.gz || exit 1
-  gzip -t sample.txt.gz
+  gzip -t sample.txt.gz || exit 1
+  cd / && rm -r -- "$work"
 )
 ```
 
-`gzip -t`는 압축 파일을 검사합니다. 이상이 없으면 아무것도 출력하지 않습니다.
+`gzip -t`는 압축 파일을 검사합니다. 이상이 없으면 아무것도 출력하지 않습니다. 검사를 통과하면 마지막 줄이 작업 폴더를 지웁니다.
 
 ## 같은 CPU에서 둘을 돌려 봅니다
 
@@ -142,7 +143,7 @@ root:
 
 각 작업의 nice 값은 그룹 안에서 시간을 나눌 때 쓰입니다. B 안에는 양보할 상대가 없습니다. 앞에서 한 터미널에 두 명령을 넣은 이유입니다.
 
-리눅스에서 프로세스를 묶어 자원을 관리하는 단위를 cgroup이라고 합니다. 루트 아래 cgroup에 CPU 시간을 따로 나눠 주면 그 안에서는 autogroup이 적용되지 않습니다.
+리눅스에서 프로세스를 묶어 자원을 관리하는 단위를 cgroup이라고 합니다. [`sched(7)`](https://man7.org/linux/man-pages/man7/sched.7.html)에 따르면 cpu 컨트롤러가 켜진 cgroup 가운데 루트가 아닌 곳에 들어간 작업에는 autogroup이 적용되지 않습니다.
 
 cgroup v2를 쓰는 시험 서버에서 Bash 창을 두 개 엽니다. 각 창에서 다음 명령을 실행합니다. 한쪽 창의 출력 예시는 `sched(7)`과 커널 문서, systemd 문서의 형식에 맞췄습니다.
 

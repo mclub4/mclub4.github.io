@@ -4,7 +4,7 @@ description: "웹 서버를 끄지 않고 promtool로 알림이 뜨는 시각과
 category: observability
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "`for: 5m`이면 규칙이 처음 실패를 확인한 때부터 5분을 기다립니다."
   - "2분마다 평가해 2분부터 줄곧 같은 서버의 실패를 확인하면 5분을 채운 뒤 첫 평가인 8분에 알림이 뜹니다."
@@ -13,11 +13,11 @@ tags: [Prometheus, promtool, 알림 규칙, 단위 테스트, eval_time]
 needs: [prometheus-rate, alert-design]
 next: [first-15-minutes]
 sources:
-  - { t: "Prometheus 공식 문서, Unit testing for rules", u: "https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/" }
-  - { t: "Prometheus 공식 문서, Alerting rules", u: "https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/" }
-  - { t: "Prometheus 3.13.7 소스, promtool의 평가 시각과 알림 비교", u: "https://github.com/prometheus/prometheus/blob/v3.13.7/cmd/promtool/unittest.go" }
-  - { t: "Prometheus 3.13.7 소스, 대기 시간과 발동 조건", u: "https://github.com/prometheus/prometheus/blob/v3.13.7/rules/alerting.go#L456-L529" }
-  - { t: "Prometheus 쿼리 문서, 마지막 표본과 시계열의 끝 표시", u: "https://prometheus.io/docs/prometheus/latest/querying/basics/#staleness" }
+  - { t: "Prometheus 공식 문서, Unit testing for rules", u: "https://prometheus.io/docs/prometheus/3.17/configuration/unit_testing_rules/" }
+  - { t: "Prometheus 공식 문서, Alerting rules", u: "https://prometheus.io/docs/prometheus/3.17/configuration/alerting_rules/" }
+  - { t: "Prometheus 3.17.0 소스, promtool의 평가 시각과 알림 비교", u: "https://github.com/prometheus/prometheus/blob/v3.17.0/cmd/promtool/unittest.go" }
+  - { t: "Prometheus 3.17.0 소스, 대기 시간과 발동 조건", u: "https://github.com/prometheus/prometheus/blob/v3.17.0/rules/alerting.go#L466-L540" }
+  - { t: "Prometheus 쿼리 문서, 마지막 표본과 시계열의 끝 표시", u: "https://prometheus.io/docs/prometheus/3.17/querying/basics/#staleness" }
 ---
 
 웹 서버에서 5분 동안 지표를 읽지 못하면 알림이 뜨도록 설정했습니다. 12시 정각에는 잘 읽혔고 12시 1분부터 계속 실패했다고 해 봅니다. 12시 6분이면 알림이 떠 있을까요?
@@ -76,8 +76,7 @@ events:
 도커를 쓸 수 있는 리눅스 PC의 Bash에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d /tmp/rule-tests.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/rule-tests.XXXXXXXX) && cd "$work"
 ```
 
 이 폴더에 아래 내용을 `web.yml`로 저장합니다. `job="web"`은 웹 서버에서 지표를 읽는 수집 작업을 가리킵니다. 이 규칙은 `up`이 0인 웹 서버마다 `WebScrapeFailed`라는 이름으로 알림을 만듭니다.
@@ -94,7 +93,11 @@ groups:
           severity: page
 ```
 
-규칙 묶음에 적은 [`interval: 2m`](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/#rule_group)은 운영할 때의 평가 간격입니다. 시험 파일에도 같은 간격을 `evaluation_interval: 2m`으로 적습니다. `promtool`은 규칙 묶음의 `interval`이 아니라 이 값마다 규칙을 평가합니다. 적지 않으면 1분입니다. 시험 파일에서 `input_series` 바로 위에 나오는 `interval: 1m`은 표본 사이의 간격입니다.
+이 글에는 간격 값이 세 개 나옵니다.
+
+- 규칙 파일의 [`interval: 2m`](https://prometheus.io/docs/prometheus/3.17/configuration/recording_rules/#rule_group)은 운영할 때 규칙을 평가하는 간격입니다.
+- 시험 파일의 `evaluation_interval: 2m`은 `promtool`이 규칙을 평가하는 간격입니다. `promtool`은 규칙 묶음의 `interval`을 보지 않으므로 운영과 같은 값을 여기에 적습니다. 적지 않으면 1분입니다.
+- 시험 파일에서 `input_series` 바로 위의 `interval: 1m`은 입력 표본 사이의 간격입니다.
 
 ## 8분에 어느 서버의 알림이 떠야 할까
 
@@ -161,12 +164,13 @@ tests:
 
 `alertname`에 검사할 알림 이름을 적고, 같은 이름으로 발동할 알림을 한 목록에 모읍니다. `exp_labels`에는 입력에 있던 `job`과 `instance`를 적습니다. 규칙에서 붙인 심각도 라벨 `severity`도 들어갑니다. 두 건이 떠도 `web-04` 자리에 `web-05`가 들어가면 시험은 실패합니다.
 
-작업 폴더를 컨테이너 안의 `/tests`에 읽기 전용으로 연결합니다. 내 PC의 작업 폴더에서 [프로메테우스 3.13.7 이미지](https://github.com/prometheus/prometheus/blob/v3.13.7/Dockerfile)의 `promtool`을 실행합니다. 아래는 [공식 소스에 나온 성공 출력 형식](https://github.com/prometheus/prometheus/blob/v3.13.7/cmd/promtool/unittest.go#L63-L75)입니다.
+작업 폴더를 컨테이너 안의 `/tests`에 읽기 전용으로 연결합니다. 내 PC의 작업 폴더에서 [프로메테우스 3.17.0 이미지](https://github.com/prometheus/prometheus/blob/v3.17.0/Dockerfile)의 `promtool`을 실행합니다. 아래는 [공식 소스에 나온 성공 출력 형식](https://github.com/prometheus/prometheus/blob/v3.17.0/cmd/promtool/unittest.go#L63-L76)입니다. 파일마다 `Processing test file:` 줄이 먼저 나옵니다.
 
 ```console
 $ docker run --rm --user "$(id -u):$(id -g)" \
     -v "$PWD:/tests:ro" --entrypoint /bin/promtool \
-    prom/prometheus:v3.13.7 test rules /tests/test.yml
+    prom/prometheus:v3.17.0 test rules /tests/test.yml
+Processing test file: /tests/test.yml
   SUCCESS
 ```
 

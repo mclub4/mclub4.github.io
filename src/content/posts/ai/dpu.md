@@ -8,7 +8,7 @@ checked: 2026-12-24
 tldr:
   - "BlueField 같은 DPU는 자체 CPU와 메모리로 리눅스와 가상 스위치를 돌려 서버 CPU의 일을 덜 수 있습니다."
   - "카드의 스위치 회로에 전달 규칙을 넣으면 조건에 맞는 패킷은 카드의 CPU도 거치지 않습니다."
-  - "카드 관리 권한까지 분리하면 서버의 root 권한만으로는 카드에 둔 방화벽 규칙을 바꿀 수 없습니다."
+  - "Zero Trust 모드로 호스트의 카드 관리 권한을 제한했다면 서버의 root 권한만으로는 카드에 둔 방화벽 규칙을 바꿀 수 없습니다."
 tags: [DPU, SmartNIC, BlueField-3, Open vSwitch, VXLAN, 오프로드]
 needs: [nic-rx-path]
 next: [ebpf, liquid-cooling]
@@ -46,7 +46,7 @@ system@ovs-system:
 
 이 예에서 `pf0hpf`는 호스트 쪽 포트이고 `vxlan_sys_4789`는 VXLAN 포트입니다. 번호는 구성마다 다르니 같은 카드에서 확인한 번호와 아래 규칙을 대조합니다.
 
-CPU가 하던 일을 다른 장치에 맡기는 걸 오프로드라고 합니다. 여기서는 OVS의 하드웨어 오프로드가 켜져 있습니다. 터널로 패킷이 들어올 때 카드의 리눅스에서 스위치 회로에 맡긴 규칙을 봅니다. NVIDIA 문서의 VXLAN 출력에서 받는 쪽 규칙만 남기고 줄였습니다.
+CPU가 하던 일을 다른 장치에 맡기는 걸 오프로드라고 합니다. 여기서는 OVS의 하드웨어 오프로드가 켜져 있습니다. 카드의 리눅스에서 `sudo ovs-vsctl get Open_vSwitch . other_config:hw-offload`를 실행하면 `"true"`가 나와야 합니다. 터널로 패킷이 들어올 때 카드의 리눅스에서 스위치 회로에 맡긴 규칙을 봅니다. NVIDIA 문서의 VXLAN 출력에서 받는 쪽 규칙만 남기고 줄였습니다.
 
 ```console
 $ sudo ovs-appctl dpctl/dump-flows type=offloaded
@@ -100,6 +100,8 @@ panels:
 그런데 호스트에서 카드 설정까지 바꿀 수 있다면 카드에 넣어 둔 규칙도 지우면 그만입니다. 그래서 **카드를 관리할 권한도 따로 둡니다.**
 
 BlueField의 Zero Trust 모드에서는 호스트의 카드 관리 권한을 항목별로 제한할 수 있습니다. 가령 호스트에서 카드의 관리 인터페이스를 쓰거나 펌웨어를 바꾸지 못하게 막습니다. 서버를 빌려 주는 쪽은 별도 관리망에서만 규칙을 바꿀 수 있게 해 둡니다. 그러면 호스트의 관리자 권한인 root만으로는 규칙을 지울 수 없습니다.
+
+제한은 카드의 리눅스에서 `mlxprivhost -d /dev/mst/<장치> r`에 막을 항목을 붙여 켭니다. 실제로 켜졌는지는 호스트에서 확인합니다. [DOCA 3.6.1 문서](https://networking-docs.nvidia.com/doca/archive/3-6-1/bluefield-modes-of-operation)에 따르면 `sudo mlxconfig -d /dev/mst/<장치> q INTERNAL_CPU_OFFLOAD_ENGINE`의 결과에 `RO` 표시가 붙어 있으면 Zero Trust 모드입니다. 이 표시가 없으면 호스트의 root도 카드 설정을 바꿀 수 있다고 보고 점검합니다.
 
 ## 보통 랜카드도 오프로드를 합니다
 

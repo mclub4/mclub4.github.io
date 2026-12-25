@@ -4,12 +4,12 @@ description: "Kafka가 이미 저장한 주문을 다시 받았을 때, 누가 �
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
-  - "멱등 전송을 켠 Kafka 프로듀서가 같은 세션에서 자동으로 재시도하면 이미 기록한 메시지를 또 저장하지 않습니다."
+  - "멱등 전송을 켠 Kafka 프로듀서 객체가 스스로 재시도하면 이미 기록한 메시지를 또 저장하지 않습니다."
   - "앱이 같은 프로듀서로 `send()`를 다시 호출하면 새 전송입니다. 키와 내용이 같아도 두 전송이 모두 성공하면 두 건이 기록됩니다."
 tags: [Kafka, 프로듀서, 멱등성, enable.idempotence, 재시도, 순번]
-needs: [kafka-acks]
+needs: [kafka-acks, kafka-batch]
 next: [kafka-eos]
 sources:
   - { t: "Apache Kafka 4.4 자바 API, KafkaProducer의 재시도와 send() 반환값", u: "https://kafka.apache.org/44/javadoc/org/apache/kafka/clients/producer/KafkaProducer.html" }
@@ -107,3 +107,5 @@ Kafka 자바 프로듀서는 3.0부터 다른 설정과 충돌하지 않으면 �
 주문 앱에서 이 시간 초과를 처리하는 코드를 봅니다. 처음 받은 `Future`에서 `get()`을 다시 호출하면 순번 0의 결과를 기다립니다. 같은 프로듀서로 같은 파티션에 `send()`를 다시 호출하면 순번 1로 같은 주문을 또 보냅니다.
 
 두 번의 `send()`가 모두 성공했다면 각각의 전송 결과(`RecordMetadata`)에서 파티션과 offset을 비교합니다. 같은 토픽의 같은 파티션에 주문 번호는 하나인데 offset이 둘이면, 그 주문이 두 번 기록된 겁니다.
+
+그래서 시간 초과가 나면 새로 `send()`하지 않고 처음 받은 `Future`를 다시 기다리도록 고칩니다. 프로듀서가 스스로 전송을 포기하는 시점은 [`delivery.timeout.ms`](https://kafka.apache.org/44/configuration/producer-configs/#producerconfigs_delivery.timeout.ms)(기본 120,000ms)입니다. 그 뒤에는 `get()`이 오류를 알립니다. 앱을 재시작해 다시 보내야 하는 경우는 멱등 전송이 막지 못합니다. 이때는 읽는 쪽에서 주문 번호로 중복을 거르거나 [트랜잭션](/posts/kafka-eos/)을 씁니다. 고친 뒤에도 같은 방법으로 주문 번호 하나에 offset이 하나인지 확인합니다.

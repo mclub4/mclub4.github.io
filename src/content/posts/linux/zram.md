@@ -11,7 +11,7 @@ tldr:
   - "zram이 데이터를 RAM에만 보관할 때는 zramctl의 DATA에서 TOTAL을 빼서 절약량을 어림합니다(페이지 관리 표 등 별도 비용 제외)."
 tags: [zram, zramctl, 스왑, zswap, swappiness, Fedora]
 needs: [free-memory, compression-tradeoff]
-next: [overcommit]
+next: [overcommit, page-fault]
 sources:
   - { t: "리눅스 커널 문서, zram의 메모리 통계와 디스크 쓰기", u: "https://docs.kernel.org/admin-guide/blockdev/zram.html" }
   - { t: "리눅스 6.12 소스, zram의 메모리 집계(mm_stat)", u: "https://github.com/torvalds/linux/blob/v6.12/drivers/block/zram/zram_drv.c#L1216-L1250" }

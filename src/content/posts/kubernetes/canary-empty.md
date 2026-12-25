@@ -4,7 +4,7 @@ description: "새 버전의 저장 오류 그래프가 비었을 때 요청 수�
 category: kubernetes
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "오류가 0건이어도 지표를 제대로 수집했고 새 버전이 충분한 요청을 처리했는지 확인한 뒤에 배포 범위를 넓힙니다."
   - "Argo Rollouts에서 빈 배열일 때 성공과 실패 조건이 둘 다 거짓이 되도록 설정하면 판정을 보류합니다(`Inconclusive`)."
@@ -16,7 +16,7 @@ sources:
   - { t: "Argo Rollouts, 배포 단계에서 분석하기와 빈 배열 판정 예시", u: "https://argo-rollouts.readthedocs.io/en/stable/features/analysis/" }
   - { t: "Argo Rollouts 1.11.0 소스, 성공과 실패 조건을 평가하는 순서", u: "https://github.com/argoproj/argo-rollouts/blob/v1.11.0/utils/evaluate/evaluate.go#L18-L58" }
   - { t: "Argo Rollouts 1.11.0 소스, 측정 횟수와 판정 보류 횟수 비교", u: "https://github.com/argoproj/argo-rollouts/blob/v1.11.0/analysis/analysis.go#L623-L731" }
-  - { t: "Prometheus 3.13, 비교 연산자와 and, or의 동작", u: "https://prometheus.io/docs/prometheus/3.13/querying/operators/" }
+  - { t: "Prometheus 3.17, 비교 연산자와 and, or의 동작", u: "https://prometheus.io/docs/prometheus/3.17/querying/operators/" }
   - { t: "Google SRE 워크북, 카나리에 보낼 요청의 양과 종류", u: "https://sre.google/workbook/canarying-releases/" }
 ---
 
@@ -61,7 +61,7 @@ save_requests_total{job="save-canary"}
 save_errors_total{job="save-canary"}
 ```
 
-[`up`은 수집에 성공하면 1, 실패하면 0입니다](/posts/staleness/). 둘째 식은 [분석 시각에서 마지막 수집 시각을 뺀 값](https://prometheus.io/docs/prometheus/3.13/querying/functions/#timestamp)입니다. 이 예에서는 수집 간격 두 번인 `15 × 2 = 30`초가 지났다면 이전 값으로 판정하지 않습니다.
+[`up`은 수집에 성공하면 1, 실패하면 0입니다](/posts/staleness/). 둘째 식은 [분석 시각에서 마지막 수집 시각을 뺀 값](https://prometheus.io/docs/prometheus/3.17/querying/functions/#timestamp)입니다. 이 예에서는 수집 간격 두 번인 `15 × 2 = 30`초가 지났다면 이전 값으로 판정하지 않습니다.
 
 아래는 마지막으로 수집을 시도한 지 30초가 안 됐을 때입니다. ‘없음’은 그 시각에 조회한 행이 없다는 뜻입니다.
 
@@ -72,9 +72,9 @@ save_errors_total{job="save-canary"}
 | 1 | 1건 | 없음 | 수집은 성공했지만 오류 수를 모릅니다. |
 | 0 | 없음 | 없음 | 수집에 실패해 처리 건수도 모릅니다. |
 
-처음처럼 오류 그래프가 빈 경우는 아래 두 줄입니다. 셋째 줄이면 서버가 내보낸 지표에 `save_errors_total`이 있는지 봅니다. 넷째 줄이면 프로메테우스에서 이 서버의 수집 실패 원인부터 찾습니다. 어느 쪽이든 오류 수가 다시 보일 때까지 배포 범위를 넓히지 않습니다.
+처음처럼 오류 그래프가 빈 경우는 표의 셋째·넷째 줄입니다. 셋째 줄이면 서버가 내보낸 지표에 `save_errors_total`이 있는지 봅니다. 넷째 줄이면 프로메테우스에서 이 서버의 수집 실패 원인부터 찾습니다. 어느 쪽이든 오류 수가 다시 보일 때까지 배포 범위를 넓히지 않습니다.
 
-위 두 줄은 오류가 0건입니다. 첫 줄은 0을 0으로 나누게 되니 오류율을 구할 수 없습니다. 둘째 줄은 0을 1로 나눌 수 있으니 오류율이 0%입니다. 다만 긴 글 한 건을 저장해 본 게 전부입니다.
+표의 첫째·둘째 줄은 오류가 0건입니다. 첫 줄은 0을 0으로 나누게 되니 오류율을 구할 수 없습니다. 둘째 줄은 0을 1로 나눌 수 있으니 오류율이 0%입니다. 다만 긴 글 한 건을 저장해 본 게 전부입니다.
 
 ## 몇 건을 저장해 봐야 할까
 
@@ -104,7 +104,7 @@ foot: 가로축은 결함을 놓칠 확률입니다. 백분율은 소수 둘째 
 판정을 보류하려면 실패 조건(`failureCondition`)도 적습니다. 두 조건에 모두 `len(result) == 1`을 먼저 넣습니다. `&&` 왼쪽이 거짓이면 오른쪽의 `result[0]`을 읽지 않습니다. 빈 배열이 오면 두 조건이 다 거짓이라서 측정 결과가 `Inconclusive`가 됩니다.
 
 > [!WARNING]
-> 프로메테우스가 조회에 응답해도 결과가 빈 배열일 수 있습니다. Argo Rollouts가 프로메테우스에 접속하지 못하면 측정 결과를 [`Error`](https://github.com/argoproj/argo-rollouts/blob/v1.11.0/metricproviders/prometheus/prometheus.go#L88-L100)로 기록합니다.
+> 프로메테우스에 접속하지 못하면 빈 배열이 아니라 [`Error`](https://github.com/argoproj/argo-rollouts/blob/v1.11.0/metricproviders/prometheus/prometheus.go#L88-L100)가 기록됩니다. `Error`는 `inconclusiveLimit`이 아니라 [`consecutiveErrorLimit`(기본 4)](https://github.com/argoproj/argo-rollouts/blob/v1.11.0/utils/defaults/defaults.go#L35-L37)으로 따로 셉니다. 그래서 접속 오류가 이어질 때는 이 글의 판정 보류 설정이 아니라 이 한도가 결과를 정합니다.
 
 검사할 지표와 판정 조건을 담은 설정이 `AnalysisTemplate`입니다. 아래는 [공식 문서의 분석 설정](https://argo-rollouts.readthedocs.io/en/stable/features/analysis/#inline-analysis)에 저장 검사 조건을 넣은 예입니다. `address`는 Argo Rollouts에서 접속할 수 있는 프로메테우스 주소로 바꿉니다.
 

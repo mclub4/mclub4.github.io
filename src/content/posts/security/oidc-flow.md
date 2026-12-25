@@ -28,7 +28,7 @@ OAuth 2.0([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749.html#section-1.4))�
 
 OIDC에서는 로그인 서버인 OP(OpenID Provider)가 앱에 ID 토큰을 보냅니다. 로그인을 맡긴 앱을 RP(Relying Party) 또는 클라이언트라고 합니다.
 
-이 예에서 ID 토큰은 OP가 서명한 JSON 웹 토큰(JWT)입니다. 토큰에 담긴 각 항목을 클레임이라고 합니다. `sub`는 사용자 식별자, `iat`는 토큰 발급 시각입니다. 실제 로그인 시각(`auth_time`)은 이 예에서 생략할 수 있습니다.
+이 예에서 ID 토큰은 OP가 서명한 JSON 웹 토큰(JWT)입니다. 토큰에 담긴 각 항목을 클레임이라고 합니다. `sub`는 사용자 식별자, `iat`는 토큰 발급 시각입니다. `auth_time`은 사용자가 실제로 로그인한 시각입니다. 앱이 `max_age`로 요청하지 않았다면 OP가 넣지 않을 수 있어 이 예에서는 뺐습니다.
 
 OP가 설정 조회 기능(Discovery)을 지원하면 설정 문서에서 요청을 보낼 주소(엔드포인트)를 찾을 수 있습니다. 설정 문서 주소는 발급자 주소 끝의 `/`를 빼고 `/.well-known/openid-configuration`을 붙여 만듭니다.
 

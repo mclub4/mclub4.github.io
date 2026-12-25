@@ -4,14 +4,14 @@ description: "curl로 같은 상품 목록을 두 번 받아 보고, 서버가 �
 category: network
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "이 응답의 `Content-Length`는 gzip으로 압축한 본문 크기인 703바이트입니다."
   - "`curl --compressed`는 압축을 풀어 저장하므로 파일은 원래 크기인 4,576바이트가 됩니다."
   - "같은 주소에서 `Accept-Encoding`에 따라 응답을 고르면 압축하지 않은 응답에도 `Vary: Accept-Encoding`을 붙입니다."
 tags: [HTTP 압축, gzip, Brotli, zstd, curl, nginx]
 needs: [compression-tradeoff, url-to-page]
-next: [l4-l7]
+next: [l4-l7, http-revalidate]
 sources:
   - { t: "RFC 9110, HTTP 압축 방식 협상", u: "https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.3" }
   - { t: "curl 매뉴얼, --compressed", u: "https://curl.se/docs/manpage.html#--compressed" }
@@ -27,8 +27,7 @@ sources:
 먼저 상품 100개를 담은 JSON 파일을 만들고 gzip으로 압축합니다. `-n`은 원래 파일 이름과 수정 시각을 저장하지 않는 옵션입니다. Python 3과 gzip이 있는 내 리눅스 PC에서 실행합니다.
 
 ```bash
-work=$(mktemp -d /tmp/items.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/items.XXXXXXXX) && cd "$work" &&
 python3 - <<'PY'
 import json
 items = [dict(id=i, name=f"item-{i}", price=i * 100) for i in range(1, 101)]
@@ -82,6 +81,8 @@ with HTTPServer(("127.0.0.1", 8000), Handler) as server:
 PY
 ```
 
+8000번 포트를 이미 다른 프로그램이 쓰고 있으면 서버가 `Address already in use` 오류를 내고 끝납니다. 이때는 코드와 아래 `url`의 8000을 빈 포트 번호로 바꿉니다.
+
 gzip을 지원하는 curl로 상품 목록을 받습니다. `-D -`로 응답 헤더를 화면에 찍고, `-o`로 본문을 파일에 저장합니다. `ready`가 뜨면 내 PC의 같은 터미널에서 실행합니다.
 
 ```bash
@@ -122,7 +123,7 @@ Vary: Accept-Encoding
 Content-Length: 4576
 ```
 
-이번에는 `Content-Encoding`이 없고 길이가 4,576바이트입니다. `내용이 같습니다.`가 찍히면 압축을 푼 파일과 원본이 바이트 단위로 일치합니다.
+이번에는 `Content-Encoding`이 없고 길이가 4,576바이트입니다. `내용이 같습니다.`가 찍히면 압축을 푼 파일과 원본이 바이트 단위로 일치합니다. 두 요청을 처리한 시험 서버는 스스로 끝납니다. 실습을 마치면 같은 터미널에서 `cd / && rm -r -- "$work"`로 작업 폴더를 지웁니다.
 
 ## 압축 방식은 누가 고를까
 
@@ -130,7 +131,7 @@ Content-Length: 4576
 
 gzip을 골랐다면 앞에서 본 대로 `Content-Encoding: gzip`을 보냅니다. 이 요청에는 압축하지 않은 본문으로 답해도 됩니다.
 
-내 PC에서 평소 쓰는 웹 페이지의 압축 방식도 확인할 수 있습니다. Chrome 개발자 도구에서 `Network` 탭을 엽니다. 브라우저 캐시에는 원래 요청 헤더가 저장되지 않습니다. 그래서 `Disable cache`를 선택해 캐시를 끄고 페이지를 새로 고칩니다. 상태 코드가 200인 요청을 하나 골라 [`Headers` 탭](https://developer.chrome.com/docs/devtools/network/reference/)을 엽니다. `Request Headers`에서 `Accept-Encoding`을 찾습니다. 이 값을 `Response Headers`의 `Content-Encoding`과 비교합니다. 요청에 압축 방식이 여러 개 적혀 있어도 응답에는 `br`만 있을 수 있습니다. 이때 서버는 본문을 Brotli로 압축했습니다.
+내 PC에서 평소 쓰는 웹 페이지의 압축 방식도 확인할 수 있습니다. Chrome 개발자 도구에서 `Network` 탭을 엽니다. 캐시에서 읽은 항목에는 실제로 보낸 요청 헤더가 나오지 않을 수 있습니다. 그래서 `Disable cache`를 선택해 캐시를 끄고 페이지를 새로 고칩니다. 상태 코드가 200인 요청을 골라 [`Headers` 탭](https://developer.chrome.com/docs/devtools/network/reference/)에서 `Request Headers`의 `Accept-Encoding`과 `Response Headers`의 `Content-Encoding`을 비교합니다. 요청에 여러 방식이 있어도 응답이 `br`이면 서버가 Brotli를 고른 것입니다.
 
 ## 캐시가 먼저 답하면 어떻게 될까
 
@@ -157,11 +158,35 @@ msgs:
 
 상품 목록처럼 자주 바뀌는 JSON은 nginx가 요청을 받을 때 압축할 수 있습니다. 배포할 때만 바뀌는 자바스크립트는 미리 압축해 `app.js` 옆에 `app.js.gz`를 둡니다. nginx에 [gzip_static 모듈](https://nginx.org/en/docs/http/ngx_http_gzip_static_module.html)이 있다면 `gzip_static on;`으로 켭니다. 브라우저가 `app.js`를 요청할 때 gzip을 받을 수 있으면 nginx가 `app.js.gz`를 보낼 수 있습니다.
 
-nginx 설정의 `location` 블록에서 `gzip on;`은 응답 압축을 켭니다. `gzip_types application/json;`은 JSON을 압축 대상에 넣습니다. `gzip_vary on;`은 앞에서 본 `Vary: Accept-Encoding`을 붙입니다.
+상품 목록을 보내는 서버에서 바꾸기 전 설정 파일(여기서는 `/etc/nginx/conf.d/shop.conf`)을 빈 작업 폴더에 저장합니다.
 
-앞의 시험 서버와 달리 nginx가 JSON을 보내면서 압축할 때는 최종 길이를 미리 알 수 없습니다. 그래서 원본의 [`Content-Length`를 뺍니다](https://github.com/nginx/nginx/blob/master/src/http/modules/ngx_http_gzip_filter_module.c).
+```bash
+work=$(mktemp -d) && sudo cat /etc/nginx/conf.d/shop.conf > "$work/shop.conf"
+```
 
-HTTP/1.1에서는 이때 기본적으로 [`Transfer-Encoding: chunked`](https://nginx.org/en/docs/http/ngx_http_core_module.html#chunked_transfer_encoding)를 붙입니다. 본문을 조각으로 나눠 각 조각 앞에 크기를 적습니다. HTTP/2와 HTTP/3에서는 `chunked`를 쓰지 않습니다. 본문을 `DATA` 프레임이라는 단위로 보냅니다.
+같은 파일의 기존 `location /items` 블록에 세 줄을 넣습니다. [`gzip on;`](https://nginx.org/en/docs/http/ngx_http_gzip_module.html)은 압축을 켜고, `gzip_types`는 JSON을 대상에 넣고, `gzip_vary on;`은 `Vary: Accept-Encoding`을 붙입니다.
+
+```nginx
+location /items {
+    # proxy_pass 같은 기존 줄은 그대로 둡니다
+    gzip on;
+    gzip_types application/json;
+    gzip_vary on;
+}
+```
+
+같은 서버에서 문법 검사를 통과했을 때만 설정을 다시 읽고, 내 PC에서 응답 헤더를 봅니다.
+
+```bash
+sudo nginx -t && sudo nginx -s reload
+curl -q -sS -D - -o /dev/null --compressed https://example.com/items
+```
+
+응답 헤더에 `Content-Encoding: gzip`과 `Vary: Accept-Encoding`이 있으면 적용된 것입니다. 되돌릴 때는 `sudo cp "$work/shop.conf" /etc/nginx/conf.d/`로 저장한 파일을 돌려놓고 같은 `nginx -t`와 `reload`를 실행합니다. 끝나면 `rm -r -- "$work"`로 지웁니다.
+
+앞의 시험 서버와 달리 nginx가 JSON을 보내면서 압축할 때는 최종 길이를 미리 알 수 없습니다. 그래서 원본의 [`Content-Length`를 뺍니다](https://github.com/nginx/nginx/blob/release-1.30.9/src/http/modules/ngx_http_gzip_filter_module.c#L291).
+
+HTTP/1.1에서는 이때 기본으로 [`Transfer-Encoding: chunked`](https://nginx.org/en/docs/http/ngx_http_core_module.html#chunked_transfer_encoding)를 붙여 본문을 조각마다 크기를 적어 보냅니다. HTTP/2와 HTTP/3은 `chunked` 대신 `DATA` 프레임으로 보냅니다.
 
 짧은 응답은 압축하면 오히려 더 커지기도 합니다. 내 PC에서 두 글자짜리 응답을 gzip으로 압축해 봅니다.
 
@@ -172,7 +197,7 @@ $ printf 'OK' | gzip -n | wc -c
 
 원래 2바이트였는데 gzip 파일의 앞뒤에 붙는 정보까지 합쳐 22바이트가 됐습니다. nginx의 `gzip_min_length`는 압축할 본문의 최소 크기입니다. 기본값은 20바이트입니다. 다만 nginx는 압축 전 `Content-Length`만 보고 판단합니다. 애플리케이션이 이 헤더를 보내지 않으면 짧은 응답도 이 기준으로 걸러낼 수 없습니다.
 
-JPEG 사진이나 이미 압축한 동영상, ZIP 파일은 대개 다시 압축해도 별로 줄지 않습니다. 이런 파일은 압축 대상에서 뺍니다.
+JPEG 사진, 동영상, ZIP 파일은 이미 압축돼 있어 대개 별로 줄지 않으니 대상에서 뺍니다.
 
 > [!WARNING]
 > 검색 결과에 검색어와 로그인한 사용자만 알아야 할 비밀값이 함께 들어간다고 해 봅니다. 검색어 일부가 비밀값과 일치하면 같은 문자열이 반복됩니다. 그러면 압축한 본문이 조금 더 짧아질 수 있습니다. 공격자가 검색어를 바꿔 가며 응답 길이를 관찰할 수 있다면 HTTPS로 내용을 가려도 비밀값을 짐작할 수 있습니다. 이 원리를 이용하는 공격이 [BREACH](https://breachattack.com/)입니다. 비밀값과 외부 입력을 서로 다른 응답에 담거나 해당 응답의 압축을 끕니다.

@@ -4,13 +4,13 @@ description: "스위치 세 대를 삼각형으로 이으면 브로드캐스트�
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "이더넷 프레임에는 전달 횟수 제한이 없어 같은 VLAN의 전달 경로에 고리가 생기면 브로드캐스트가 계속 돌 수 있습니다."
   - "돌아온 사본에 새 브로드캐스트까지 더해지면 회선이 가득 차서 다른 통신도 멎을 수 있습니다."
   - "세 스위치를 삼각형으로 연결해도 RSTP로 경로를 정하면 대체 포트 하나가 데이터 전달을 막아 고리를 끊습니다."
 tags: [STP, RSTP, L2 루프, 브로드캐스트, MAC 플래핑, BPDU]
-needs: [trunk-port]
+needs: [trunk-port, switch-fdb]
 next: [lacp-bond]
 sources:
   - { t: "RFC 6325 1절, 이더넷 헤더에 없는 홉 제한", u: "https://www.rfc-editor.org/rfc/rfc6325.html#section-1" }
@@ -24,7 +24,7 @@ sources:
 
 ## 한 번 보낸 프레임이 A로 돌아옵니다
 
-세 스위치를 잇는 [트렁크](/posts/trunk-port/)마다 VLAN 20을 허용했습니다. 우선 세 연결 모두 이 VLAN의 데이터를 양방향으로 전달한다고 해 봅니다.
+세 스위치를 잇는 [트렁크](/posts/trunk-port/)마다 VLAN 20을 허용했습니다. 그런데 VLAN 20에서는 고리를 막는 스패닝 트리(뒤에서 설명합니다)가 꺼져 있었습니다. 그래서 세 연결 모두 이 VLAN의 데이터를 양방향으로 전달합니다.
 
 A에 연결된 PC가 VLAN 20 안의 장비 모두에게 이더넷 프레임 하나를 보냅니다. 이런 전송을 브로드캐스트라고 합니다. 스위치는 [같은 VLAN에서 데이터를 전달하는 포트](https://www.cisco.com/en/US/docs/internetworking/troubleshooting/guide/tr1923.html)마다 한 부씩 내보냅니다. 방금 프레임을 받은 포트는 뺍니다.
 
@@ -47,14 +47,14 @@ foot: 한 부는 A → B → C → A, 다른 한 부는 A → C → B → A 순�
 
 B에서 온 사본을 받은 A는 B 쪽 포트만 빼고 C와 PC로 보냅니다. C에서 온 사본은 B와 PC로 보냅니다. 이렇게 이더넷 프레임이 스위치를 거쳐 제자리로 돌아오는 고리를 **L2 루프**라고 합니다.
 
-라우터는 IPv4 패킷을 전달할 때마다 [TTL](https://www.rfc-editor.org/info/rfc1812/)이라는 값을 줄입니다. 이 값이 0이 되면 패킷을 버립니다. 그런데 [이더넷 헤더에는 이런 칸이 없습니다](https://www.rfc-editor.org/rfc/rfc6325.html#section-1). 프레임 안에 IPv4 패킷이 들어 있어도 스위치는 같은 VLAN 안에서 프레임을 넘길 때 TTL을 줄이지 않습니다.
+라우터는 IPv4 패킷을 전달할 때마다 [TTL](https://www.rfc-editor.org/info/rfc1812/)을 줄이고 0이 되면 버립니다. [이더넷 헤더에는 이런 칸이 없고](https://www.rfc-editor.org/rfc/rfc6325.html#section-1), 스위치는 프레임 안의 TTL도 줄이지 않습니다.
 
 ## 스위치 사이를 몇 번 건널까
 
 > [!WARNING]
 > 실제 스위치에 랜선을 더 꽂아 시험하면 같은 VLAN을 쓰는 다른 장비도 통신이 끊길 수 있습니다. 여기서는 네트워크로 아무것도 보내지 않는 모형을 씁니다.
 
-`PA`는 PC에서 A로 들어온 프레임입니다. `AB`는 A에서 B로 갈 사본입니다. **스위치 사이를 건넌 횟수만** 세고 PC와 주고받은 횟수는 뺍니다. 한 단계에 선 하나를 건너니 세 단계면 한 바퀴입니다. 그다음에 어디로 가는지 보려고 네 단계까지만 셉니다.
+`PA`는 PC에서 A로 들어온 프레임입니다. `AB`는 A에서 B로 갈 사본입니다. **스위치 사이를 건넌 횟수만** 셉니다. 한 단계에 선 하나를 건너니 세 단계면 한 바퀴이고, 그다음을 보려고 네 단계까지 셉니다.
 
 `frames`에는 방금 받은 프레임을, `sent`에는 이번 단계에 보낼 사본을 담습니다. `block`일 때만 C에서 B와 연결된 포트를 막습니다. 내 PC에서 새 Bash를 열고 아래 함수를 붙여 넣습니다.
 
@@ -104,9 +104,7 @@ $ count_frames open
 
 ## PC는 그대로인데 MAC 주소가 옮겨 다닙니다
 
-스위치는 프레임을 받으면 출발지 MAC 주소와 들어온 포트를 짝지어 MAC 주소 표에 적습니다. 나중에 그 주소로 보낼 프레임이 들어오면 표에서 내보낼 포트를 찾습니다.
-
-A는 처음에 PC의 MAC 주소 옆에 PC가 연결된 포트를 적습니다. 그런데 3단계에 돌아온 두 사본에도 출발지 MAC 주소는 그대로입니다.
+스위치는 프레임의 출발지 MAC 주소와 들어온 포트를 짝지어 [MAC 주소 표](/posts/switch-fdb/)에 적고, 그 주소로 보낼 때 표에서 포트를 찾습니다. A는 처음에 PC의 MAC 주소 옆에 PC 쪽 포트를 적습니다. 그런데 3단계에 돌아온 두 사본에도 출발지 MAC 주소는 그대로입니다.
 
 ```seq
 title: VLAN 20에서 CA가 BA보다 먼저 도착한 경우
@@ -123,21 +121,19 @@ msgs:
 
 이때 PC로 가는 답이 C에서 A로 들어오면 어떻게 될까요? A는 표에 마지막으로 적은 대로 답을 B 쪽으로 보냅니다. 회선에 여유가 있어도 답이 엉뚱한 곳으로 갑니다.
 
-같은 VLAN에서 한 MAC 주소가 서로 다른 포트에 번갈아 기록되는 현상을 [MAC 플래핑](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol-stp-8021d/221722-troubleshoot-mac-flaps-loop-on-cisco-cat.html)이라고 합니다. 두 장비가 같은 MAC 주소를 써도 이런 기록이 남습니다. 랜선을 꽂은 직후 여러 주소가 같은 두 포트 사이를 오간다면 두 포트에서 시작해 배선을 따라가 봅니다.
+같은 VLAN에서 한 MAC 주소가 서로 다른 포트에 번갈아 기록되는 현상을 [MAC 플래핑](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol-stp-8021d/221722-troubleshoot-mac-flaps-loop-on-cisco-cat.html)이라고 합니다. 두 장비가 같은 MAC 주소를 써도 이렇게 기록됩니다. 랜선을 꽂은 직후 여러 주소가 같은 두 포트 사이를 오간다면 그 두 포트에서 배선을 따라가 봅니다.
 
 ## RSTP는 어느 쪽 포트를 막을까
 
 랜선은 그대로 두고 데이터가 다니는 경로에서만 고리를 끊을 수 있습니다. 스위치끼리 이런 경로를 정하는 규약이 스패닝 트리 프로토콜(STP)입니다. 여기서는 연결이 바뀔 때 새 경로를 빠르게 정하는 [RSTP](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24062-146.html)를 씁니다.
 
-경로를 정할 때 기준으로 삼는 스위치를 루트라고 합니다. 세 스위치는 각자 어느 스위치를 루트로 보는지 BPDU라는 제어 프레임에 담아 알립니다. BPDU에는 보낸 스위치의 ID와 루트까지의 경로 비용도 들어 있습니다.
+경로를 정할 때 기준으로 삼는 스위치를 루트라고 합니다. 세 스위치는 어느 스위치를 루트로 보는지, 자기 ID와 루트까지의 경로 비용을 BPDU라는 제어 프레임에 담아 알립니다.
 
-스위치를 구분하는 브리지 ID가 `A < B < C`라면 가장 작은 A가 루트가 됩니다. 나머지 스위치는 루트까지 비용이 가장 적게 드는 길을 찾습니다. 경로 비용은 도중에 거치는 각 연결의 비용을 더한 값입니다.
-
-세 연결의 비용이 같다고 해 봅니다. C에서 A까지 바로 가면 한 구간, B를 거치면 두 구간입니다. 그래서 C는 A와 직접 연결된 포트를 루트 포트로 고릅니다. B도 마찬가지입니다.
+브리지 ID가 `A < B < C`라면 가장 작은 A가 루트입니다. 나머지는 거치는 연결의 비용을 더한 경로 비용이 가장 적은 길을 찾습니다. 세 연결의 비용이 같다면 C는 한 구간인 A 직결 포트를 루트 포트로 고릅니다. B도 마찬가지입니다.
 
 이제 B와 C를 잇는 선이 남습니다. 양쪽이 알린 루트와 경로 비용이 같으니 BPDU를 보낸 스위치의 ID를 비교합니다. ID가 더 작은 B 쪽 포트가 이 구간에서 데이터를 전달할 지정 포트가 됩니다. C 쪽은 **대체 포트**가 됩니다.
 
-경로가 정해지면 대체 포트는 [`discarding` 상태](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24062-146.html)에 머뭅니다. 대체 포트는 BPDU를 계속 받습니다. 다만 일반 데이터는 전달하지 않고 출발지 MAC 주소도 배우지 않습니다.
+경로가 정해지면 대체 포트는 [`discarding` 상태](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24062-146.html)에 머뭅니다. BPDU는 계속 받지만 일반 데이터는 전달하지 않고 출발지 MAC 주소도 배우지 않습니다.
 
 ## C 쪽만 막아도 A로 돌아오지 않습니다
 
@@ -156,12 +152,21 @@ $ count_frames block
 
 C에는 B를 거쳐 A로 가는 길이 남아 있습니다. C에서 대체 포트가 루트 포트로 바뀌는지 확인해 봅니다.
 
-세 스위치는 Cisco Catalyst 9300(IOS XE 17.18.x)입니다. 모두 [VLAN마다 RSTP를 실행하는 Rapid PVST+](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/configuration_guide/lyr2/b_1718_lyr2_9300_cg/configuring_spanning_tree_protocol.html)를 씁니다. C의 `Gi1/0/1`은 A에, `Gi1/0/18`은 B에 연결돼 있습니다.
+세 스위치는 Cisco Catalyst 9300(IOS XE 17.18.x)입니다. [STP 설정 안내서](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/configuration_guide/lyr2/b_1718_lyr2_9300_cg/configuring_spanning_tree_protocol.html)에 따르면 기본 모드는 VLAN마다 RSTP를 실행하는 Rapid PVST+입니다. 도입부의 고리는 누군가 `no spanning-tree vlan 20`으로 이 VLAN의 STP를 꺼 둔 탓입니다. C의 `Gi1/0/1`은 A에, `Gi1/0/18`은 B에 연결돼 있습니다.
 
-세 연결이 정상일 때 C의 관리자 콘솔에서 VLAN 20을 조회합니다. 아래는 [Cisco 명령 안내서](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/command_reference/b_1718_9300_cr/layer_2_3_commands.html)의 출력 형식에 맞춰 역할과 상태까지만 남긴 예시입니다.
+먼저 B와 C 사이의 랜선을 뽑아 고리를 끊습니다. 그다음 세 스위치에서 `show running-config | include spanning-tree`를 보고, `no spanning-tree vlan 20`이 있으면 아래처럼 다시 켭니다. `C#`은 스위치 C 콘솔의 프롬프트입니다. 둘째 줄은 모드가 `rapid-pvst`가 아닐 때만 넣습니다. 모드를 바꾸면 모든 VLAN의 경로를 다시 정하므로 점검 시간에 합니다.
 
 ```console
-$ show spanning-tree vlan 20
+C# configure terminal
+C(config)# spanning-tree mode rapid-pvst
+C(config)# spanning-tree vlan 20
+C(config)# end
+```
+
+세 스위치에서 STP를 켠 뒤 랜선을 다시 꽂고 C에서 VLAN 20을 조회합니다. 아래는 [Cisco 명령 안내서](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/command_reference/b_1718_9300_cr/layer_2_3_commands.html)의 출력 형식에 맞춰 역할과 상태까지만 남긴 예시입니다.
+
+```console
+C# show spanning-tree vlan 20
 ...
 Interface           Role Sts ...
 ------------------- ---- --- ...
@@ -169,12 +174,14 @@ Gi1/0/1             Root FWD ...
 Gi1/0/18            Altn BLK ...
 ```
 
-`Root FWD`는 루트 포트로 데이터를 전달한다는 뜻입니다. C에서 B와 연결된 `Gi1/0/18`은 역할(`Role`)이 대체 포트(`Altn`)입니다. 이 포트의 상태(`Sts`)에 찍힌 `BLK`가 앞서 본 `discarding`에 해당합니다.
+`Root FWD`는 루트 포트로 데이터를 전달한다는 뜻입니다. C에서 B와 연결된 `Gi1/0/18`은 역할(`Role`)이 대체 포트(`Altn`)입니다. 이 포트의 상태(`Sts`)에 찍힌 `BLK`가 앞서 본 `discarding`에 해당합니다. 확인되면 세 스위치에서 `copy running-config startup-config`로 저장합니다.
+
+서버나 PC 한 대만 꽂는 포트에는 `spanning-tree portfast`와 BPDU guard(`spanning-tree bpduguard enable`)를 켜 둘 수 있습니다. [안내서](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/configuration_guide/lyr2/b_1718_lyr2_9300_cg/configuring_optional_spanning_tree_features.html)에 따르면 BPDU guard는 BPDU가 들어온 포트를 error-disabled 상태로 끕니다. 그 자리에 스위치를 꽂아도 포트가 닫힙니다.
 
 A와 C 사이만 끊기고 경로가 다시 정해지면 C의 관리자 콘솔에서 같은 명령으로 확인합니다. 같은 안내서의 형식을 따른 출력 예시입니다.
 
 ```console
-$ show spanning-tree vlan 20
+C# show spanning-tree vlan 20
 ...
 Interface           Role Sts ...
 ------------------- ---- --- ...

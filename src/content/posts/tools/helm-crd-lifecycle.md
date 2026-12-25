@@ -6,7 +6,7 @@ level: 2
 date: 2026-12-25
 checked: 2026-12-25
 tldr:
-  - "Helm은 차트를 설치할 때만 crds/ 폴더의 CRD를 만듭니다. helm upgrade로는 이 CRD를 바꿀 수 없고 helm uninstall을 실행해도 그대로 남습니다."
+  - "Helm은 차트를 설치할 때만 crds/ 폴더의 CRD를 보냅니다. Helm 4 기본 설정에서는 새로 설치할 때 이미 있는 CRD도 차트 내용으로 고칩니다. helm upgrade로는 이 CRD를 바꿀 수 없고 helm uninstall을 실행해도 그대로 남습니다."
   - "Helm은 templates/에 넣은 CRD를 다른 자원처럼 업그레이드하고 삭제합니다. CRD를 지우면 그 종류의 커스텀 리소스도 네임스페이스에 관계없이 함께 사라집니다."
   - "templates/의 CRD에 helm.sh/resource-policy: keep 주석을 달면 helm uninstall을 실행해도 CRD가 남습니다. CRD를 지우기 전에 kubectl get crd와 kubectl get <종류> -A로 남은 자원을 확인합니다."
 tags: [Helm, CRD, helm uninstall, 커스텀 리소스, resource-policy]
@@ -28,7 +28,7 @@ CRD(CustomResourceDefinition)는 쿠버네티스에 새 리소스 종류를 등�
 
 Helm은 차트의 `templates/` 폴더에 있는 CRD를 다른 자원과 마찬가지로 관리합니다. 그래서 `helm uninstall`을 실행하면 CRD도 지웁니다. 이때 모든 네임스페이스에서 그 종류의 CR이 함께 사라집니다.
 
-이런 삭제를 막기 위해 Helm은 `crds/` 폴더에 있는 CRD를 지우지 않습니다. [Helm 문서](https://helm.sh/docs/topics/charts/#limitations-on-crds)에 따르면 업그레이드나 롤백 때도 이 폴더의 CRD를 설치하지 않습니다. 같은 문서에서는 차트를 설치할 때 기존 CRD를 건너뛴다고 설명합니다. 다만 Helm 4의 기본 설정에서는 이미 있는 CRD도 바뀔 수 있습니다.
+이런 삭제를 막기 위해 Helm은 `crds/` 폴더에 있는 CRD를 지우지 않습니다. [Helm 문서](https://helm.sh/docs/topics/charts/#limitations-on-crds)에 따르면 업그레이드나 롤백 때도 이 폴더의 CRD를 설치하지 않습니다. 같은 문서에서는 차트를 설치할 때 기존 CRD를 건너뛴다고 설명합니다. 다만 Helm 4의 기본 설정에서는 이미 있는 CRD도 바뀔 수 있습니다. 이 차이는 마지막 절에서 설명합니다.
 
 ```compare
 title: 차트 안 CRD의 자리에 따라
@@ -63,9 +63,9 @@ practice
 같은 터미널에서 빈 작업 폴더를 만들고 그 안에 차트를 만듭니다. `crds/`에 넣을 CRD로는 [쿠버네티스 문서의 CronTab 예제](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#create-a-customresourcedefinition)를 조금 줄여서 씁니다. `#`으로 시작하는 설명과 필드 몇 개를 뺐습니다. `templates/`에는 CronTab 종류의 CR을 하나 넣습니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-mkdir -p crontab/crds crontab/templates || exit 1
+work=$(mktemp -d) && cd "$work" && (
+set -e
+mkdir -p crontab/crds crontab/templates
 cat > crontab/Chart.yaml <<'YAML'
 apiVersion: v2
 name: crontab
@@ -103,6 +103,7 @@ spec:
   cronSpec: "* * * * */5"
   image: my-awesome-cron-image
 YAML
+)
 ```
 
 작업 폴더에서 `crd-lab` 네임스페이스에 차트를 설치합니다. 다른 팀도 같은 CRD를 쓰는 상황을 가정해 `team-b` 네임스페이스에 CR을 하나 더 만듭니다.
@@ -177,8 +178,11 @@ $ kubectl get crd -o name | grep -F crontabs.stable.example.com || echo "없음"
 작업 폴더에서 앱 차트의 `crds/` 폴더를 지우고 `crontab-crds` 차트를 만듭니다. 앞에서 쓴 CRD를 새 차트의 `templates/`에 넣습니다. 바뀐 부분은 `helm.sh/resource-policy: keep` 주석 하나뿐입니다. 이 주석이 있으면 Helm은 `uninstall`, `upgrade`, `rollback`을 실행할 때 해당 자원을 지우지 않습니다.
 
 ```bash
-rm crontab/crds/crontab.yaml && rmdir crontab/crds || exit 1
-mkdir -p crontab-crds/templates || exit 1
+(
+set -e
+rm crontab/crds/crontab.yaml
+rmdir crontab/crds
+mkdir -p crontab-crds/templates
 cat > crontab-crds/Chart.yaml <<'YAML'
 apiVersion: v2
 name: crontab-crds
@@ -209,15 +213,18 @@ spec:
   scope: Namespaced
   names: {plural: crontabs, singular: crontab, kind: CronTab}
 YAML
+)
 ```
 
-이제 앱 차트에는 CR 템플릿만 남았습니다. 작업 폴더에서 CRD 차트를 먼저 설치한 다음 앱 차트를 설치합니다.
+이제 앱 차트에는 CR 템플릿만 남았습니다. 작업 폴더에서 CRD 차트를 먼저 설치한 다음 앱 차트를 설치합니다. [Helm 4.3.3 소스](https://github.com/helm/helm/blob/v4.3.3/pkg/action/install.go#L222-L244)가 사용 준비(`Established`)를 항상 기다리는 것은 `crds/`의 CRD뿐입니다. 그래서 중간에 [`kubectl wait`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_wait/)로 확인합니다. 그 줄의 출력은 [kubectl 소스](https://github.com/kubernetes/kubectl/blob/v0.38.0/pkg/cmd/wait/wait.go#L115)의 형식을 따랐습니다.
 
 ```console
 $ helm install crontab-crds ./crontab-crds
 ...
 STATUS: deployed
 ...
+$ kubectl wait --for=condition=Established crd/crontabs.stable.example.com
+customresourcedefinition.apiextensions.k8s.io/crontabs.stable.example.com condition met
 $ helm install demo ./crontab -n crd-lab
 ...
 STATUS: deployed

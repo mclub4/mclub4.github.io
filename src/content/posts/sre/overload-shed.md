@@ -4,20 +4,20 @@ description: "검색 요청 다섯 건을 다 받을 때와 대기열을 한 칸
 category: sre
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "앱이 포기한 검색까지 서버가 차례대로 처리하면 뒤에 온 요청도 마감을 놓칠 수 있습니다."
   - "대기열이 찼을 때 새 요청을 바로 거절하면 나중에 오는 요청을 더 일찍 처리할 수 있습니다."
   - "동시 실행 수가 한도에 가까워지면 마감 전에 끝내기 어렵거나 덜 중요한 요청부터 줄입니다."
 tags: [과부하, load shedding, 대기열, 동시 실행 수, HTTP 503]
-needs: [utilization-latency, deadline-budget]
-next: [rate-scope, bulkhead]
+needs: [littles-law, deadline-budget, retry-storm]
+next: [rate-scope, bulkhead, utilization-latency]
 sources:
   - { t: "Google SRE 책, 대기열 길이와 과부하 대응, 마감 시각 확인", u: "https://sre.google/sre-book/addressing-cascading-failures/" }
   - { t: "Google SRE 책, 요청의 중요도와 응답 시간", u: "https://sre.google/sre-book/handling-overload/" }
   - { t: "Amazon Builders’ Library, 과부하 시험에서 사용자가 제때 받은 응답 세기", u: "https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/" }
   - { t: "RFC 9110 §15.6.4, 503 Service Unavailable", u: "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.4" }
-  - { t: "파이썬 공식 문서, print의 출력 형식", u: "https://docs.python.org/3/library/functions.html#print" }
+  - { t: "Java 25 API, ThreadPoolExecutor의 대기열과 거절", u: "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html" }
 ---
 
 다섯 명이 쇼핑 앱에서 상품을 검색합니다. 서버 기록에는 다섯 건 모두 검색을 끝냈다고 나옵니다. 그런데 세 명은 상품 목록을 보지 못했습니다. 결과가 오기 전에 앱이 기다리기를 그만뒀습니다.
@@ -26,7 +26,7 @@ sources:
 
 검색 서버 한 대가 먼저 온 순서대로 한 번에 한 건씩 처리한다고 해 봅니다. Google SRE 책의 대기열 예시처럼 한 건에 100밀리초(100ms)가 걸립니다.
 
-여기서는 사용자가 검색 버튼을 누르면 앱이 250ms까지만 기다린다고 가정합니다. 앱은 요청을 한 번씩만 보냅니다. 계산을 간단히 하려고 통신과 거절에 걸리는 시간은 뺍니다.
+여기서는 사용자가 검색 버튼을 누르면 앱이 250ms까지만 기다린다고 가정합니다. 앱은 요청을 한 번씩만 보냅니다. 앱이 거절을 받자마자 다시 보내면 결과가 달라지는데, 그 경우는 [재시도가 장애를 키울 때](/posts/retry-storm/)에서 다룹니다. 계산을 간단히 하려고 통신과 거절에 걸리는 시간은 뺍니다.
 
 처음 네 건이 한꺼번에 도착한 순간을 0ms로 잡습니다. 서버가 접수한 순서대로 첫째부터 넷째까지 번호를 붙입니다. 서버가 첫째를 처리하는 동안 나머지 셋은 대기열에서 차례를 기다립니다.
 
@@ -40,7 +40,7 @@ sources:
 
 앞의 네 건이 끝나는 시각에서 다섯째가 도착한 시각을 빼면 대기 시간(`wait`)이 나옵니다. 여기에 검색 시간 100ms를 더하면 응답 시간입니다.
 
-파이썬 3이 설치된 내 PC의 Bash에서 두 시간을 ms 단위로 계산합니다. 출력은 [파이썬 공식 문서의 `print` 형식](https://docs.python.org/3/library/functions.html#print)에 맞춰 손으로 계산한 예시입니다.
+파이썬 3이 설치된 내 PC의 Bash에서 두 시간을 ms 단위로 계산합니다. 아래 출력은 식을 계산한 결과입니다.
 
 ```console
 $ python3 -c 'wait = 4 * 100 - 150; print(wait, wait + 100)'
@@ -55,7 +55,7 @@ $ python3 -c 'wait = 4 * 100 - 150; print(wait, wait + 100)'
 
 100ms에 서버가 둘째 검색을 시작하면 대기열 한 칸이 빕니다. 150ms에 온 다섯째가 그 자리에 들어갑니다.
 
-같은 PC의 Bash에서 다섯째보다 앞서 받은 요청 수만 두 건으로 바꿔 다시 계산합니다. 출력은 파이썬 공식 문서의 `print` 형식을 따른 계산 예시입니다.
+같은 PC의 Bash에서 다섯째보다 앞서 받은 요청 수만 두 건으로 바꿔 다시 계산합니다.
 
 ```console
 $ python3 -c 'wait = 2 * 100 - 150; print(wait, wait + 100)'
@@ -91,6 +91,22 @@ foot: 앱이 포기해도 접수한 순서대로 끝까지 처리합니다. 대�
 
 과부하가 걸릴 때 일부 요청을 거절해 나머지를 제때 처리하는 방법을 **부하 차단(load shedding)**이라고 합니다.
 
+동시 실행 수와 대기열 한도는 서버 코드에서 검색을 맡기는 작업 풀에 정합니다. 자바라면 [`ThreadPoolExecutor`](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html)의 스레드 수와 대기열 크기가 그 자리입니다. 아래는 이 글의 서버처럼 한 건을 실행하고 한 건만 기다리게 한 설정입니다.
+
+```java
+var search = new ThreadPoolExecutor(
+    1, 1,                            // 동시에 실행할 검색은 한 건
+    0, TimeUnit.MILLISECONDS,
+    new ArrayBlockingQueue<>(1));    // 대기열은 한 칸
+try {
+    search.execute(task);
+} catch (RejectedExecutionException e) {
+    // 실행 중 한 건, 대기 한 건이 다 찼습니다. 503으로 응답합니다.
+}
+```
+
+스레드와 대기열이 모두 차면 기본 거절 정책 `AbortPolicy`가 `RejectedExecutionException`을 던집니다. 대기열을 `new LinkedBlockingQueue<>()`처럼 크기 없이 만들면 거절이 일어나지 않고, 앞 절의 무한 대기열이 됩니다.
+
 ## 어떤 요청부터 거절할까
 
 검색창에 ‘운동’까지 치면 아래에 ‘운동화’가 뜹니다. 이런 자동 완성 후보는 다음 글자를 치기 전에 보여 줘야 쓸모가 있습니다. 그래도 후보가 안 뜨면 사용자가 직접 끝까지 입력해 검색할 수 있습니다.
@@ -107,6 +123,28 @@ Google SRE 책은 자동 완성을 예로 들어 응답이 얼마나 급한지�
 
 시험 환경에서는 서버 수를 고정하고 요청을 보내는 순서와 간격도 그대로 둡니다. 대기열 한도만 바꿔 가며 거절한 건수와 **앱이 마감 전에 검색 결과를 받은 건수**를 셉니다. 오류를 빨리 돌려줘도 검색에 성공한 건수에는 넣지 않습니다.
 
+시험 도구가 요청마다 상태 코드와 응답 시간(ms)을 한 줄씩 남긴다고 해 봅니다. 내 PC의 Bash에서 빈 폴더에 대기열이 한 칸일 때의 다섯 줄을 적습니다. 거절에 걸리는 시간은 뺐으므로 503의 응답 시간은 0입니다.
+
+```bash
+work=$(mktemp -d) && cd "$work" &&
+printf '%s\n' '200 100' '200 200' '503 0' '503 0' '200 150' > queue1.txt
+```
+
+같은 폴더에서 250ms 안에 받은 200 응답과 503 응답을 셉니다. 출력은 위 다섯 줄로 계산한 결과입니다.
+
+```console
+$ awk '$1==200 && $2<=250 {ok++} $1==503 {no++} END {print ok+0, no+0}' queue1.txt
+3 2
+```
+
+세 명이 마감 전에 결과를 받았고 두 건을 거절했습니다. 대기 한도가 없을 때의 기록(`200 100`, `200 200`, `200 300`, `200 400`, `200 350`)으로 같은 명령을 실행하면 `2 0`이 나옵니다. 모두 받아도 제때 결과를 본 사람은 두 명뿐입니다.
+
 앞처럼 0ms에 네 건, 150ms에 한 건이 들어온다고 해 봅니다. 대기열이 없으면 서버는 첫째를 처리하는 동안 둘째부터 넷째까지 세 건을 거절합니다. 다섯째는 도착하자마자 검색을 시작해 100ms 만에 결과를 받습니다.
 
 다섯째는 대기열이 한 칸일 때보다 50ms 빨리 결과를 봅니다. 그런데 이번에는 첫째와 다섯째 두 명만 결과를 봅니다. 100ms를 기다려도 제때 결과를 받을 수 있었던 둘째까지 거절했기 때문입니다.
+
+시험 기록을 다 봤으면 내 PC의 같은 Bash에서 작업 폴더를 지웁니다.
+
+```bash
+cd / && rm -rf "$work"
+```

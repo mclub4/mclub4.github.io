@@ -4,14 +4,14 @@ description: "같은 이름을 조회해도 사람마다 다른 IP를 받는 이
 category: network
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "이전 IP는 보통 답을 받은 시점부터 TTL만큼 쓸 수 있고, 갱신에 실패하면 더 오래 쓰기도 합니다."
   - "각 권한 서버가 낮춘 TTL로 답하는지 확인한 뒤 원래 TTL만큼 기다렸다가 IP를 바꿉니다."
   - "앱이 옛 서버와 맺어 둔 연결은 DNS의 TTL이 끝나도 그대로 남을 수 있습니다."
 tags: [DNS, TTL, dig, A 레코드, 재귀 리졸버, NXDOMAIN]
 needs: [url-to-page]
-next: [coredns-ndots, l4-l7, k8s-2027-stack]
+next: [dns-cache-layers, coredns-ndots, l4-l7, k8s-2027-stack]
 sources:
   - { t: "Domain Name Sanity 4장, dig 연속 조회 예시", u: "https://books.thoughtbot.com/assets/domain-name-sanity.pdf#page=38" }
   - { t: "BIND 9 매뉴얼, dig로 서버 지정하기와 출력 옵션", u: "https://bind9.readthedocs.io/en/v9.20.32/manpages.html" }
@@ -137,6 +137,6 @@ example.com.    60    IN    A    192.0.2.20
 
 먼저 앱이 옛 서버에 **새로 연결하는지** 봅니다. 여기서는 앱이 HTTP/1.1로 서버에 직접 요청을 보냅니다. 같은 시간대에 앱이 옛 IP로 연 TCP 연결 수와 옛 서버가 이 앱에서 새로 받은 연결 수를 비교합니다.
 
-앱이 옛 IP로 연결을 열었고 옛 서버에도 새 연결이 잡혔다면 앱이 주소를 따로 저장하는지 확인합니다. 예를 들어 자바의 `InetAddress`는 이름으로 찾은 IP를 저장합니다.
+앱이 옛 IP로 연결을 열었고 옛 서버에도 새 연결이 잡혔다면 앱이 주소를 따로 저장하는지 확인합니다. 예를 들어 자바의 `InetAddress`는 이름으로 찾은 IP를 저장합니다. 이 캐시를 언제 어떤 순서로 비우는지는 [DNS 캐시가 겹친 글](/posts/dns-cache-layers/)에 있습니다.
 
 반대로 옛 서버로 가는 새 연결은 양쪽 기록에 없는데 이 앱의 요청은 계속 찍힐 수 있습니다. 이때는 이전부터 열려 있던 연결로 요청이 들어오는지 봅니다. 앱은 한 번 맺은 연결을 커넥션 풀에 모아 뒀다가 다시 쓰기도 합니다. 그 연결을 쓰면 주소를 다시 찾을 필요가 없습니다. 커넥션 풀에서 연결의 최대 수명을 확인합니다.

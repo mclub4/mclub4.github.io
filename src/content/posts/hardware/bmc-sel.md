@@ -36,9 +36,9 @@ $ LC_ALL=C ipmitool -I lanplus -H 192.0.2.10 -U app -Z sel elist last 2
   3a | 12/24/26 | 18:12:07 GMT | Watchdog2 OS Watchdog | Hard reset | Asserted
 ```
 
-`LC_ALL=C`는 날짜를 월/일/연도 순으로 표시합니다. `-Z`를 쓰면 시간대가 `GMT`로 나옵니다. [glibc](https://sourceware.org/git/?p=glibc.git;a=blob;f=time/tzset.c;hb=glibc-2.43#l599)가 UTC 시각에 이 이름을 붙이기 때문입니다.
+`LC_ALL=C`는 날짜를 월/일/연도 순으로 표시합니다. `-Z`를 쓰면 [glibc](https://sourceware.org/git/?p=glibc.git;a=blob;f=time/tzset.c;hb=glibc-2.43#l599)가 UTC에 붙이는 이름인 `GMT`가 나옵니다.
 
-UTC에 9시간을 더하면 12월 24일 18시 12분 7초는 한국 시각으로 12월 25일 3시 12분 7초입니다. 저널이 끊긴 지 9초 뒤입니다. 서울 시간대에서 `-Z`를 빼면 `03:12:07 KST`로 나옵니다.
+UTC에 9시간을 더하면 12월 24일 18시 12분 7초는 한국 시각으로 12월 25일 3시 12분 7초입니다. 저널이 끊긴 지 9초 뒤입니다.
 
 ```timeline
 title: 같은 새벽을 두 시계로 본 순서
@@ -54,9 +54,7 @@ events:
     tone: green
 ```
 
-BMC 시계 자체가 틀리면 이 계산도 소용이 없습니다. 관리용 컴퓨터에서 `-Z sel time get`과 `date -u`를 연달아 실행해 두 시계의 차이를 확인합니다.
-
-서버 관리 API인 Redfish를 지원한다면 Manager 리소스의 `DateTimeSource`도 확인합니다. [Redfish 스키마](https://github.com/DMTF/Redfish-Publications/blob/2026.2/json-schema/Manager.v1_25_0.json#L108-L129)에 따르면 `RTC`는 BMC 자체 시계를, `NTP`는 시간 서버를 쓴다는 뜻입니다.
+BMC 시계가 틀리면 이 계산도 소용없습니다. 관리용 컴퓨터에서 `-Z sel time get`과 `date -u`를 연달아 실행해 두 시계의 차이를 확인합니다.
 
 시각 대신 `Pre-Init`이 나오기도 합니다.
 
@@ -80,13 +78,13 @@ ipmitool은 시각 값이 0x20000000(536,870,912초, 약 17년)보다 작으면 
 | `Run-time critical stop` | OS Critical Stop | 커널 패닉 기록 | 다음 절의 `panic_op` |
 | `Log full` | Event Logging Disabled | 기록 공간이 가득 참 | `sel info` |
 
-온도와 전압처럼 기준값이 있는 기록은 끝에 `Reading 96 > Threshold 95 degrees C` 같은 측정값이 붙습니다. `Asserted`는 해당 상태의 시작을, `Deasserted`는 끝을 뜻합니다. 온도 기록에서 두 시각의 차이를 보면 과열이 얼마나 지속됐는지 알 수 있습니다. 메모리 오류는 [ECC 오류 글](/posts/ecc-events/)에서 다룹니다.
+온도와 전압처럼 기준값이 있는 기록은 끝에 `Reading 96 > Threshold 95 degrees C` 같은 측정값이 붙습니다. `Asserted`는 해당 상태의 시작을, `Deasserted`는 끝을 뜻합니다. 메모리 오류는 [ECC 오류 글](/posts/ecc-events/)에서 다룹니다.
 
 운영체제가 `reboot` 명령으로 스스로 재시작했다면 SEL에 아무 줄도 없을 수 있습니다. 그때는 저널에 종료 기록이 남아 있을 것입니다.
 
 ## watchdog은 언제 서버를 리셋할까요?
 
-BMC의 watchdog 타이머는 설정한 시간부터 0까지 거꾸로 셉니다. 운영체제는 주기적으로 신호를 보내 타이머를 처음 값으로 되돌립니다. 커널이 멈춰 신호가 끊기고 타이머가 0이 되면 BMC가 미리 정한 조치를 취합니다.
+BMC의 watchdog 타이머는 설정한 시간부터 0까지 거꾸로 셉니다. 운영체제는 주기적으로 신호를 보내 타이머를 처음 값으로 되돌립니다. 신호가 끊겨 0이 되면 BMC가 미리 정한 조치를 취합니다.
 
 ```seq
 title: watchdog이 서버를 리셋하기까지
@@ -103,7 +101,7 @@ msgs:
 
 Linux의 [ipmi_watchdog 드라이버](https://github.com/torvalds/linux/blob/v6.12/drivers/char/ipmi/ipmi_watchdog.c#L132-L144)를 기본 설정으로 쓰면 신호가 끊긴 지 10초 뒤에 BMC가 서버를 리셋합니다.
 
-systemd도 `RuntimeWatchdogSec=`를 설정하면 하드웨어 watchdog을 켭니다. 매뉴얼에 따르면 systemd는 설정한 시간의 절반 안에 한 번 이상 신호를 보냅니다. 그래서 커널이 살아 있어도 신호를 보내던 프로그램이 멈추면 같은 리셋이 일어납니다.
+systemd도 `RuntimeWatchdogSec=`를 설정하면 watchdog 장치(기본 `/dev/watchdog0`)를 켭니다. 매뉴얼에 따르면 systemd는 설정한 시간의 절반 안에 한 번 이상 신호를 보냅니다. 그래서 커널이 살아 있어도 systemd가 멈추면 리셋이 일어납니다. 이 장치가 IPMI watchdog이면 SEL에 같은 `Watchdog2` 기록이 남고, 칩셋 watchdog 같은 다른 드라이버라면 남지 않을 수 있습니다.
 
 관리용 컴퓨터에서 현재 설정을 확인합니다. [ipmitool 출력 코드](https://codeberg.org/IPMITool/ipmitool/src/tag/IPMITOOL_1_8_19/lib/ipmi_mc.c#L973-L998)에 맞춘 예시입니다.
 
@@ -148,13 +146,11 @@ Overflow         : true
 ...
 ```
 
-ipmitool은 기록당 16바이트로 사용률을 계산합니다. 512개가 8,192바이트를 차지하고 남은 공간이 0이라 사용률은 100%입니다. 마지막 기록은 11월 30일입니다.
+ipmitool은 기록당 16바이트로 사용률을 계산합니다. 512개가 8,192바이트를 차지하고 남은 공간이 0이라 100%입니다. 마지막 기록은 11월 30일입니다.
 
 `Overflow`가 `true`이면 공간이 부족해 BMC가 기록을 버렸다는 뜻입니다. 이때 ipmitool의 감시 프로그램 ipmievd는 SEL을 비울 때까지 새 기록이 남지 않는다고 경고합니다.
 
-어떤 기록을 버릴지는 장비마다 다릅니다. Redfish를 지원하면 `LogServices` 목록에서 LogService 리소스 경로를 찾아 정책을 확인합니다.
-
-관리용 컴퓨터에서 조회합니다. `bmc-ca.pem`은 BMC 인증서에 서명한 인증 기관(CA)의 인증서 파일입니다. 출력은 DMTF의 Redfish 2026.2 예제 데이터입니다.
+어떤 기록을 버릴지는 장비마다 다릅니다. 서버 관리 API인 Redfish를 지원하면 관리용 컴퓨터에서 SEL의 LogService 리소스를 조회해 정책을 봅니다. `bmc-ca.pem`은 BMC 인증서에 서명한 인증 기관(CA)의 인증서 파일입니다. 출력은 DMTF의 Redfish 2026.2 예제 데이터입니다.
 
 ```console
 $ BMC=https://192.0.2.10/redfish/v1
@@ -192,23 +188,30 @@ panels:
 > [!WARNING]
 > ipmitool 매뉴얼에 따르면 `sel clear`로 지운 기록은 복구할 수 없습니다. 원인을 다시 확인하려면 지우기 전에 기록을 보관해야 합니다.
 
-관리용 컴퓨터에서 새 작업 폴더를 만들고 두 형식으로 저장합니다.
+관리용 컴퓨터에서 새 작업 폴더를 만들고 두 형식으로 저장합니다. 앞 명령이 실패하면 다음 명령은 실행하지 않습니다.
 
-```console
-$ cd "$(mktemp -d)"
-$ ipmitool -I lanplus -H 192.0.2.11 -U app sel writeraw sel.raw
-...
-$ LC_ALL=C ipmitool -I lanplus -H 192.0.2.11 -U app -Z sel elist > sel-elist.txt
+```bash
+work=$(mktemp -d) && cd "$work" &&
+  ipmitool -I lanplus -H 192.0.2.11 -U app sel writeraw sel.raw &&
+  LC_ALL=C ipmitool -I lanplus -H 192.0.2.11 -U app -Z sel elist > sel-elist.txt
 ```
 
-`writeraw`는 BMC에서 받은 기록을 그대로 바이너리로 저장하면서 목록을 화면에 보여 줍니다. 나중에 `sel readraw sel.raw`로 다시 읽을 수 있습니다. `elist` 출력을 저장한 텍스트 파일에는 시각과 센서 이름도 있습니다.
+`writeraw`는 BMC에서 받은 기록을 바이너리 그대로 저장하고, 나중에 `sel readraw sel.raw`로 다시 읽습니다. 텍스트 파일에는 시각과 센서 이름이 남습니다.
 
-두 파일을 장애 기록 보관소로 옮긴 뒤 관리용 컴퓨터에서 SEL을 비웁니다.
+두 파일을 장애 기록 보관소로 옮긴 뒤 관리용 컴퓨터에서 SEL을 비웁니다. 몇 초 뒤 `sel info`를 다시 봅니다. 출력은 앞과 같은 [출력 코드](https://codeberg.org/IPMITool/ipmitool/src/tag/IPMITOOL_1_8_19/lib/ipmi_sel.c#L1539-L1595)에 맞춘 예시입니다.
 
 ```console
 $ ipmitool -I lanplus -H 192.0.2.11 -U app sel clear
 Clearing SEL.  Please allow a few seconds to erase.
 $ LC_ALL=C ipmitool -I lanplus -H 192.0.2.11 -U app -Z sel info
+SEL Information
+...
+Entries          : 0
+Free Space       : 8192 bytes
+Percent Used     : 0%
+...
+Overflow         : false
+...
 ```
 
-몇 초 뒤 `sel info`로 `Entries`가 줄고 `Overflow`가 `false`로 바뀌었는지 확인합니다. 이후에는 `Percent Used`를 모니터링해 ipmievd처럼 80%에서 알림을 받습니다.
+`Entries`가 0으로 줄고 `Overflow`가 `false`로 바뀌었습니다. BMC에 따라 비웠다는 기록([`Log area reset/cleared`](https://codeberg.org/IPMITool/ipmitool/src/tag/IPMITOOL_1_8_19/include/ipmitool/ipmi_sel.h#L366))이 남아 `Entries`가 1일 수도 있습니다. 이후에는 `Percent Used`를 모니터링해 ipmievd처럼 80%에서 알림을 받습니다.

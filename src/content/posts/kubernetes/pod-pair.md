@@ -4,14 +4,14 @@ description: "웹으로 받은 파일이 옆 컨테이너에서 보이지 않는
 category: kubernetes
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "웹 서버마다 원본 파일을 점검할 프로그램이 하나씩 필요하다면 둘을 한 파드에 넣습니다."
   - "한 파드에서 네트워크는 기본으로 공유하지만, 한쪽이 쓴 파일을 다른 쪽이 직접 읽으려면 같은 볼륨을 양쪽에 붙입니다."
   - "같은 설정으로 파드를 늘리면 두 컨테이너가 함께 늘어나므로, 한쪽만 늘려야 한다면 파드를 나눕니다."
 tags: [쿠버네티스, 파드, 컨테이너, emptyDir, volumeMounts, localhost]
 needs: [pod-unit]
-next: [init-order, downward-fields]
+next: [init-order, native-sidecar, downward-fields]
 sources:
   - { t: "쿠버네티스 v1.38, 파드의 네트워크와 복제", u: "https://kubernetes.io/docs/concepts/workloads/pods/" }
   - { t: "쿠버네티스 v1.38, 컨테이너의 파일 시스템과 볼륨", u: "https://kubernetes.io/docs/concepts/storage/volumes/" }
@@ -29,9 +29,8 @@ Docker로 컨테이너 두 개를 띄웁니다. 둘 다 [파이썬 이미지](ht
 `-v /site`로 새 저장 공간(볼륨)을 만들어 컨테이너의 `/site`에 붙입니다. `-w /site`는 그 폴더에서 프로그램을 시작하라는 뜻입니다. Docker를 켠 리눅스 PC의 새 Bash 창에서 빈 작업 폴더를 만들고 웹 서버를 띄웁니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-image=python:3.15.3-slim
+work=$(mktemp -d) && cd "$work" &&
+image=python:3.15.3-slim &&
 web=$(docker run --rm -d --hostname web-01 -v /site -w /site "$image" python -c '
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
@@ -39,7 +38,7 @@ from socket import gethostname
 
 Path("name.txt").write_text(gethostname())
 HTTPServer(("", 8000), SimpleHTTPRequestHandler).serve_forever()
-') || exit 1
+')
 ```
 
 `web`에는 웹 서버 컨테이너의 식별자가 들어갑니다. 파일에 쓸 이름은 `--hostname`으로 정한 `web-01`입니다. `/name.txt`를 요청하면 [웹 서버가 작업 폴더에서 파일을 읽어](https://docs.python.org/3.15/library/http.server.html#http.server.SimpleHTTPRequestHandler) 보내 줍니다.
@@ -100,9 +99,7 @@ $ pair_check --network "container:$web" --volumes-from "$web:ro"
 
 ## 파드에서는 볼륨 이름을 맞춥니다
 
-[같은 파드에서는 네트워크를 함께 씁니다](/posts/pod-unit/). 위 웹 서버에는 `localhost`로 접속할 수 있습니다. 이 예에서는 TCP를 씁니다. 두 프로그램이 먼저 연결을 맺고 데이터를 주고받는 방식입니다.
-
-8000번 포트로 연결을 받는 쪽은 웹 서버뿐입니다. 점검 프로그램도 같은 IP 주소의 같은 포트로 TCP 연결을 받으려 하면 [포트 공유 설정이 없는 한 충돌합니다](https://man7.org/linux/man-pages/man7/socket.7.html).
+[같은 파드에서는 네트워크를 함께 쓰므로](/posts/pod-unit/) 위 웹 서버에는 `localhost`로 접속할 수 있습니다. 포트도 함께 쓰므로, [포트 공유 설정이 없다면](https://man7.org/linux/man-pages/man7/socket.7.html) 두 컨테이너가 같은 포트로 TCP 연결을 받을 수 없습니다.
 
 최상위 폴더 `/`에서 시작하는 [루트 파일 시스템](/posts/container-is-a-process/)은 컨테이너마다 따로 있습니다. 볼륨을 컨테이너의 특정 폴더에 연결하는 일을 마운트라고 합니다.
 
@@ -179,9 +176,9 @@ spec:
 리눅스 컨테이너를 실행할 수 있는 실습용 클러스터와 `kubectl`이 필요합니다. 내 PC에서 `kubectl config current-context`로 접속 대상을 확인합니다. 실습용이 맞을 때만 같은 작업 폴더에서 설정을 검사하고 파드를 만듭니다.
 
 ```bash
-kubectl create --dry-run=server -f pair.yaml || exit 1
-kubectl create -f pair.yaml || exit 1
-kubectl wait --for=condition=Ready pod/web-01 --timeout=120s || exit 1
+kubectl create --dry-run=server -f pair.yaml &&
+kubectl create -f pair.yaml &&
+kubectl wait --for=condition=Ready pod/web-01 --timeout=120s
 ```
 
 `Ready`는 파드가 준비됐다는 뜻입니다. [`kubectl wait`는 기본으로 30초만 기다리므로](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_wait/) 처음 이미지를 받는 시간까지 생각해 `--timeout=120s`를 붙였습니다. 두 이름이 같은지는 같은 PC에서 `check`의 마지막 출력 한 줄로 확인합니다. 아래는 두 이름이 같을 때를 [`kubectl logs` 형식](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)에 맞춰 쓴 예시입니다.

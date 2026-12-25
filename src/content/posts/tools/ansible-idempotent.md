@@ -4,14 +4,14 @@ description: "같은 설정이 두 번 들어가는 이유를 살펴보고 Ansib
 category: tools
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "같은 작업을 몇 번 반복해도 한 번 했을 때와 결과가 같으면 멱등성이 있다고 합니다."
   - "Ansible의 copy 모듈로 전용 파일에 넣을 내용을 한 줄로 정하면 중복된 줄도 없어집니다."
   - "changed=0은 변경을 보고한 작업이 없다는 뜻이므로 설정을 적용한 뒤에는 Nginx 응답도 확인합니다."
 tags: [Ansible, 멱등성, 셸 스크립트, 플레이북, Nginx]
 needs: [first-commands]
-next: [terraform-state, reconcile-loop]
+next: [terraform-state, reconcile-loop, argo-cd-gitops]
 sources:
   - { t: "Ansible 플레이북과 멱등성", u: "https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_intro.html" }
   - { t: "Ansible apt 모듈과 서비스 자동 시작", u: "https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/apt_module.html" }
@@ -25,15 +25,13 @@ sources:
 내 PC에서 Bash로 빈 작업 폴더를 만들고 `setup.sh`를 씁니다. 폴더 생성이나 이동에 실패하면 멈춥니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-pwd
+work=$(mktemp -d) && cd "$work" && pwd &&
 cat > setup.sh <<'EOF'
 echo 'server_tokens off;' >> tokens.conf
 EOF
 ```
 
-내 PC에서 두 번 실행합니다. Bash와 `cat` 매뉴얼을 따른 예시입니다.
+내 PC에서 두 번 실행합니다. [bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)의 `>>` 설명대로 결과를 적은 예시입니다.
 
 ```console
 $ bash setup.sh
@@ -114,7 +112,7 @@ Ansible은 서버 설정을 자동으로 맞춰 주는 도구입니다. 패키�
 
 `started`로 지정하면 Nginx가 꺼져 있을 때만 켭니다.
 
-## 두 번째에도 네 작업을 다 확인합니다
+## 깨끗한 컨테이너에서 두 번 실행합니다
 
 데비안 12의 Nginx는 `http` 블록에서 `/etc/nginx/conf.d/*.conf`를 읽습니다. 기본 설정에 있는 `server_tokens off;`는 주석입니다.
 
@@ -145,7 +143,7 @@ localhost : ok=4    changed=0    ...
 
 `ok`는 성공한 작업 수이고 `changed`는 그중 변경을 보고한 작업 수입니다. 처음에는 설치, 파일 작성, 서비스 시작까지 세 작업이 상태를 바꿉니다. 그대로 다시 실행하면 **네 작업이 성공**하고 변경은 없습니다.
 
-컨테이너 안에서 `curl -I`로 응답의 부가 정보인 헤더를 봅니다. `curl` 매뉴얼과 Nginx 소스 코드를 따른 예시입니다.
+컨테이너 안에서 `curl -I`로 응답의 부가 정보인 헤더를 봅니다. Nginx 문서의 [`server_tokens` 설명](https://nginx.org/en/docs/http/ngx_http_core_module.html#server_tokens)을 따른 예시입니다.
 
 ```console
 $ curl -sSI http://localhost/ | grep -E '^(Server|X-Example):'
@@ -207,15 +205,16 @@ msgs:
   - { from: 핸들러, to: Nginx, t: 한 번만 재시작, tone: green }
 ```
 
-Ansible은 기본적으로 `nginx -t`가 실패하면 예약한 핸들러도 실행하지 않습니다. 이미 쓴 파일은 그대로 남습니다.
+Ansible은 기본적으로 `nginx -t`가 실패하면 예약한 핸들러도 실행하지 않습니다. 이미 쓴 파일은 그대로 남습니다. `web.yml`에서 틀린 내용을 고치면 그 파일이 다시 `changed`가 되어 재시작이 예약됩니다. 오류를 Ansible 밖에서 고쳤다면 두 파일 모두 `changed`가 아니어서 재시작이 예약되지 않습니다. 이때는 `curl`로 새 설정이 적용됐는지 확인합니다.
 
-컨테이너 안에서 `notify` 두 줄을 확인하고 처음 만든 스크립트로 중복을 만듭니다. Bash와 `grep`, `cat` 매뉴얼을 따른 예시입니다.
+컨테이너 안에서 `notify` 두 줄을 확인하고 처음 만든 스크립트로 중복을 만듭니다. `pwd`가 `/etc/nginx/conf.d`를 보여 주지 않으면 여기서 멈춥니다. Bash와 `grep`, `cat` 매뉴얼을 따른 예시입니다.
 
 ```console
 $ grep 'notify:' /work/web.yml
       notify: Nginx 재시작
       notify: Nginx 재시작
-$ cd /etc/nginx/conf.d || exit 1
+$ cd /etc/nginx/conf.d && pwd
+/etc/nginx/conf.d
 $ bash /work/setup.sh
 $ cat tokens.conf
 server_tokens off;

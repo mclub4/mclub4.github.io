@@ -4,7 +4,7 @@ description: "Bash에서 파일 이름을 변수에 담아 넘길 때 따옴표�
 category: linux
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - 'Bash 기본 설정에서 `cat $file`을 쓰면 셸이 변수 값을 공백, 탭, 줄바꿈에서 나눕니다.'
   - '그다음 셸은 `*.log` 같은 패턴에 맞는 파일이 있으면 그 이름들을 각각 인수로 넘깁니다.'
@@ -13,29 +13,34 @@ tags: [Bash, 셸 스크립트, 큰따옴표, 단어 분리, 파일 이름 확장
 needs: [first-commands]
 next: [pipes-redirect, jq-stream]
 sources:
-  - { t: "GNU Bash 매뉴얼 3.1.2 Quoting, 3.5 Shell Expansions", u: "https://www.gnu.org/software/bash/manual/bash.pdf" }
+  - { t: "GNU Bash 매뉴얼 3.5.7 Word Splitting", u: "https://www.gnu.org/software/bash/manual/html_node/Word-Splitting.html" }
+  - { t: "GNU Bash 매뉴얼 3.5.8 Filename Expansion", u: "https://www.gnu.org/software/bash/manual/html_node/Filename-Expansion.html" }
   - { t: "GNU Bash 매뉴얼 3.4.2 Special Parameters", u: "https://www.gnu.org/software/bash/manual/html_node/Special-Parameters.html" }
   - { t: "GNU Bash 매뉴얼 6.7 Arrays", u: "https://www.gnu.org/software/bash/manual/html_node/Arrays.html" }
   - { t: "bash(1) 매뉴얼, IFS 기본값", u: "https://man7.org/linux/man-pages/man1/bash.1.html" }
-  - { t: "GNU Coreutils 매뉴얼, cat", u: "https://www.gnu.org/software/coreutils/manual/html_node/cat-invocation.html" }
 ---
 
 웹 서버에서 하루 동안 오류가 몇 번 났는지 `web error.log`에 적어 둡니다. 어제는 세 번이라 파일에 숫자 3만 들어 있습니다. 그런데 스크립트로 읽어 보니 12와 5가 한 줄씩 나옵니다. 오류 메시지도 없습니다.
 
 ## 12와 5는 어디서 왔을까
 
-내 PC의 리눅스 터미널에서 Bash를 엽니다. Bash는 명령을 읽고 실행하는 셸입니다. `--norc`를 붙이면 Bash는 시작할 때 개인 설정 파일인 `~/.bashrc`를 읽지 않습니다. 이 파일에서 명령을 몇 줄까지 기록할지 정해 뒀어도 Bash는 그 설정을 무시합니다. 그러면 명령 기록 파일 `~/.bash_history`에서 오래된 줄이 지워질 수 있습니다. 이를 막으려면 `bash` 앞에 `HISTFILE=`을 붙입니다. 이렇게 시작한 Bash는 기록 파일을 읽지도 쓰지도 않습니다.
+내 PC의 리눅스 터미널에서 Bash를 엽니다. Bash는 명령을 읽고 실행하는 셸입니다. 실습용 Bash는 `HISTFILE= bash --norc`로 하나 더 띄웁니다. `--norc`는 개인 설정 파일 `~/.bashrc`를 읽지 않게 합니다. `HISTFILE=`을 붙이면 이 실습 명령이 내 명령 기록 파일을 지우거나 바꾸지 않습니다.
 
-새로 연 Bash에서 임시 폴더를 만들고 그 안으로 들어갑니다. 읽고 싶은 파일의 이름은 `file`이라는 변수에 저장합니다. 이 폴더에서 [`>`로 출력을 파일에 보내](/posts/pipes-redirect/) 파일 세 개에 서로 다른 숫자를 적습니다.
+```bash
+HISTFILE= bash --norc
+```
+
+새로 연 Bash에서 임시 폴더를 만들고 그 안으로 들어갑니다. 여기서 오류가 나면 다음 명령을 실행하지 않고 멈춥니다. 읽고 싶은 파일의 이름은 `file`이라는 변수에 저장합니다. 이 폴더에서 [`>`로 출력을 파일에 보내](/posts/pipes-redirect/) 파일 세 개에 서로 다른 숫자를 적습니다.
+
+```bash
+work=$(mktemp -d /tmp/XXXXXXXXXX) && cd "$work" &&
+  file='web error.log' &&
+  printf '3\n' >"$file" &&
+  printf '12\n' >web &&
+  printf '5\n' >error.log
+```
 
 ```console
-$ HISTFILE= bash --norc
-$ work=$(mktemp -d /tmp/XXXXXXXXXX) || exit 1
-$ cd "$work" || exit 1
-$ file='web error.log'
-$ printf '3\n' >"$file"
-$ printf '12\n' >web
-$ printf '5\n' >error.log
 $ cat $file
 12
 5
@@ -178,3 +183,5 @@ $ cat "${files[@]}"
 ```
 
 `"${files[@]}"`는 배열에 담아 둔 값을 하나씩 인수로 넘깁니다. 앞서 `show` 안에 쓴 `"$@"`은 함수가 받은 인수를 하나씩 꺼냅니다. 첫 번째 이름은 공백까지 포함해 `web error.log`입니다. 그래서 `cat`도 이 파일에 적힌 3을 먼저 읽고 `error.log`에 적힌 5를 읽습니다.
+
+실습을 마치면 같은 Bash에서 `cd ~ && rm -r -- "$work"`로 작업 폴더를 지우고 `exit`로 실습용 Bash를 닫습니다.

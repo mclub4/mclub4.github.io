@@ -47,7 +47,7 @@ spec:
             matchLabels: {app: web}
       containers:
         - name: web
-          image: nginx
+          image: nginx:1.30.9
 ```
 
 `topologySpreadConstraints`는 파드를 어떻게 나눠 배치할지 정하는 분산 규칙입니다. 여기서는 `kubernetes.io/hostname` 값이 같은 노드를 한 그룹(도메인)으로 묶습니다. 이 값은 노드마다 다르므로 노드 한 대가 곧 하나의 도메인입니다.
@@ -69,7 +69,7 @@ Events:
   constraints. preemption: ...
 ```
 
-`0/3 nodes are available`은 세 대 중 새 파드를 배치할 수 있는 노드가 한 대도 없다는 뜻입니다. 한 대는 taint 때문에 후보에서 빠졌습니다. taint는 파드 배치를 제한하려고 노드에 붙이는 표시입니다. 나머지 두 대는 분산 규칙을 충족하지 못했습니다. [Filter 글](/posts/scheduler-filter-score/)에서는 이 메시지에서 사유별로 노드 수를 읽는 법을 설명합니다.
+`0/3 nodes are available`은 배치할 수 있는 노드가 한 대도 없다는 뜻입니다. 한 대는 파드 배치를 제한하려고 노드에 붙이는 표시인 taint 때문에, 나머지 두 대는 분산 규칙 때문에 빠졌습니다. [Filter 글](/posts/scheduler-filter-score/)에서는 이 메시지에서 사유별로 노드 수를 읽는 법을 설명합니다.
 
 자리가 넉넉한 두 노드가 분산 규칙에서 떨어진 이유를 찾아야 합니다.
 
@@ -88,7 +88,7 @@ Unschedulable:      false
 
 두 taint 모두 키는 `node.kubernetes.io/unreachable`이지만 효과가 다릅니다. `NoSchedule`은 새 파드를 배치하지 못하게 막습니다. `NoExecute`는 이미 실행 중인 파드도 내보냅니다. 파드 설정의 toleration에는 어떤 taint를 허용할지 적습니다.
 
-각 노드의 kubelet은 노드 상태를 보고하고 리스(lease)를 갱신해 작동 중임을 알립니다. `kube-controller-manager`의 노드 컨트롤러는 이 두 신호를 확인합니다. 두 신호가 모두 50초 동안 끊기면 노드의 `Ready` 조건을 `Unknown`으로 바꾸고 두 taint를 붙입니다. 50초는 v1.38에서 `--node-monitor-grace-period`의 기본값입니다.
+각 노드의 kubelet은 노드 상태 보고와 리스(lease) 갱신으로 작동 중임을 알립니다. `kube-controller-manager`의 노드 컨트롤러는 두 신호가 모두 50초 동안 끊기면 노드의 `Ready` 조건을 `Unknown`으로 바꾸고 두 taint를 붙입니다. 50초는 v1.38에서 `--node-monitor-grace-period`의 기본값입니다.
 
 API 서버의 `DefaultTolerationSeconds` 승인 플러그인은 파드마다 기본 toleration을 추가합니다. 이 설정 덕분에 웹 파드는 `unreachable:NoExecute`가 붙어도 300초 동안 노드에 남을 수 있습니다. 300초가 지나면 쿠버네티스가 웹 파드 삭제를 요청합니다.
 
@@ -124,7 +124,7 @@ foot: 50초는 마지막 lease 갱신부터 세고 노드 점검은 5초마다 �
 
 `worker-01`과 `worker-02` 중 어디에 새 파드를 배치해도 차이가 2라서 허용치인 1을 넘습니다. `worker-03`은 차이가 1이지만 taint 검사에서 후보에서 빠집니다. 스케줄러는 분산 규칙보다 taint를 먼저 검사합니다. 새 파드의 기본 toleration은 두 taint 중 `NoExecute`만 허용합니다. **파드를 놓을 수는 없는데 개수를 셀 때는 남아 있습니다.**
 
-`worker-03`이 복구되면 kubelet이 기존 파드를 지웁니다. taint가 사라지면 스케줄러는 새 파드를 `worker-03`에 배치합니다. 노드 객체를 삭제해도 해당 도메인이 계산에서 빠져 새 파드를 배치할 수 있습니다.
+`worker-03`이 복구되면 kubelet이 기존 파드를 지웁니다. taint가 사라지면 스케줄러는 새 파드를 `worker-03`에 배치합니다. 노드 객체를 삭제해도 해당 도메인이 계산에서 빠집니다. 다만 그 노드의 파드 객체도 [정리되므로](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/#pod-garbage-collection) 노드가 정말 돌아오지 않을 때만 지웁니다.
 
 ## drain으로 노드를 비워도 새 파드가 대기합니다
 
@@ -174,19 +174,18 @@ foot: 두 경우 모두 Ignore에서는 worker-03을 0개인 자리로 셉니다
 
 `Ignore`를 그대로 쓰면 멈춘 노드 외에 taint가 붙은 다른 노드도 최솟값에 영향을 줍니다. 예를 들어 일반 파드를 받지 않는 컨트롤 플레인 노드도 웹 파드가 0개인 노드로 계산에 들어갑니다.
 
-노드 선택 조건을 분산 계산에 반영할지 정하는 `nodeAffinityPolicy`의 기본값은 `Honor`입니다. [KEP-3094](https://github.com/kubernetes/enhancements/blob/f14d7a29aef265cbe175e3fc7108366015163004/keps/sig-scheduling/3094-pod-topology-spread-considering-taints/README.md)는 두 설정의 기본값이 다른 이유를 설명합니다. 두 설정이 생기기 전부터 스케줄러는 노드 선택 조건을 계산에 반영했지만 taint는 무시했습니다. 기존 동작을 유지하려고 기본값을 다르게 정했습니다.
-
-두 설정은 v1.25에서 알파 기능으로 처음 나왔습니다. v1.26에서 베타 단계로 넘어가면서 기본으로 켜졌고, v1.33에서 정식 기능이 됐습니다.
+노드 선택 조건을 분산 계산에 반영할지 정하는 `nodeAffinityPolicy`의 기본값은 `Honor`입니다. [KEP-3094](https://github.com/kubernetes/enhancements/blob/f14d7a29aef265cbe175e3fc7108366015163004/keps/sig-scheduling/3094-pod-topology-spread-considering-taints/README.md)에 따르면 예전 스케줄러는 노드 선택 조건만 반영하고 taint는 무시했고, 그 동작을 유지하려고 기본값을 다르게 정했습니다. 두 설정은 v1.25 알파, v1.26 베타(기본으로 켜짐)를 거쳐 v1.33에서 정식 기능이 됐습니다.
 
 ## 시험 클러스터에서 drain으로 확인합니다
 
 `Honor`를 추가하면 파드 템플릿이 바뀌어 디플로이먼트가 기존 웹 파드를 새 파드로 교체합니다. 운영 클러스터에서는 배포 시간에 맞춰 적용합니다.
 
-내 PC에서 수정한 `web.yaml`이 있는 폴더로 이동합니다. 시험 클러스터에 설정을 적용하고 파드 교체가 끝날 때까지 기다립니다.
+내 PC의 Bash에서 `kubectl config current-context`로 시험 클러스터인지 확인합니다. 빈 작업 폴더(`work=$(mktemp -d) && cd "$work"`)에 앞의 디플로이먼트 설정을 `web.yaml`로 저장하고, 분산 규칙에 `nodeTaintsPolicy: Honor`를 넣습니다. 적용해 교체가 끝나면 웹 파드가 노드마다 하나씩 있는지 `NODE` 칸을 봅니다.
 
 ```bash
 kubectl apply -f web.yaml
 kubectl rollout status deployment/web
+kubectl get pods -l app=web -o wide
 ```
 
 같은 PC에서 시험 클러스터의 `worker-03`을 비웁니다. 아래는 kubectl v1.38.0 소스의 출력 형식을 따른 예시입니다. 파드 이름은 줄여서 표시했습니다.
@@ -207,9 +206,9 @@ $ kubectl get pods -l app=web --field-selector=status.phase=Pending
 No resources found in default namespace.
 ```
 
-`No resources found`는 기본 네임스페이스에 `Pending` 상태인 웹 파드가 없다는 뜻입니다. 노드 컨트롤러가 taint를 붙이기 전에 스케줄러가 배치를 시도하면 새 파드가 잠시 대기할 수 있습니다. taint가 붙으면 스케줄러가 배치를 다시 시도합니다.
+기본 네임스페이스에 `Pending`인 웹 파드가 없다는 뜻입니다. 노드 컨트롤러가 taint를 붙이기 전에 배치를 시도하면 새 파드가 잠시 대기할 수 있지만, taint가 붙으면 스케줄러가 다시 시도합니다.
 
-확인을 마치면 내 PC에서 `kubectl uncordon worker-03`을 실행해 노드가 다시 새 파드를 받을 수 있게 합니다.
+확인을 마치면 내 PC에서 `kubectl uncordon worker-03`으로 노드가 다시 새 파드를 받게 합니다. `Honor`를 되돌리려면 그 줄을 지운 `web.yaml`을 다시 적용합니다.
 
 > [!WARNING]
 > `worker-03`이 돌아와도 이미 실행 중인 파드는 자동으로 옮겨 가지 않습니다. 웹 파드는 한 노드에 2개, 다른 노드에 1개가 그대로 남습니다.

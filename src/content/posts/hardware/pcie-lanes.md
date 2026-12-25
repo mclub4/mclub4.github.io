@@ -4,7 +4,7 @@ description: "NVMe SSD를 꽂은 뒤 그래픽카드가 x16에서 x8로 바뀌�
 category: hardware
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "일부 메인보드는 특정 SSD 슬롯을 쓰면 그래픽카드에 연결할 PCIe 레인을 16개에서 8개로 줄입니다."
   - "레인당 속도가 같으면 x8의 이론 대역폭은 x16의 절반입니다."
@@ -28,15 +28,15 @@ CPU와 그래픽카드가 데이터를 주고받을 때 쓰는 연결 방식이 
 
 pciutils가 설치된 리눅스 PC에서 `lspci`로 장치 목록을 봅니다. `VGA`나 `3D controller`가 적힌 줄에서 꽂아 둔 그래픽카드를 찾습니다. 줄 맨 앞의 주소를 아래 예시의 `01:00.0` 자리에 넣습니다.
 
-그래픽카드에서 계산을 맡는 칩을 GPU라고 합니다. [GPU가 쉴 때는 연결 속도나 폭이 줄기도 합니다](https://docs.nvidia.com/deploy/nvidia-smi/). 그래서 GPU로 데이터를 복사하는 동안 같은 PC의 다른 터미널에서 확인합니다. 아래는 pciutils 3.7.0 소스 코드의 출력 형식에 맞춘 예입니다.
+그래픽카드에서 계산을 맡는 칩을 GPU라고 합니다. [GPU가 쉴 때는 연결 속도나 폭이 줄기도 합니다](https://docs.nvidia.com/deploy/nvidia-smi/). 그래서 GPU로 데이터를 복사하는 동안 같은 PC의 다른 터미널에서 확인합니다. 아래는 [pciutils 3.15.0 소스 코드](https://github.com/pciutils/pciutils/blob/v3.15.0/ls-caps.c#L778-L788)의 출력 형식에 맞춘 예입니다.
 
 ```console
 $ sudo lspci -s 01:00.0 -vv | grep -E 'LnkCap:|LnkSta:'
 LnkCap: Port #0, Speed 32GT/s, Width x16, ...
-LnkSta: Speed 32GT/s (ok), Width x8 (downgraded)
+LnkSta: Speed 32GT/s, Width x8 (downgraded)
 ```
 
-두 줄에서 **Width**를 견줘 봅니다. 위쪽 `LnkCap`을 보면 카드가 지원하는 최대 폭은 x16입니다. 아래쪽 `LnkSta`의 `Width x8`은 지금 레인을 8개만 쓴다는 뜻입니다. pciutils 3.8.0부터는 [속도나 폭이 최댓값과 같을 때 `(ok)`를 붙이지 않습니다](https://github.com/pciutils/pciutils/blob/v3.15.0/ls-caps.c#L778-L788).
+두 줄에서 **Width**를 견줘 봅니다. 위쪽 `LnkCap`을 보면 카드가 지원하는 최대 폭은 x16입니다. 아래쪽 `LnkSta`의 `Width x8`은 지금 레인을 8개만 쓴다는 뜻입니다. 최댓값보다 낮으면 `(downgraded)`가 붙고, 같으면 아무 표시가 없습니다. pciutils 3.7.0 이하에서는 같을 때 `(ok)`가 붙습니다.
 
 옆에 있는 `Speed`는 레인 하나의 전송 속도입니다. GT/s는 초당 전송 횟수를 10억 단위로 적은 값입니다. 두 줄 모두 PCIe 5.0의 최고 속도인 `32GT/s`입니다. 한 방향으로 초당 320억 번, 한 번에 1비트씩 보냅니다.
 
@@ -67,7 +67,7 @@ root:
 
 SSD가 두 번째 묶음에서 레인 4개만 써도 첫 번째 묶음은 그대로 8개입니다. 남은 4개를 그래픽카드에 보태서 x12로 쓸 수는 없습니다. SSD가 놀고 있어도 마찬가지입니다.
 
-칩셋은 여러 장치를 모아 CPU에 연결하는 칩입니다. 칩셋에 붙은 슬롯 세 곳에 NVMe SSD를 꽂으면 각각 최대 4개 레인을 씁니다. 세 곳에서 동시에 데이터를 읽으면 칩셋에서 CPU까지는 같은 통로를 나눠 씁니다.
+칩셋은 여러 장치를 모아 CPU에 연결하는 칩입니다. 칩셋에 붙은 슬롯 세 곳에 NVMe SSD를 꽂으면 각각 최대 4개 레인을 씁니다. 세 곳에서 동시에 데이터를 읽으면 칩셋에서 CPU까지는 같은 통로를 나눠 씁니다. [Intel Z790 사양](https://www.intel.com/content/www/us/en/products/sku/229721/intel-z790-chipset/specifications.html)에서 이 통로(DMI 4.0)는 8레인이라, PCIe 4.0 x4 SSD 세 개가 쓰는 12레인보다 좁습니다.
 
 ## SSD를 옮기면 복사도 빨라질까
 
@@ -75,7 +75,14 @@ SSD가 두 번째 묶음에서 레인 4개만 써도 첫 번째 묶음은 그대
 
 CUDA를 지원하는 NVIDIA 그래픽카드 한 장을 쓰는 리눅스 PC를 예로 듭니다. 이 PC에 호환되는 드라이버와 CUDA Toolkit을 설치합니다. `nvcc`가 있는 폴더를 `PATH`에 넣습니다. [nvbandwidth 빌드 안내](https://github.com/NVIDIA/nvbandwidth#build)에 맞춰 C++ 컴파일러와 CMake, Make도 준비합니다.
 
-이 PC의 빈 폴더에 nvbandwidth 소스 압축을 풉니다. `CMakeLists.txt`가 있는 폴더에서 `cmake .`과 `make`를 차례로 실행합니다.
+이 PC에서 빈 작업 폴더를 만들고 [nvbandwidth 저장소](https://github.com/NVIDIA/nvbandwidth)의 v1.0.0 태그를 받아 빌드합니다. 단계가 실패하면 거기서 멈춥니다.
+
+```bash
+work=$(mktemp -d) && cd "$work" &&
+git clone --branch v1.0.0 --depth 1 https://github.com/NVIDIA/nvbandwidth.git &&
+cd nvbandwidth &&
+cmake . && make
+```
 
 이 PC에서 다른 GPU 작업이 끝나면 같은 폴더에서 512MiB씩 복사합니다. 아래는 NVIDIA 공식 문서에 나온 다른 장비의 출력에서 첫 번째 GPU 열만 남긴 예입니다.
 
@@ -97,15 +104,15 @@ memcpy CE CPU(row) -> GPU(column) bandwidth (GB/s)
 >
 > `M.2_2`가 비어 있고 규격이 맞으면 중요한 데이터를 백업하고 PC를 종료합니다. 전원 코드를 뽑은 뒤 [보드 설명서의 장착 순서](https://dlcdnets.asus.com/pub/ASUS/mb/LGA1700/ROG_STRIX_Z790-E_GAMING_WIFI_II/E22929_ROG_STRIX_Z790-E_GAMING_WIFI_II_EM_V3_WEB.pdf#page=40)에 따라 SSD를 `M.2_2`로 옮겨 `M.2_1`을 비웁니다.
 
-PC를 켠 뒤 `lspci`로 그래픽카드 주소를 다시 확인합니다. 이 PC에서 nvbandwidth를 만든 폴더로 돌아가 같은 복사 명령을 실행합니다. 복사 중에 다른 터미널에서 그래픽카드의 연결 상태를 봅니다. 아래는 [AMD 공식 문서](https://instinct.docs.amd.com/projects/cluster-documentation/latest/how-to/single-node-config.html)에 나온 다른 장비의 x16 출력과 예시용 주소를 쓴 명령입니다.
+PC를 켠 뒤 `lspci`로 그래픽카드 주소를 다시 확인합니다. 이 PC에서 nvbandwidth를 만든 폴더로 돌아가 같은 복사 명령을 실행합니다. 복사 중에 다른 터미널에서 그래픽카드의 연결 상태를 봅니다. 아래는 [AMD 공식 문서](https://instinct.docs.amd.com/projects/cluster-documentation/latest/how-to/single-node-config.html)에 나온 다른 장비의 x16 출력을 앞과 같은 pciutils 3.15.0 형식으로 적은 것입니다.
 
 ```console
 $ sudo lspci -s 01:00.0 -vv | grep -E 'LnkCap:|LnkSta:'
 LnkCap: Port #0, Speed 32GT/s, Width x16, ...
-LnkSta: Speed 32GT/s (ok), Width x16 (ok)
+LnkSta: Speed 32GT/s, Width x16
 ```
 
-`Speed`가 같고 `Width`가 x8에서 x16으로 돌아왔다면 두 번의 복사 속도를 비교합니다. GB/s가 그대로라면 레인 부족이 원인이라고 단정하기 어렵습니다. 복사 속도가 올랐다면 같은 영상도 다시 복사해 시간을 잽니다. 메모리 간 복사만 빨라졌다면 SSD에서 영상을 읽는 시간도 따로 재 봅니다.
+`Speed`가 같고 `Width`가 x8에서 x16으로 돌아왔다면 두 번의 복사 속도를 비교합니다. GB/s가 그대로라면 레인 부족이 원인이라고 단정하기 어렵습니다. 복사 속도가 올랐다면 같은 영상도 다시 복사해 시간을 잽니다. 메모리 간 복사만 빨라졌다면 SSD에서 영상을 읽는 시간도 따로 재 봅니다. 측정을 마치면 `cd / && rm -rf "$work"`로 빌드한 작업 폴더를 지웁니다.
 
 ## 100Gbps 랜카드는 어디에 꽂을까
 

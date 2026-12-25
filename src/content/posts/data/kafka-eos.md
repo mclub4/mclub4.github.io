@@ -4,7 +4,7 @@ description: "집계 토픽에 한 건을 쓴 직후 프로그램이 멈췄습�
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "같은 Kafka 클러스터에서 집계 결과와 주문을 읽는 그룹의 다음 오프셋을 한 트랜잭션으로 커밋합니다."
   - "첫 시도를 취소하고 같은 주문을 다시 처리해 커밋하면, 집계 토픽을 `read_committed`로 읽을 때 두 번째 결과만 보입니다."
@@ -68,13 +68,17 @@ Kafka는 그룹의 오프셋도 내부 토픽에 레코드로 씁니다. 그래�
 
 ```seq
 title: 식빵 주문을 읽고 집계를 확정하기까지
-desc: 그룹이 저장한 위치는 0입니다. 두 번째 시도에서는 0번부터 다시 읽고 끝까지 진행합니다.
+desc: 그룹이 저장한 위치는 0입니다. 첫 시도는 send() 뒤에 멈추고, 재시작한 두 번째 시도가 끝까지 진행합니다.
 actors: [집계 프로그램, Kafka]
 msgs:
   - { from: Kafka, to: 집계 프로그램, t: "poll()로 주문 0번 수신" }
   - { note: "beginTransaction()", at: 집계 프로그램, tone: blue }
   - { from: 집계 프로그램, to: Kafka, t: "send()", d: 집계 토픽에 식빵 한 봉지 추가 }
-  - { note: 첫 시도는 여기서 종료, tone: red }
+  - { note: 첫 시도는 여기서 멈춤, tone: red }
+  - { gap: "재시작. initTransactions()가 첫 트랜잭션을 취소" }
+  - { from: Kafka, to: 집계 프로그램, t: "poll()로 주문 0번 다시 수신" }
+  - { note: "beginTransaction()", at: 집계 프로그램, tone: blue }
+  - { from: 집계 프로그램, to: Kafka, t: "send()", d: 식빵 한 봉지를 다시 추가 }
   - { from: 집계 프로그램, to: Kafka, t: "sendOffsetsToTransaction()", d: 주문 파티션의 다음 위치 1과 그룹 정보 }
   - { from: Kafka, to: 집계 프로그램, t: 오프셋 접수, d: 아직 커밋 전, dash: true }
   - { from: 집계 프로그램, to: Kafka, t: "commitTransaction()" }
@@ -83,9 +87,33 @@ msgs:
 
 프로듀서는 `sendOffsetsToTransaction()`으로 그룹의 다음 위치를 트랜잭션에 넣습니다. 그림에서는 0번 한 건만 읽었고 바로 뒤에 1번이 있습니다. 그래서 다음 오프셋은 `0 + 1 = 1`입니다. 그룹 정보는 주문을 읽은 컨슈머의 `groupMetadata()`에서 가져옵니다.
 
-오프셋은 중간에 번호가 빌 수도 있습니다. Kafka 4.0부터는 `poll()`의 반환값에 [`nextOffsets()`](https://kafka.apache.org/40/javadoc/org/apache/kafka/clients/consumer/ConsumerRecords.html) 메서드가 있습니다. 받은 레코드를 [빠짐없이 처리했다면](/posts/kafka-commit-gap/) 이 메서드가 돌려주는 파티션별 다음 위치를 씁니다.
+오프셋은 중간에 번호가 빌 수도 있습니다. Kafka 4.0부터는 `poll()`의 반환값에 [`nextOffsets()`](https://kafka.apache.org/44/javadoc/org/apache/kafka/clients/consumer/ConsumerRecords.html) 메서드가 있습니다. 받은 레코드를 [빠짐없이 처리했다면](/posts/kafka-commit-gap/) 이 메서드가 돌려주는 파티션별 다음 위치를 씁니다.
 
 `sendOffsetsToTransaction()`이 성공해도 그룹이 커밋한 위치는 아직 0입니다. 마지막에 프로듀서가 `commitTransaction()`으로 트랜잭션을 커밋해야 1이 됩니다.
+
+집계 프로그램의 반복문은 아래와 같습니다. 예외를 나누는 방식은 [`KafkaProducer` Javadoc](https://kafka.apache.org/44/javadoc/org/apache/kafka/clients/producer/KafkaProducer.html)의 예를 따랐습니다. `resetToCommitted()`는 아래 절에서 봅니다.
+
+```java
+producer.initTransactions();
+while (running) {
+    ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(100));
+    if (records.isEmpty()) continue;
+    try {
+        producer.beginTransaction();
+        for (ConsumerRecord<String, String> r : records) {
+            producer.send(new ProducerRecord<>("sales", r.value(), "1"));
+        }
+        producer.sendOffsetsToTransaction(records.nextOffsets(), consumer.groupMetadata());
+        producer.commitTransaction();
+    } catch (ProducerFencedException | OutOfOrderSequenceException | AuthorizationException e) {
+        producer.close();  // 복구할 수 없으므로 프로그램을 끝냅니다
+        break;
+    } catch (KafkaException e) {
+        producer.abortTransaction();
+        resetToCommitted(consumer);
+    }
+}
+```
 
 ## 취소하면 주문 0번을 다시 받을까
 
@@ -95,16 +123,20 @@ msgs:
 
 이번에는 프로그램이 멈추지 않고 오류를 처리하면서 직접 트랜잭션을 취소합니다. 컨슈머는 `poll()`로 0번을 받자마자 읽기 위치를 1로 옮겼습니다. 프로듀서가 `abortTransaction()`을 호출해도 **그룹이 저장한 위치는 0이고 실행 중인 컨슈머의 위치는 1입니다.**
 
-브라우저에서 Kafka 4.4.0의 [통합 테스트 소스](https://raw.githubusercontent.com/apache/kafka/4.4.0/storage/src/test/java/org/apache/kafka/tiered/storage/integration/TransactionsTestHelper.java)를 엽니다. 새 폴더에 `TransactionsTestHelper.java`라는 이름으로 저장합니다. 내 리눅스 PC에서 방금 만든 폴더로 이동합니다. `testSendOffsetsWithGroupMetadata` 메서드에서 트랜잭션을 취소하고 읽기 위치를 되돌리는 두 줄을 찾습니다. 아래는 테스트 소스에서 해당 줄을 뽑은 예시입니다.
+Kafka 4.4.0의 통합 테스트 `testSendOffsetsWithGroupMetadata`도 [`abortTransaction()` 다음 줄](https://github.com/apache/kafka/blob/4.4.0/storage/src/test/java/org/apache/kafka/tiered/storage/integration/TransactionsTestHelper.java#L268-L270)에 읽기 위치를 되돌립니다. 위 반복문의 `resetToCommitted()`는 이 테스트의 [`resetToCommittedPositions`](https://github.com/apache/kafka/blob/4.4.0/storage/src/test/java/org/apache/kafka/tiered/storage/integration/TransactionsTestHelper.java#L1159-L1169)와 같은 일을 합니다.
 
-```console
-$ sed -n '/void testSendOffsetsWithGroupMetadata(/,/^    }/p' \
-  TransactionsTestHelper.java | grep -E 'abortTransaction|resetToCommittedPositions'
-                        producer.abortTransaction();
-                        resetToCommittedPositions(consumer);
+```java
+static void resetToCommitted(Consumer<?, ?> consumer) {
+    var committed = consumer.committed(consumer.assignment());
+    for (var tp : consumer.assignment()) {
+        var om = committed.get(tp);
+        if (om != null) consumer.seek(tp, om.offset());
+        else consumer.seekToBeginning(List.of(tp));
+    }
+}
 ```
 
-둘째 줄의 [테스트용 메서드](https://github.com/apache/kafka/blob/4.4.0/storage/src/test/java/org/apache/kafka/tiered/storage/integration/TransactionsTestHelper.java#L1159-L1169)는 그룹이 커밋한 위치를 조회합니다. 커밋한 위치가 있으면 `seek()`로 컨슈머의 읽기 위치를 그곳으로 되돌립니다. 식빵 주문이라면 1에서 0으로 돌아갑니다. 이 단계를 빠뜨리고 다음 주문까지 처리해 커밋하면 0번은 집계에서 빠집니다.
+그룹이 커밋한 위치를 조회하고, 있으면 `seek()`로 컨슈머의 읽기 위치를 그곳으로 되돌립니다. 식빵 주문이라면 1에서 0으로 돌아갑니다. 이 단계를 빠뜨리고 다음 주문까지 처리해 커밋하면 0번은 집계에서 빠집니다.
 
 이 테스트는 서로 다른 레코드 500건을 다른 토픽으로 복사하면서 커밋과 취소를 번갈아 합니다. 마지막에 확정된 결과가 500건인지 확인합니다. 중복을 빼고 세어도 500건인지 한 번 더 확인합니다. 한 건이 빠지고 다른 한 건이 두 번 들어가도 총건수는 같기 때문입니다.
 
@@ -114,7 +146,7 @@ $ sed -n '/void testSendOffsetsWithGroupMetadata(/,/^    }/p' \
 
 한 파티션을 한 프로그램만 맡아 순서대로 처리한다면 다음 읽기 위치를 DB에 함께 저장할 수 있습니다. Kafka의 자동 커밋은 끄고, DB에 그룹과 토픽, 파티션별로 다음 위치를 적습니다. 판매량을 늘리는 작업과 위치를 옮기는 작업을 **같은 DB 트랜잭션**에 넣습니다.
 
-파티션을 배정받을 때마다 DB에서 위치를 읽고 컨슈머의 `seek()`에 넘깁니다. 식빵 판매량과 다음 위치가 모두 0이었다면 재시작할 때 두 값은 아래처럼 짝을 이룹니다.
+파티션을 배정받을 때마다 `ConsumerRebalanceListener.onPartitionsAssigned()`에서 DB의 위치를 읽고 컨슈머의 `seek()`에 넘깁니다. 식빵 판매량과 다음 위치가 모두 0이었다면 재시작할 때 두 값은 아래처럼 짝을 이룹니다.
 
 | 판매량과 위치를 한 DB 트랜잭션에 쓴 결과 | DB에 남은 판매량 | DB에 저장한 다음 위치 |
 | --- | --- | --- |

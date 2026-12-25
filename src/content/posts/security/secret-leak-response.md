@@ -11,7 +11,7 @@ tldr:
   - "개인정보처럼 바꿀 수 없는 값만 git filter-repo로 기록에서 지웁니다. GitHub 지원팀에는 남은 PR 참조와 캐시를 지워 달라고 요청합니다."
 tags: [비밀값 유출, git filter-repo, 비밀값 검사, 푸시 보호, 키 교체]
 needs: [git-is-snapshots]
-next: [vault-dynamic-secrets]
+next: [vault-dynamic-secrets, fake-recruiter]
 sources:
   - { t: "GitHub 문서: 저장소에서 민감한 데이터 지우기", u: "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository" }
   - { t: "GitHub 문서: 푸시 보호", u: "https://docs.github.com/en/code-security/concepts/secret-security/push-protection" }
@@ -71,9 +71,9 @@ IAM 사용자당 액세스 키는 두 개까지 만들 수 있습니다. `aws ia
 
 그다음 기존 키를 끕니다. AWS CLI 문서에 따르면 이 명령은 성공 시 출력이 없습니다.
 
-```console
-$ aws iam update-access-key --user-name Bob \
-    --access-key-id AKIAIOSFODNN7EXAMPLE --status Inactive
+```bash
+aws iam update-access-key --user-name Bob \
+  --access-key-id AKIAIOSFODNN7EXAMPLE --status Inactive
 ```
 
 같은 PC에서 기존 키가 `Inactive`, 새 키가 `Active`인지 확인합니다. 아래 출력은 [list-access-keys 문서](https://docs.aws.amazon.com/cli/latest/reference/iam/list-access-keys.html)의 예시를 바탕으로 만들었습니다. 교체 후 상황에 맞게 두 키의 상태를 바꾸고 ID와 상태만 뽑았습니다.
@@ -85,7 +85,7 @@ AKIAIOSFODNN7EXAMPLE	Inactive
 AKIAI44QH8DHBEXAMPLE	Active
 ```
 
-`Inactive` 상태의 키는 다시 켤 수 있습니다. 키를 꺼도 그 키로 발급받은 임시 자격 증명은 유효할 수 있으니 따로 확인합니다.
+`Inactive` 상태의 키는 다시 켤 수 있습니다. 키를 꺼도 그 키로 `GetSessionToken`이나 `AssumeRole`을 호출해 받은 임시 자격 증명은 [만료될 때까지 유효합니다](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_control-access_disable-perms.html). 그 사용자와 맡을 수 있는 역할에 [`aws:TokenIssueTime`이 지금보다 이른 요청을 모두 거절하는 정책](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_revoke-sessions.html#revoke-session-policy)을 붙입니다. 이 정책은 임시 자격 증명으로 서명한 요청에만 적용되어 새 키는 막지 않습니다. 다음 절의 CloudTrail 조회에서는 그 키로 `AssumeRole`과 `GetSessionToken`을 호출한 기록도 찾습니다.
 
 ## 유출된 키로 어떤 요청을 보냈는지 확인합니다
 
@@ -120,10 +120,9 @@ GitHub 문서는 `--sensitive-data-removal` 옵션이 있는 git-filter-repo 2.4
 아래 예시는 `config/customers.csv`를 기록에서 통째로 지웁니다. `OWNER/REPO`와 파일 경로는 실제 값으로 바꿉니다. 파일을 옮기거나 이름을 바꿨다면 예전 경로마다 `--path`를 추가합니다.
 
 ```bash
-work=$(mktemp -d /tmp/leak-clean.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-git clone https://github.com/OWNER/REPO.git repo
-cd repo || exit 1
+work=$(mktemp -d /tmp/leak-clean.XXXXXXXX) && cd "$work" &&
+git clone https://github.com/OWNER/REPO.git repo &&
+cd repo &&
 git-filter-repo --sensitive-data-removal --invert-paths --path config/customers.csv
 ```
 
@@ -137,7 +136,7 @@ $ grep -c '^refs/pull/.*/head$' .git/filter-repo/changed-refs
 
 결과가 괜찮으면 같은 폴더에서 `git push --force --mirror origin`으로 원격 참조를 로컬에 맞춥니다. 로컬에 없는 원격 브랜치나 태그는 삭제될 수 있습니다. 여기서부터는 되돌릴 수 없습니다.
 
-GitHub에서 `refs/pull/`로 시작하는 참조는 읽기 전용이라 푸시할 수 없습니다. 다른 참조도 푸시에 실패했다면 그 브랜치에 브랜치 보호가 켜져 있을 가능성이 큽니다. 브랜치 보호를 잠시 끄고 다시 푸시합니다. `refs/pull/`만 실패할 때까지 되풀이합니다.
+GitHub에서 `refs/pull/`로 시작하는 참조는 읽기 전용이라 푸시할 수 없습니다. 다른 참조도 푸시에 실패했다면 그 브랜치에 브랜치 보호가 켜져 있을 가능성이 큽니다. 브랜치 보호를 잠시 끄고 다시 푸시합니다. `refs/pull/`만 실패할 때까지 되풀이합니다. 푸시가 끝나면 브랜치 보호를 바로 다시 켜고 설정이 원래대로인지 확인합니다. 꺼 둔 채로 두면 다른 사람의 강제 푸시도 막지 못합니다.
 
 키 교체로 위험을 없앨 수 없다면 GitHub 지원팀에 PR 참조와 캐시 정리를 요청합니다. `OWNER/REPO`, 영향을 받는 PR 수, git-filter-repo가 출력한 `First Changed Commit(s)`를 보냅니다. 데이터 종류와 삭제 이유는 적되 실제 값이나 커밋 내용은 적지 않습니다. PR 본문과 댓글에 남은 값은 따로 지웁니다.
 

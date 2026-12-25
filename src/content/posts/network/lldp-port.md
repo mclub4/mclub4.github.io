@@ -4,7 +4,7 @@ description: "랜선을 뽑지 않고 리눅스의 eno2가 어느 스위치에 �
 category: network
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "서버와 직접 연결된 스위치가 LLDP로 포트 이름을 알려 주면 `lldpctl`에서 서버의 `Interface`와 스위치의 `PortID`를 짝지어 읽습니다."
   - "Cisco Catalyst 1300의 `show lldp neighbors`에서 `Port`는 스위치의 포트이고 `Port ID`는 상대가 알려 준 포트입니다."
@@ -24,9 +24,11 @@ sources:
 
 ## 서버에서 랜선 반대편을 봅니다
 
-리눅스에서 데이터를 주고받는 통로 하나를 네트워크 인터페이스라고 합니다. 이 서버에서는 랜선을 꽂은 자리마다 인터페이스가 하나씩 있습니다.
+리눅스에서 데이터를 주고받는 통로 하나를 네트워크 인터페이스라고 합니다. 이 서버는 랜선마다 하나씩 있습니다.
 
 스위치는 랜선 반대편에 자기 이름과 포트 이름을 알려 줄 수 있습니다. 이렇게 이웃 장비에 자기 정보를 알리는 통신 규칙이 LLDP입니다. 리눅스에서는 `lldpd`라는 프로그램이 이 정보를 인터페이스별로 모아 둡니다.
+
+Ubuntu 서버에서는 `sudo apt install lldpd`로 설치하면 서비스가 바로 시작됩니다. [lldpd 문서](https://lldpd.github.io/usage.html)에 따르면 이때부터 서버도 모든 물리 인터페이스로 LLDP를 보내 서버 이름과 커널 버전 같은 정보를 알립니다. 받기만 하려면 `sudo lldpcli configure lldp status rx-only`를 실행합니다. 이 설정은 서비스를 다시 시작하면 사라지므로, 계속 쓰려면 `lldpd`를 `-r` 옵션으로 실행합니다. 더 쓰지 않으면 `sudo apt remove lldpd`로 지웁니다.
 
 여기서는 스위치가 LLDP를 보내고 서버의 `lldpd`가 받습니다. 리눅스 서버에서 `lldpctl` 뒤에 확인할 인터페이스 이름을 적습니다. 아래는 [lldpd 1.0.23의 출력 형식](https://github.com/lldpd/lldpd/blob/1.0.23/src/client/display.c)에 맞춰 이름과 주소를 예시용으로 바꾼 화면입니다.
 
@@ -45,11 +47,11 @@ Interface:    eno2, via: LLDP, ...
 ...
 ```
 
-맨 위 `Interface`가 서버 쪽입니다. `SysName`은 상대가 알려 준 장비 이름입니다. `PortID` 줄에서 `ifname` 뒤에 나오는 값이 포트 이름입니다. 스위치가 포트 ID를 어떤 형식으로 보내느냐에 따라 `ifname` 자리에 [`local`이나 `mac`](https://github.com/lldpd/lldpd/blob/1.0.23/src/lib/atoms/port.c#L41-L50)이 나올 수도 있습니다.
+맨 위 `Interface`가 서버 쪽이고 `SysName`은 상대 장비 이름입니다. `PortID` 줄의 `ifname` 뒤 값이 포트 이름입니다. 스위치가 포트 ID를 어떤 형식으로 보내느냐에 따라 `ifname` 자리에 [`local`이나 `mac`](https://github.com/lldpd/lldpd/blob/1.0.23/src/lib/atoms/port.c#L41-L50)이 나올 수도 있습니다.
 
 그러니 **`eno2`의 반대편은 `sw-a`의 `gi1/0/3`**입니다. [Cisco Catalyst 1300의 표기법](https://www.cisco.com/c/en/us/td/docs/switches/campus-lan-switches-access/Catalyst-1200-and-1300-Switches/cli/C1300-cli/introduction.html)에서 맨 앞의 1은 장비 번호, 맨 뒤의 3은 포트 번호입니다.
 
-장비 이름이 없거나 겹칠 때는 `ChassisID`로 스위치를 구별합니다. 여기서는 스위치가 자기 MAC 주소를 `ChassisID`로 보냈습니다. 다른 스위치에도 3번 포트가 있으니 배선표에는 `ChassisID`와 `PortID`를 함께 적습니다.
+장비 이름이 없거나 겹칠 때는 스위치가 보낸 자기 MAC 주소인 `ChassisID`로 구별합니다. 다른 스위치에도 3번 포트가 있으니 배선표에는 `ChassisID`와 `PortID`를 함께 적습니다.
 
 ## 스위치에서는 어느 칸을 볼까
 
@@ -62,10 +64,10 @@ $ cat /sys/class/net/eno2/address
 00:00:5e:00:53:02
 ```
 
-스위치 `sw-a`의 관리자 명령 화면에서 이웃 목록을 봅니다. [Cisco의 LLDP 명령 예제](https://www.cisco.com/c/en/us/td/docs/switches/campus-lan-switches-access/Catalyst-1200-and-1300-Switches/cli/C1300-cli/lldp-commands.html) 형식에 맞춰 같은 서버의 두 포트를 나란히 적었습니다.
+리눅스 셸이 아니라 스위치 `sw-a`의 관리자 명령 화면에서 `sw-a#` 프롬프트 뒤에 입력해 이웃 목록을 봅니다. [Cisco의 LLDP 명령 예제](https://www.cisco.com/c/en/us/td/docs/switches/campus-lan-switches-access/Catalyst-1200-and-1300-Switches/cli/C1300-cli/lldp-commands.html) 형식에 맞춰 같은 서버의 두 포트를 나란히 적었습니다.
 
 ```console
-$ show lldp neighbors
+sw-a# show lldp neighbors
 ...
 Port     Device ID          Port ID            System Name  Capabilities  TTL
 ...
@@ -78,9 +80,7 @@ gi1/0/3  00:00:5e:00:53:01  00:00:5e:00:53:02  web-01       H             120
 
 ## 마지막으로 받은 정보는 언제 사라질까
 
-이 예시에서는 서버와 스위치에 표시된 `TTL`이 모두 120초입니다. TTL은 받은 정보를 몇 초 동안 보관해도 되는지 나타냅니다. 이 시간은 정보를 보내는 쪽에서 정합니다. 그래서 서버에는 스위치가 정한 값이, 스위치에는 서버가 정한 값이 표시됩니다. 두 장비의 설정에 따라 두 값이 다를 수 있습니다.
-
-스위치가 30초마다 LLDP를 보내고 보관 시간을 전송 간격의 네 배로 정하면 `TTL`은 120초입니다. [`lldpd`의 기본 설정](https://lldpd.github.io/usage.html)에서도 30초마다 LLDP를 보내고 그 네 배를 보관 시간으로 정합니다. 따라서 서버가 보내는 `TTL`도 120초입니다. 서버가 같은 정보를 다시 받으면 [마지막으로 받은 시각부터](https://github.com/lldpd/lldpd/blob/1.0.23/src/daemon/event.c#L780-L797) 120초를 새로 셉니다.
+TTL은 받은 정보를 몇 초 동안 보관해도 되는지 나타내며, 보내는 쪽이 정합니다. 서버에는 스위치가 정한 값이, 스위치에는 서버가 정한 값이 보이므로 두 값이 다를 수 있습니다. 이 예에서는 둘 다 120초입니다. [`lldpd`의 기본 설정](https://lldpd.github.io/usage.html)도 30초마다 LLDP를 보내고 그 네 배인 120초를 TTL로 씁니다. 서버가 같은 정보를 다시 받으면 [마지막으로 받은 시각부터](https://github.com/lldpd/lldpd/blob/1.0.23/src/daemon/event.c#L780-L797) 120초를 새로 셉니다.
 
 ```spans
 title: 서버가 LLDP를 한 번 더 받으면 만료 시각도 바뀝니다
@@ -117,7 +117,7 @@ edges:
 그림 오른쪽 `sw-b`의 관리자 명령 화면에서 주소 표를 봅니다. 아래는 [Cisco의 주소 표 예제](https://www.cisco.com/c/en/us/td/docs/switches/campus-lan-switches-access/Catalyst-1200-and-1300-Switches/cli/C1300-cli/address-table-commands.html) 형식에 맞춰 VLAN 2에서 찾은 한 줄만 적은 예시입니다.
 
 ```console
-$ show mac address-table
+sw-b# show mac address-table
 ...
 VLAN      MAC Address         Port        Type
 ...
@@ -130,7 +130,7 @@ VLAN      MAC Address         Port        Type
 이번에는 `sw-a`의 관리자 명령 화면에서 같은 명령을 실행합니다. Cisco의 주소 표 예제에서 주소를 예시용으로 바꾸고 VLAN 2의 한 줄만 남겼습니다.
 
 ```console
-$ show mac address-table
+sw-a# show mac address-table
 ...
 VLAN      MAC Address         Port        Type
 ...

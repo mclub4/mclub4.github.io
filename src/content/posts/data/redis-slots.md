@@ -4,7 +4,7 @@ description: "따로 읽히던 두 키를 MGET으로 읽으면 CROSSSLOT이 뜨�
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Redis Open Source 클러스터에서 두 키의 슬롯 번호가 다르면 같은 서버에 있어도 한 번의 `MGET`으로 읽을 수 없습니다."
   - "바둑 중계에서 두 선수의 돌 색을 함께 읽으려면 두 키에 대국 번호를 해시 태그로 넣어 같은 슬롯에 둡니다."
@@ -26,7 +26,7 @@ sources:
 
 Redis에 값을 저장할 때 붙이는 이름이 [키](/posts/redis-loop/)입니다. Redis Cluster에서는 여러 서버가 키를 나눠 맡습니다. 여기서는 1번 선수의 돌 색을 `user:1`에, 2번 선수의 돌 색을 `user:2`에 저장합니다.
 
-내 PC에 [Redis Open Source 8.12.2](https://github.com/redis/redis/releases/tag/8.12.2)로 만든 빈 테스트 클러스터가 떠 있다고 가정합니다. [공식 문서의 구성 예시](https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/#create-and-use-a-redis-cluster)처럼 명령줄 도구 `redis-cli`로 7000번 포트에 접속합니다. 이 PC에서 별도 인증 없이 접속할 수 있고 서버 간에 키를 옮기지 않는 상태입니다.
+내 PC에 [Redis Open Source 8.12.2](https://github.com/redis/redis/releases/tag/8.12.2)로 만든 빈 테스트 클러스터가 떠 있다고 가정합니다. [공식 문서의 구성 예시](https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/#create-and-use-a-redis-cluster)처럼 명령줄 도구 `redis-cli`로 7000번 포트에 접속합니다. 이 PC에서 별도 인증 없이 접속할 수 있고 서버 간에 키를 옮기지 않는 상태입니다. 시작하기 전에 `redis-cli -p 7000 CLUSTER INFO`의 첫 줄이 [`cluster_state:ok`](https://redis.io/docs/latest/commands/cluster-info/)인지 확인합니다. `fail`이면 담당 노드가 없거나 장애 상태인 슬롯이 있다는 뜻이니 클러스터를 먼저 고칩니다.
 
 `-p`로 처음 접속할 포트를 지정합니다. [`-c`](https://github.com/redis/redis/blob/8.12.2/src/redis-cli.c#L3332)를 붙이면 `redis-cli`가 Redis의 안내에 따라 다른 서버로 명령을 다시 보냅니다. `SET`에 `NX`를 붙이면 키가 없을 때만 저장합니다.
 
@@ -122,7 +122,7 @@ $ redis-cli -c -p 7000 MGET 'game:{42}:user:1' 'game:{42}:user:2'
 2) "white"
 ```
 
-이번에는 키를 적은 순서대로 1번 선수의 흑과 2번 선수의 백이 나옵니다.
+이번에는 키를 적은 순서대로 1번 선수의 흑과 2번 선수의 백이 나옵니다. 실습이 끝나면 `DEL user:1`, `DEL user:2`, `DEL 'game:{42}:user:1' 'game:{42}:user:2'`를 각각 `redis-cli -c -p 7000` 뒤에 붙여 만든 키를 지웁니다. 슬롯이 다른 `user:1`과 `user:2`는 한 번에 지울 수 없습니다.
 
 대국마다 태그를 다르게 줘도 인기 있는 대국 하나에 시청자가 몰릴 수 있습니다. `CLUSTER KEYSLOT`으로는 슬롯 번호만 알 수 있습니다. 실제로 조회가 몰리는지 보려면 같은 시간 동안 앱이 보낸 `MGET` 횟수를 대국별로 셉니다. 서로 다른 대국도 슬롯 번호가 같을 수 있으니 같은 슬롯끼리 더해 비교합니다.
 
@@ -133,7 +133,7 @@ $ redis-cli -c -p 7000 MGET 'game:{42}:user:1' 'game:{42}:user:2'
 
 클러스터에 접속하는 프로그램을 클라이언트라고 합니다. 여기서는 클라이언트가 슬롯별로 어느 노드에 요청을 보낼지 표에 적어 둡니다. 앞의 배치에서 8000번을 맡은 노드는 B입니다.
 
-[Redis 8.4부터](https://redis.io/docs/latest/develop/whats-new/8-4/)는 슬롯의 데이터를 복사한 뒤 담당 노드를 한 번에 바꾸는 방식도 지원합니다. 여기서는 기존 방식으로 8000번 슬롯의 키를 B에서 C로 나눠 옮깁니다. 1번 선수의 키만 C로 넘어간 시점에 두 선수를 따로 조회해 봅니다.
+[Redis 8.4부터](https://redis.io/docs/latest/develop/whats-new/8-4/)는 `CLUSTER MIGRATION` 명령으로 슬롯의 데이터를 복사한 뒤 담당 노드를 한 번에 바꾸는 방식도 지원합니다. 여기서는 기존 방식으로 8000번 슬롯의 키를 B에서 C로 나눠 옮깁니다. 1번 선수의 키만 C로 넘어간 시점에 두 선수를 따로 조회해 봅니다.
 
 ```seq
 title: 8000번 슬롯을 옮기는 중에 1번 선수의 키만 C에 있는 경우
@@ -153,4 +153,4 @@ msgs:
 
 이때 B에 두 키를 한꺼번에 요청하면 `MGET`은 `TRYAGAIN`을 돌려줍니다. 슬롯 번호는 같아도 키가 양쪽에 나뉘어 있으니 잠시 뒤 다시 시도하라는 뜻입니다.
 
-이동이 끝나면 8000번 슬롯을 C가 맡습니다. 예전 표를 보고 B에 다시 `MGET`을 보내면 B는 `MOVED`로 현재 담당 노드인 C를 알려 줍니다. 이제 클라이언트는 표에서 8000번을 C로 고치고 `MGET`을 다시 보냅니다. 다음에 2번 선수만 조회할 때도 처음부터 C로 보냅니다.
+이동이 끝나면 8000번 슬롯을 C가 맡습니다. 예전 표를 보고 B에 다시 `MGET`을 보내면 B는 `MOVED`로 현재 담당 노드인 C를 알려 줍니다. 이제 클라이언트는 표에서 8000번을 C로 고치고 `MGET`을 다시 보냅니다. [명세](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#moved-redirection)는 `MOVED`를 받으면 `CLUSTER SHARDS`로 표 전체를 다시 받는 방법도 적었습니다. 이럴 때는 슬롯 하나보다 여러 슬롯이 함께 바뀌었을 가능성이 크기 때문입니다. 다음에 2번 선수만 조회할 때도 처음부터 C로 보냅니다.

@@ -11,7 +11,7 @@ tldr:
   - "적용을 멈추고 원래 상태를 저장한 경로와 워크스페이스부터 확인합니다."
 tags: [Terraform, tfstate, 상태 파일, drift, import, S3]
 needs: [ansible-idempotent]
-next: [argo-cd-gitops, vault-dynamic-secrets]
+next: [terraform-replace, argo-cd-gitops, vault-dynamic-secrets, backup-restore]
 sources:
   - { t: "Terraform이 상태에 기록하는 정보", u: "https://developer.hashicorp.com/terraform/language/v1.17.x/state" }
   - { t: "워크스페이스별 상태 관리", u: "https://developer.hashicorp.com/terraform/language/v1.17.x/state/workspaces" }
@@ -29,8 +29,7 @@ Terraform은 어떤 자원을 관리하는지 상태 파일에 기록합니다. 
 여기서는 Terraform 1.17.3을 기본 설정으로 사용합니다. 내 PC의 셸에서 빈 실험 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 아래 내용을 `main.tf`로 저장합니다.
@@ -137,7 +136,7 @@ panels:
 
 우선 `apply`는 보류합니다. 상태를 저장하는 곳을 백엔드(backend)라고 합니다. 같은 백엔드에서도 **워크스페이스**마다 상태가 따로 있습니다.
 
-내 PC의 프로젝트 폴더에서 워크스페이스와 자원 목록을 확인합니다. 두 번째 실험 폴더에서 `terraform workspace show`를 실행하면 공식 문서에 나온 기본값인 `default`가 표시됩니다. `terraform state list`를 실행하면 [소스에 나온 오류 메시지](https://github.com/hashicorp/terraform/blob/v1.17.3/internal/command/state_list.go#L134-L138)가 보입니다.
+내 PC의 두 번째 실험 폴더에서 워크스페이스와 자원 목록을 확인합니다. `terraform workspace show`를 실행하면 공식 문서에 나온 기본값인 `default`가 표시됩니다. `terraform state list`를 실행하면 [소스에 나온 오류 메시지](https://github.com/hashicorp/terraform/blob/v1.17.3/internal/command/state_list.go#L134-L138)가 보입니다.
 
 ```console
 $ terraform workspace show
@@ -263,4 +262,4 @@ msgs:
 상태 파일 경로에 `.tflock`을 붙이면 잠금 파일 경로입니다. 이 파일에도 읽기(`s3:GetObject`)와 쓰기(`s3:PutObject`) 권한이 필요합니다. 잠금을 풀려면 삭제(`s3:DeleteObject`) 권한도 필요합니다.
 
 > [!WARNING]
-> 상태 파일은 Git에 올리지 마세요. `sensitive = true`로 계획에서 비밀번호를 가려도 로컬 상태에는 평문으로 남을 수 있습니다. 원격 상태를 읽을 권한도 필요한 사람과 작업에만 줍니다.
+> 상태 파일은 Git에 올리지 마세요. `sensitive = true`로 계획에서 비밀번호를 가려도 로컬 파일이든 S3든 상태에는 평문으로 남을 수 있습니다. 원격 상태를 읽을 권한도 필요한 사람과 작업에만 줍니다.

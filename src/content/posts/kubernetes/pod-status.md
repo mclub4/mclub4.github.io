@@ -11,7 +11,7 @@ tldr:
   - "`CrashLoopBackOff`는 다음 재시작을 기다린다는 뜻으로, 재시작 정책이 `Always`이면 정상 종료가 빠르게 반복돼도 뜰 수 있습니다."
 tags: [kubectl, 파드, CrashLoopBackOff, Pending, OOMKilled, ImagePullBackOff]
 needs: [pod-deployment-service]
-next: [probes, requests-limits]
+next: [probes, requests-limits, cri-runtime]
 sources:
   - { t: "쿠버네티스 문서: 파드의 생명주기와 재시작 간격", u: "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/" }
   - { t: "쿠버네티스 실습: 메모리 한도를 넘긴 컨테이너", u: "https://kubernetes.io/docs/tasks/configure-pod-container/assign-memory-resource/" }
@@ -82,13 +82,13 @@ steps:
     tone: green
 ```
 
-가령 처음부터 이미지를 받지 못해 `Pulling` 다음에 `Failed`가 찍혔습니다. 웹 서버는 아직 설정 파일을 열어 보지도 못했습니다. 이때는 웹 서버 로그보다 `Failed`와 같은 줄의 `Message`를 먼저 봅니다.
+예를 들어 이미지를 받지 못하면 `Pulling` 다음에 `Failed`가 찍힙니다. 웹 서버는 아직 설정 파일을 열어 보지도 못했습니다. 이때는 웹 서버 로그보다 `Failed`와 같은 줄의 `Message`를 먼저 봅니다.
 
 이벤트는 보관 기간이 정해져 있고 일부가 빠질 수 있습니다. `Events`가 비어 있으면 같은 화면에 컨테이너의 `State`나 `Last State`가 있는지 봅니다.
 
 **`STATUS`는 파드 단계와 컨테이너 상태 등을 종합한 표시**입니다. 파드의 단계(`status.phase`)는 노드를 고를 때도 처음 이미지를 받을 때도 `Pending`입니다.
 
-가령 파드에 하나뿐인 컨테이너가 이미지를 못 받아 재시도를 기다립니다. 컨테이너의 대기 이유(`state.waiting.reason`)는 `ImagePullBackOff`입니다. 이때 `STATUS`에는 `Pending` 대신 `ImagePullBackOff`가 보입니다.
+예를 들어 파드에 하나뿐인 컨테이너가 이미지를 못 받아 재시도를 기다리면 컨테이너의 대기 이유(`state.waiting.reason`)는 `ImagePullBackOff`입니다. 이때 `STATUS`에는 `Pending` 대신 `ImagePullBackOff`가 보입니다.
 
 | `STATUS`에 보이는 말 | 어디까지 왔나 | 먼저 볼 곳 |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ steps:
 | `OOMKilled` | 메모리가 모자라 강제 종료됨 | 직전 실행의 메모리 사용량과 한도 |
 | `Terminating` | 삭제 요청을 받음 | 종료 유예 시간과 남은 정리 작업 |
 
-`Pending`이 길어지면 `Node` 칸에 이름이 있는지 봅니다. 이름이 없고 `Events`에 `FailedScheduling`이 보이면 자리를 못 찾은 겁니다. 메시지가 `Insufficient memory`라면 각 노드의 할당 가능 메모리에서 기존 파드의 메모리 요청량을 빼 봅니다.
+`Pending`이 길어지면 `Node` 칸에 이름이 있는지 봅니다. 이름이 없고 `Events`에 `FailedScheduling`이 보이면 자리를 못 찾은 겁니다. 메시지가 `Insufficient memory`라면 각 노드의 할당 가능 메모리에서 기존 파드의 메모리 요청량을 빼 봅니다. 계산 방법은 [노드 장애와 여유 용량 글](/posts/node-loss-capacity/)에 있습니다.
 
 `ContainerCreating`에서 `FailedMount`가 반복된다면 볼륨을 연결하지 못한 겁니다. `Message`에 나온 볼륨 이름을 같은 화면의 `Volumes`에서 찾습니다.
 
@@ -148,9 +148,11 @@ nginx: configuration file /etc/nginx/web.conf test failed
 
 ## 삭제를 요청했는데 Terminating이 길어진다면
 
-보통 삭제를 요청하면 쿠버네티스는 프로그램이 하던 일을 마칠 시간을 줍니다. 이 유예 시간이 한참 지나도 파드가 남아 있다면 내 PC에서 `kubectl get pod web -o yaml`을 실행합니다. `metadata.finalizers`에 남은 항목이 있는지 봅니다.
+보통 삭제를 요청하면 쿠버네티스는 프로그램이 하던 일을 마칠 시간을 줍니다. 이 유예 시간이 한참 지나도 파드가 남아 있다면 먼저 노드를 봅니다. 내 PC에서 `kubectl get pod web -o wide`로 파드가 있는 노드를 찾고, `kubectl get node <노드 이름>`에서 그 노드가 `NotReady`인지 확인합니다. 노드가 꺼지거나 연결이 끊기면 kubelet이 컨테이너 종료를 알리지 못해 파드가 `Terminating`에 머뭅니다.
+
+노드가 정상이면 `kubectl get pod web -o yaml`에서 `metadata.finalizers`에 남은 항목이 있는지 봅니다.
 
 [파이널라이저](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/)는 삭제 전에 끝내야 할 정리 작업을 표시합니다. 작업을 맡은 프로그램이 정리를 마치고 자기 항목을 지웁니다. 항목이 하나라도 남아 있으면 컨테이너가 이미 끝났어도 파드는 지워지지 않습니다. 파드 단계가 `Succeeded`나 `Failed`라면 `STATUS`에 `Completed`나 `Error`가 보일 수도 있습니다.
 
 > [!WARNING]
-> 파이널라이저 이름만 지우면 정리할 자원이 그대로 남을 수 있습니다. 먼저 그 이름으로 정리를 맡은 프로그램을 찾아 로그를 확인합니다.
+> 파이널라이저 이름만 지우면 정리할 자원이 그대로 남을 수 있습니다. 먼저 그 이름으로 정리를 맡은 프로그램을 찾아 로그를 확인합니다. 찾는 순서는 [파이널라이저 글](/posts/finalizer-stuck/)에서 다룹니다.

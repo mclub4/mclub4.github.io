@@ -4,7 +4,7 @@ description: "파드 목록을 요청했을 때 받은 403 오류에서 서비�
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "`runAsUser`는 프로그램을 실행할 리눅스 사용자를 정합니다. 파드의 서비스 계정 토큰으로 인증에 성공하면 API 서버는 그 서비스 계정의 권한을 확인합니다."
   - "파드에 `automountServiceAccountToken: false`를 적어도 토큰 볼륨을 직접 지정하면 프로그램이 토큰을 받을 수 있습니다."
@@ -122,9 +122,9 @@ msgs:
   - { from: API 서버, to: 점검 프로그램, t: 403 Forbidden, tone: red, dash: true }
 ```
 
-쿠버네티스 v1.22부터는 파드에 기본으로 넣어 주는 토큰에도 예제처럼 유효 기간이 있습니다. kubelet이 만료 전에 새 토큰을 받아 파일을 교체합니다. 다만 API 서버의 [`--service-account-extend-token-expiration`](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/) 옵션이 기본으로 켜져 있어 실제 유효 기간은 최대 1년까지 늘어납니다. 그래서 토큰 파일이 유출되면 해당 파드가 남아 있는 동안에는 한 시간이 지나도 그 토큰을 쓸 수 있습니다. 파일이 바뀌어도 프로그램이 처음 읽어 둔 문자열은 그대로입니다. 오래 도는 프로그램이라면 [토큰 파일을 주기적으로 다시 읽는지](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#launch-a-pod-using-service-account-token-projection) 확인합니다.
+쿠버네티스 v1.22부터는 파드에 기본으로 넣어 주는 토큰에도 유효 기간이 있고, kubelet이 만료 전에 새 토큰을 받아 파일을 교체합니다. 다만 API 서버의 [`--service-account-extend-token-expiration`](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/) 옵션이 기본으로 켜져 있습니다. 그래서 이 기본 토큰(`kube-api-access` 볼륨, 3,607초 요청)은 최대 1년까지 유효합니다. 유출되면 그 파드가 남아 있는 동안 한 시간이 지나도 쓸 수 있습니다. [연장 조건](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/registry/core/serviceaccount/storage/token.go#L278-L285)이 3,607초 요청과 API 서버용 audience이므로, 이 글처럼 직접 지정한 토큰은 요청한 기간을 따릅니다. 파일이 바뀌어도 프로그램이 처음 읽어 둔 문자열은 그대로입니다. 오래 도는 프로그램이라면 [토큰 파일을 주기적으로 다시 읽는지](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#launch-a-pod-using-service-account-token-projection) 확인합니다.
 
-예전에는 서비스 계정마다 기한이 없는 토큰을 만들어 Secret에 보관했습니다. Secret은 비밀번호 같은 값을 보관하는 쿠버네티스 자원입니다. [v1.24부터는 기본 설정에서 이 Secret을 자동으로 만들지 않습니다](https://kubernetes.io/docs/concepts/security/service-accounts/#get-a-token). 그래서 계정에 연결된 Secret이 없어도 파드에 토큰 파일이 있을 수 있습니다.
+예전에는 계정마다 기한 없는 토큰을 Secret(비밀 값을 보관하는 자원)에 두었지만, [v1.24부터는 기본 설정에서 자동으로 만들지 않습니다](https://kubernetes.io/docs/concepts/security/service-accounts/#get-a-token). 계정에 연결된 Secret이 없어도 파드에 토큰 파일이 있을 수 있습니다.
 
 ## 어느 쪽의 권한을 확인할까
 

@@ -116,7 +116,7 @@ VM이 꺼지면 그 안에서 수상한 동작을 찾는 백신과 보안 도구
 
 **실제로 전원이 꺼진 시각은 셋째 줄에 나옵니다.** 운영체제가 종료 절차를 마치고 가상 칩셋에 전원을 꺼 달라고 요청한 시점입니다. 둘째 줄과 셋째 줄의 시각을 비교해 보면, 요청 처리가 끝나고 약 13분 45초 뒤에 전원이 꺼졌습니다. 따라서 요청 처리가 끝난 시각을 VM이 꺼진 시각으로 보면 안 됩니다.
 
-호스트에서 직접 VM을 끄면 vCenter에 요청 계정이 남지 않을 수 있습니다. ESXi 셸에서 내린 명령은 `shell.log`에서 찾습니다. 평소 vCenter와 ESXi의 로그를 별도 서버로 보냅니다. 여러 VM에 종료 요청이 몰리면 알림을 받도록 설정합니다.
+호스트에서 직접 VM을 끄면 vCenter에 요청 계정이 남지 않을 수 있습니다. ESXi 셸에서 내린 명령은 `shell.log`에서 찾습니다. 평소 vCenter와 ESXi의 로그를 별도 서버로 보냅니다. 설정이 살아 있는지는 [Broadcom 안내](https://knowledge.broadcom.com/external/article/318939)대로 ESXi 셸에서 확인합니다. `esxcli system syslog config get`의 `Remote Host`가 `<none>`이 아니라 수집 서버 주소여야 합니다. 이어서 `esxcli system syslog mark --message="syslog-test"`로 시험 문구를 남기고, 수집 서버에 그 문구가 들어왔는지 봅니다. 여러 VM에 종료 요청이 몰리면 알림을 받도록 설정합니다.
 
 ## 업무용 계정 없이도 복구할 수 있을까
 

@@ -4,7 +4,7 @@ description: "같은 쿠키를 받은 두 서버가 서로 다른 답을 내놓�
 category: sre
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "로그인 정보를 한 서버의 메모리에만 두면 다른 서버는 쿠키로 같은 세션 ID를 받아도 누구의 요청인지 알 수 없습니다."
   - "Spring Session을 쓰는 두 서버가 같은 Redis에서 같은 키로 세션을 찾도록 설정합니다."
@@ -55,7 +55,7 @@ foot: B가 쿠키를 바꾸지 않았고 A의 세션은 아직 유효한 경우�
 
 프로젝트의 `src/main/java/com/example/demo`에 `SessionController.java`를 만듭니다.
 
-```text
+```java
 package com.example.demo;
 
 import java.io.Serializable;
@@ -100,8 +100,7 @@ SERVER_ADDRESS=localhost SERVER_PORT=8081 sh mvnw spring-boot:run
 내 PC의 세 번째 터미널에서 Bash를 열고 쿠키를 보관할 빈 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 a=http://localhost:8080
 b=http://localhost:8081
 ```
@@ -119,11 +118,11 @@ $ curl -sS -b local.cookies "$b/me"
 no session
 ```
 
-마지막 줄이 `no id`라면 B에 쿠키가 갔는지부터 확인합니다. 여기서는 `no session`입니다. **B도 ID를 받았지만 그 ID로 세션을 찾지 못했습니다.** 두 서버에서 똑같은 코드를 실행해도 생기는 문제입니다.
+마지막 줄이 `no id`라면 B에 쿠키가 갔는지부터 확인합니다. 여기서는 `no session`입니다. **B도 ID를 받았지만 그 ID로 세션을 찾지 못했습니다.**
 
 ## 두 서버가 같은 Redis에서 찾게 합니다
 
-내 PC의 `localhost:6379`에 두 앱만 쓸 빈 [시험용 Redis](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/install-redis-on-linux/)를 준비합니다. 각 터미널에서 `Ctrl+C`로 앱을 멈춥니다. A와 B의 `pom.xml`에서 `<dependencies>` 안에 [공식 가이드의 의존성](https://docs.spring.io/spring-session/reference/guides/boot-redis.html)을 추가합니다.
+내 PC의 `localhost:6379`에 두 앱만 쓸 빈 [시험용 Redis](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/install-redis-on-linux/)를 띄우고, `Ctrl+C`로 두 앱을 멈춥니다. A와 B의 `pom.xml`에서 `<dependencies>` 안에 [공식 가이드의 의존성](https://docs.spring.io/spring-session/reference/guides/boot-redis.html)을 추가합니다.
 
 ```xml
 <dependency>
@@ -134,7 +133,7 @@ no session
 
 [Spring Boot 4.2.1](https://github.com/spring-projects/spring-boot/blob/v4.2.1/platform/spring-boot-dependencies/build.gradle#L2977)에서 사용하는 Spring Session 버전은 4.2.0입니다. 이제 앱의 `HttpSession` 코드를 그대로 두어도 Spring Session이 세션 값을 Redis에 저장합니다. 기본 세션 쿠키 이름은 `SESSION`입니다.
 
-두 프로젝트의 `src/main/resources/application.properties`에 다음 설정을 추가합니다. [공식 문서](https://docs.spring.io/spring-session/reference/configuration/redis.html)의 예시에서 세션 키 앞에 붙는 이름(`namespace`)을 `demo`로 바꿨습니다.
+두 프로젝트의 `src/main/resources/application.properties`에 다음 설정을 추가합니다. [공식 문서](https://docs.spring.io/spring-session/reference/configuration/redis.html)의 예시에서 세션 키 앞에 붙는 이름(`namespace`)을 `demo`로 바꿨습니다. 이 속성 이름은 [Spring Boot 4.0부터](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide) `spring.session.data.redis`로 시작합니다.
 
 ```properties
 spring.data.redis.host=localhost
@@ -143,8 +142,6 @@ spring.session.data.redis.namespace=demo
 ```
 
 두 앱은 `demo:sessions:` 뒤에 세션 ID를 붙여 키를 만듭니다. 같은 Redis 데이터베이스를 써도 앞부분이 다르면 서로 다른 키를 찾습니다.
-
-[Spring Boot 4.0부터](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide) 이 설정의 이름이 `spring.session.redis.namespace`에서 `spring.session.data.redis.namespace`로 바뀌었습니다.
 
 ```map
 title: A가 Redis에 저장한 세션을 B가 읽는 경우
@@ -184,7 +181,7 @@ Spring Session 4.2.0은 기본 설정에서 세션에 넣은 객체를 자바 �
 
 내 PC에서 B를 멈춥니다. B의 `SessionController.java`에서 `String name;` 아래에 언어 설정을 담을 `String language = "ko";`를 추가합니다. 버전 번호도 `1L`에서 `2L`로 하나 올립니다.
 
-B를 앞의 명령으로 다시 띄웁니다. [Redis 키가 만료되기 전에](/posts/redis-expiry/) 세 번째 터미널에서 `curl -sS -b shared.cookies "$b/me"`를 다시 실행합니다.
+B를 앞의 명령으로 다시 띄웁니다. [Redis 키가 만료되기 전에](/posts/redis-expiry/) 세 번째 터미널에서 `curl -sS -w '%{http_code}\n' -b shared.cookies "$b/me"`를 실행합니다. 앱이 처리하지 않은 예외라서 Spring Boot 기본 설정에서는 마지막 줄에 상태 코드 500이 찍힙니다.
 
 B를 실행한 터미널에서 오류 원인을 확인합니다. 아래는 [OpenJDK 21 소스](https://github.com/openjdk/jdk21u/blob/jdk-21.0.13-ga/src/java.base/share/classes/java/io/ObjectStreamClass.java#L591-L599)의 예외 메시지에 두 버전 번호를 넣은 예입니다. 읽기 쉽도록 한 줄을 두 줄로 나눴습니다.
 
@@ -193,7 +190,7 @@ java.io.InvalidClassException: com.example.demo.Login; local class incompatible:
 stream classdesc serialVersionUID = 1, local class serialVersionUID = 2
 ```
 
-앞의 1은 A가 저장한 객체에 붙은 번호이고 뒤의 2는 B가 쓰는 번호입니다. 이번에는 B가 Redis에서 데이터를 가져온 뒤 복원하다가 실패했습니다. 앱이 이 예외를 처리하지 않으면 로그인 화면 대신 오류 화면이 뜰 수 있습니다.
+앞의 1은 A가 저장한 객체에 붙은 번호이고 뒤의 2는 B가 쓰는 번호입니다. 이번에는 B가 Redis에서 데이터를 가져온 뒤 복원하다가 실패했습니다.
 
 ## 새 항목을 남겨 두고 양쪽에서 읽어 봅니다
 
@@ -211,3 +208,5 @@ saved
 $ curl -sS -b reverse.cookies "$a/me"
 app
 ```
+
+클래스 구조가 자주 바뀐다면 자바 직렬화 대신 JSON으로 저장하는 방법도 있습니다. [Spring Session 문서](https://docs.spring.io/spring-session/reference/configuration/redis.html#serializing-session-using-json)대로 이름이 `springSessionDefaultRedisSerializer`인 `RedisSerializer` 빈을 등록하면 기본 직렬화기를 바꿉니다. 이미 Redis에 자바 직렬화로 저장된 세션은 새 형식으로 읽지 못하므로, 바꾸는 배포에서는 사용자가 다시 로그인한다고 봅니다.

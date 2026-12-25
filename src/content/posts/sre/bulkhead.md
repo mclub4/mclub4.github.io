@@ -4,14 +4,14 @@ description: "추천 두 건이 웹 서버의 스레드를 다 차지했을 때,
 category: sre
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "추천과 결제가 같은 스레드 풀을 쓸 때 추천 응답을 기다리느라 스레드가 다 차면 결제 요청은 대기열에 남습니다."
   - "웹 스레드 두 개 중 하나만 추천 응답을 기다리도록 두 번째 추천을 바로 생략하면 그 스레드가 다음 차례인 결제를 맡을 수 있습니다."
   - "추천 전용 풀을 따로 둬도 웹 스레드가 그 자리에서 결과를 기다리면 결제가 다시 밀릴 수 있습니다."
 tags: [벌크헤드, Bulkhead, Resilience4j, 스레드 풀, 세마포어, 동시성]
-needs: [littles-law, deadline-budget]
-next: [overload-shed]
+needs: [littles-law, deadline-budget, breaker-window]
+next: [rate-scope, overload-shed]
 sources:
   - { t: "Microsoft Azure 아키텍처 센터, 호출 대상별로 자원을 나누는 벌크헤드 패턴", u: "https://learn.microsoft.com/en-us/azure/architecture/patterns/bulkhead" }
   - { t: "Google SRE 책, 요청이 오래 걸릴 때 스레드와 대기열에 생기는 일", u: "https://sre.google/sre-book/addressing-cascading-failures/" }
@@ -60,8 +60,7 @@ foot: 한도를 넘긴 추천은 기다리지 않고 바로 생략합니다.
 [JDK 21](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Executors.html)과 [JBang](https://www.jbang.dev/documentation/jbang/latest/installation.html)을 준비합니다. JBang은 [`//DEPS`](https://www.jbang.dev/documentation/jbang/latest/script-directives.html)에 적힌 라이브러리를 처음 실행할 때 내려받습니다. 내 PC의 Bash에서 빈 작업 폴더를 만들고 예제를 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > Shop.java <<'JAVA'
 //JAVA 21
 //DEPS io.github.resilience4j:resilience4j-bulkhead:2.4.0
@@ -145,8 +144,7 @@ $ jbang run --quiet Shop.java 1
 추천용 스레드 수와 대기열 크기를 각각 1로 고정합니다. 내 PC의 같은 Bash에서 새 작업 폴더를 만들고 추천 세 건을 넣는 예제를 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > Pool.java <<'JAVA'
 //JAVA 21
 //DEPS io.github.resilience4j:resilience4j-bulkhead:2.4.0
@@ -193,4 +191,4 @@ BulkheadFullException
 
 웹 서버가 비동기 응답을 지원한다면 추천 결과가 올 때 실행할 코드를 미리 등록합니다. 이 코드가 상품 페이지를 완성해 보내도록 하고 웹 스레드는 먼저 풀에 돌려줍니다.
 
-시험 환경에서 추천 응답만 늦춘 뒤 상품 조회 두 건에 이어 시험용 결제를 한 건 보냅니다. 웹 서버의 접수 기록만 보면 앞의 두 경우 모두 결제가 들어왔습니다. **첫 추천 응답이 오기 전에 결제 서버에도 요청이 도착했는지** 확인합니다.
+시험 환경에서 추천 응답만 늦춘 뒤 상품 조회 두 건에 이어 시험용 결제를 한 건 보냅니다. 웹 서버 접수 기록에는 두 경우 모두 결제 요청이 남습니다. 그래서 **결제 서버에 요청이 도착한 시각이 첫 추천 응답보다 빠른지** 따로 확인합니다.

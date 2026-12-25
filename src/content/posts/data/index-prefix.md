@@ -4,13 +4,13 @@ description: "똑같이 주문 100건을 찾는데 날짜로 검색할 때만 �
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "고객 번호가 첫 열인 복합 인덱스에서는 같은 날 주문이 고객별로 흩어질 수 있습니다. 날짜만으로 자주 찾는다면 주문일이 첫 열인 인덱스도 시험해 봅니다."
   - "날짜가 첫 열이어도 그날 주문이 표의 대부분을 차지한다고 SQLite가 추정하면 표 전체를 훑을 수 있습니다."
 tags: [SQLite, 복합 인덱스, 실행 계획, EXPLAIN QUERY PLAN, 선택도]
-needs: [latency-numbers]
-next: [littles-law, disk-await]
+needs: [latency-numbers, btree-index]
+next: [keyset-page, littles-law, disk-await]
 sources:
   - { t: "SQLite, Query Planning 1.6절과 1.7절", u: "https://www.sqlite.org/queryplanner.html" }
   - { t: "SQLite, EXPLAIN QUERY PLAN 출력 읽기", u: "https://www.sqlite.org/eqp.html" }
@@ -34,8 +34,7 @@ SQLite가 어디를 어떻게 읽을지 정한 게 실행 계획입니다. 조�
 주문 금액은 한 건에 1,000원으로 잡습니다. 파이썬 3의 `sqlite3` 모듈로 실행할 때마다 주문 표를 메모리에 새로 만듭니다. 내 리눅스 PC의 Bash에서 빈 작업 폴더를 만들고 그 안에 `plan.py`를 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > plan.py <<'PY'
 import sqlite3
 import sys
@@ -68,7 +67,7 @@ PY
 
 처음에는 고객 번호가 앞에 오는 인덱스 하나만 만듭니다. 먼저 2번 고객의 주문 금액(`amount`)을 찾고, 다음엔 1월 2일의 주문 금액을 찾습니다.
 
-같은 PC의 작업 폴더에서 실행합니다. 출력은 [SQLite 공식 문서](https://www.sqlite.org/eqp.html)의 형식에 맞춰 표와 열, 인덱스 이름을 바꾼 예입니다.
+같은 PC의 작업 폴더에서 실행합니다. 출력은 [SQLite 공식 문서](https://www.sqlite.org/eqp.html)의 형식에 맞춰 적은 예상 결과입니다. 계획은 SQLite 버전에 따라 다를 수 있으니 직접 실행해 확인합니다.
 
 ```console
 $ python3 plan.py
@@ -121,7 +120,7 @@ panels:
 
 고객별 조회도 계속 쓰니 기존 인덱스는 남겨 둡니다. `--by-day`를 붙이면 그림의 두 번째 예처럼 주문일을 앞에 둔 인덱스를 하나 더 만듭니다. 두 조회문은 그대로입니다.
 
-같은 PC의 작업 폴더에서 다시 실행합니다. 출력은 SQLite 공식 문서의 실행 계획 형식을 따른 예입니다.
+같은 PC의 작업 폴더에서 다시 실행합니다. 출력은 같은 형식의 예상 결과입니다.
 
 ```console
 $ python3 plan.py --by-day
@@ -139,7 +138,7 @@ SEARCH orders USING INDEX by_day (day=?)
 
 `--one-day`를 붙이면 날짜를 바꾼 뒤 두 조회의 계획을 출력합니다. 이어서 `ANALYZE`로 표와 인덱스의 통계를 모으고 날짜 조회의 계획을 다시 출력합니다.
 
-같은 PC의 작업 폴더에서 실행합니다. 출력은 SQLite 공식 문서의 형식을 따른 예입니다.
+같은 PC의 작업 폴더에서 실행합니다. 셋째 줄은 `ANALYZE`가 모은 통계로 SQLite가 고른 계획입니다. 이 선택은 SQLite 버전에 따라 다를 수 있는 예상 결과이므로 직접 실행해 확인합니다.
 
 ```console
 $ python3 plan.py --by-day --one-day
@@ -152,6 +151,6 @@ SCAN orders
 
 ## 서버를 늘리기 전에 어디를 볼까
 
-다른 데이터베이스에서는 같은 인덱스를 두고도 다른 계획을 고를 수 있습니다. 시험 환경에 실제와 비슷한 분량과 날짜 분포로 주문을 넣고 **느렸던 조회문 그대로** 실행 계획을 봅니다. 금액을 빼고 날짜만 조회하면 인덱스만 읽어도 돼서 계획이 달라질 수 있습니다.
+다른 데이터베이스에서는 같은 인덱스를 두고도 다른 계획을 고를 수 있습니다. PostgreSQL도 [18부터](https://www.postgresql.org/docs/18/release-18.html) B-tree 인덱스의 첫 열을 건너뛰는 skip scan을 할 수 있으니 같은 방법으로 계획을 확인합니다. 시험 환경에 실제와 비슷한 분량과 날짜 분포로 주문을 넣고 **느렸던 조회문 그대로** 실행 계획을 봅니다. 금액을 빼고 날짜만 조회하면 인덱스만 읽어도 돼서 계획이 달라질 수 있습니다.
 
 하루치 주문이 전체의 1%인데 표를 다 읽는다면 날짜를 앞에 둔 인덱스를 시험해 봅니다. 실행 계획에 `SEARCH`가 나와도 얼마나 빨라졌는지는 알 수 없습니다. 인덱스를 추가하기 전과 후에 같은 날짜로 조회해서 마지막 주문까지 받는 시간을 비교합니다.

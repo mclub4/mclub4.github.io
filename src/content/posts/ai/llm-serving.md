@@ -4,14 +4,14 @@ description: "24GB GPU에 가중치 16GB를 올리고도 긴 문서 몇 개를 �
 category: ai
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "GPU 메모리는 여러 요청이 함께 쓰는 모델 가중치, 계산 중간값, 앞선 토큰의 계산 결과를 담는 KV cache가 차지합니다."
   - "Llama 3.1 8B에서 키와 값을 FP16으로 저장하면 8천 토큰에 약 1.05GB가 듭니다."
   - "요청끼리 캐시를 공유하지 않으면 각 요청의 입력과 답변 토큰 수를 더해 서버가 확보한 캐시 용량과 견줍니다."
 tags: [LLM, GPU 메모리, KV cache, vLLM, PagedAttention, TTFT]
 needs: [gpu-sharing]
-next: [liquid-cooling, p99]
+next: [stream-latency, liquid-cooling, p99]
 sources:
   - { t: "Meta torchtune v0.6.1 소스 코드, Llama 3.1 8B 설정", u: "https://github.com/meta-pytorch/torchtune/blob/v0.6.1/torchtune/models/llama3_1/_model_builders.py#L21-L39" }
   - { t: "vLLM 논문, Efficient Memory Management for Large Language Model Serving with PagedAttention", u: "https://arxiv.org/pdf/2309.06180" }
@@ -94,6 +94,13 @@ vLLM은 시작할 때 가장 긴 요청 한 건이 캐시에 들어가는지 확
 
 vLLM은 캐시를 일정한 크기의 블록으로 나눕니다. `--block-size 16`이면 한 블록에 16토큰씩 담습니다. 60억 바이트를 한 블록 크기인 2,097,152바이트로 나누면 2,861블록이 들어갑니다. 토큰 수로는 2,861 × 16 = 45,776개입니다.
 
+GPU 서버에서 이 값들을 모두 넣어 vLLM을 시작합니다. 모델 이름은 Hugging Face의 저장소 이름이고, 이 모델은 내려받기 전에 사용 동의가 필요합니다.
+
+```bash
+vllm serve meta-llama/Llama-3.1-8B-Instruct --dtype half --kv-cache-dtype auto \
+  --gpu-memory-utilization 0.95 --block-size 16 --max-model-len 16384
+```
+
 GPU 서버의 vLLM 시작 로그에서 `GPU KV cache size`를 찾습니다. 아래 예시에서는 [vLLM 소스 코드](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/v1/core/kv_cache_utils.py#L1207-L1225)에 나온 로그 형식에 맞춰 앞서 계산한 값을 넣었습니다.
 
 ```text
@@ -149,7 +156,13 @@ vLLM 서버의 `/metrics`에서 세 지표를 봅니다.
 
 첫 답이 늦으면 `vllm:num_requests_waiting`을 같이 봅니다. 아직 차례를 기다리는 요청 수입니다. 이때 `vllm:kv_cache_usage_perc`가 1에 가까우면 캐시 블록도 거의 다 쓴 상태입니다.
 
-답이 한 번씩 멈칫하면 요청별 평균인 TPOT로는 놓치기 쉽습니다. Prometheus로 지표를 수집했다면 같은 서버에서 측정한 토큰 간격을 5분 단위로 살펴봅니다. 각 구간의 99백분위수(p99)는 [`histogram_quantile`](https://prometheus.io/docs/prometheus/3.17/querying/functions/#histogram_quantile)로 추정합니다. 요청 기록에서 각 요청의 도착 시각과 입력 토큰 수를 대조합니다. 이렇게 하면 p99가 오른 시간대에 긴 입력이 몰렸는지 알 수 있습니다.
+답이 한 번씩 멈칫하면 요청별 평균인 TPOT로는 놓치기 쉽습니다. Prometheus로 지표를 수집했다면 같은 서버에서 측정한 토큰 간격을 5분 단위로 살펴봅니다. 각 구간의 99백분위수(p99)는 [`histogram_quantile`](https://prometheus.io/docs/prometheus/3.17/querying/functions/#histogram_quantile)로 추정합니다.
+
+```promql
+histogram_quantile(0.99, sum by (le) (rate(vllm:inter_token_latency_seconds_bucket[5m])))
+```
+
+요청 기록에서 각 요청의 도착 시각과 입력 토큰 수를 대조합니다. 이렇게 하면 p99가 오른 시간대에 긴 입력이 몰렸는지 알 수 있습니다.
 
 GPU가 긴 문서를 한꺼번에 읽느라 쓰던 답의 다음 토큰이 늦어질 수 있습니다. 긴 입력을 나눠 읽는 기능을 chunked prefill이라고 합니다. vLLM V1은 이 기능을 지원하는 환경에서 기본으로 켜 둡니다. GPU 서버의 [시작 로그](https://github.com/vllm-project/vllm/blob/v0.35.0/vllm/config/scheduler.py#L393-L397)에서 `Chunked prefill is enabled` 문구를 찾습니다. 같은 줄에 배치당 토큰 한도(`max_num_batched_tokens`)도 나옵니다.
 

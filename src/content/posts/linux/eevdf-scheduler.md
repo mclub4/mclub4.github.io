@@ -24,7 +24,7 @@ sources:
 
 `cat: /sys/kernel/debug/sched/min_granularity_ns: No such file or directory`
 
-이 파일로 작업이 한 번에 쓸 수 있는 최소 CPU 시간을 정했습니다. 리눅스 6.6에서 일반 작업에 CPU 시간을 나눠 주는 방식이 바뀌면서 이 파일이 사라졌습니다.
+스크립트는 값을 바꾸기 전에 지금 값을 `cat`으로 읽어 두는데, 그 줄에서 멈췄습니다. 이 파일로 작업이 한 번에 쓸 수 있는 최소 CPU 시간을 정했습니다. 리눅스 6.6에서 일반 작업에 CPU 시간을 나눠 주는 방식이 바뀌면서 이 파일이 사라졌습니다.
 
 ## 시간 설정이 base_slice_ns로 바뀌었습니다
 
@@ -49,6 +49,8 @@ $ sudo cat /sys/kernel/debug/sched/base_slice_ns
 6.12에서 `base_slice_ns`의 기본값은 0.75ms에 `1 + log2(CPU 수)`를 곱해 구합니다. 이때 `log2`의 소수점 이하는 버립니다. 켜져 있는 CPU가 8개를 넘어도 8개로 계산합니다. 그래서 CPU가 8개 이상이면 `0.75 × (1 + 3) = 3`ms입니다. CPU가 4개면 2.25ms, 1개면 0.75ms입니다.
 
 [6.15부터는](https://github.com/torvalds/linux/commit/2ae891b826958b60919ea21c727f77bcd6ffcc2c) 0.75ms 대신 0.7ms를 곱합니다. 따라서 CPU가 8개 이상이면 기본값은 2.8ms입니다.
+
+도입의 튜닝 스크립트에서는 `min_granularity_ns`를 읽고 쓰는 줄을 지웁니다. 비슷한 조정이 꼭 필요하면 `base_slice_ns`로 바꾸되, debugfs의 파일 이름은 다음 버전에서 또 바뀔 수 있습니다. 그래서 `[ -e 파일 ]`로 파일이 있는지 먼저 검사하고 없으면 건너뛰게 씁니다.
 
 ## CFS는 nice 값에 따라 시간 조각의 길이를 달리했습니다
 

@@ -4,13 +4,13 @@ description: "인증서를 교체한 뒤 curl만 실패할 때 서버가 중간 
 category: network
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "서버가 중간 인증서를 빠뜨려도 브라우저는 저장해 둔 인증서를 쓸 수 있습니다."
   - "리눅스에서 OpenSSL을 쓰는 curl은 빠진 중간 인증서를 자동으로 내려받지 않습니다."
   - "`openssl s_client -showcerts`로 누락을 확인하면 서버 인증서 뒤에 중간 인증서를 붙여 보내고 같은 curl 명령으로 다시 검증합니다."
 tags: [TLS, 중간 인증서, 인증서 체인, curl, OpenSSL, fullchain.pem]
-needs: [url-to-page]
+needs: [url-to-page, public-key-basics]
 next: [cert-lifetime]
 sources:
   - { t: "curl FAQ, 브라우저에서만 인증서 검증이 성공하는 이유", u: "https://curl.se/docs/faq.html" }
@@ -27,13 +27,13 @@ sources:
 ```console
 $ curl -v https://example.com/
 ...
-*  CAfile: /etc/ssl/example-ca.pem
+*  CAfile: /etc/ssl/certs/ca-certificates.crt
 ...
 curl: (60) SSL certificate problem: unable to get local issuer certificate
 ...
 ```
 
-마지막 오류에서 `issuer`는 인증서를 발급한 곳입니다. 검증에 필요한 발급자의 인증서를 찾지 못했다는 뜻입니다. 이 문구만으로는 어느 인증서가 빠졌는지 알 수 없습니다. curl 8.17.0부터 8.23.0까지는 오류 메시지가 다릅니다. `SSL certificate problem:` 대신 `SSL certificate OpenSSL verify result:`가 나옵니다. 메시지 끝에는 `(20)`이 붙습니다.
+마지막 오류에서 `issuer`는 인증서를 발급한 곳입니다. 검증에 필요한 발급자의 인증서를 찾지 못했다는 뜻입니다. 이 문구만으로는 어느 인증서가 빠졌는지 알 수 없습니다. curl 8.17.0부터 8.23.0까지는 오류 메시지가 다릅니다. `SSL certificate problem:` 대신 `SSL certificate OpenSSL verify result:`가 나옵니다. 메시지 끝에는 `(20)`이 붙습니다. 8.24.0부터는 다시 `SSL certificate problem:`이 나옵니다.
 
 점검 서버에서 `curl -V`를 실행합니다. 첫 줄에서 괄호 밖에 `OpenSSL/`이 보이면 기본으로 쓰는 TLS 라이브러리가 OpenSSL입니다. 이 예에서는 스크립트도 OpenSSL을 씁니다.
 
@@ -101,7 +101,7 @@ panels:
       1 s: Example Intermediate
         i: Example Root
     note: 루트 인증서는 보통 보내지 않습니다.
-foot: Nginx 공식 문서의 출력 형식에 맞춰 이름만 남긴 예입니다. 이름이 이어져도 서명 검증은 별도로 해야 합니다.
+foot: OpenSSL `s_client` 출력에서 이름만 남긴 예입니다. 이름이 이어져도 서명 검증은 별도로 해야 합니다.
 ```
 
 > [!WARNING]
@@ -113,7 +113,14 @@ foot: Nginx 공식 문서의 출력 형식에 맞춰 이름만 남긴 예입니�
 
 서버가 0번만 보냈다면 파일로도 원인을 좁힐 수 있습니다. 여기서는 Certbot으로 발급받은 인증서를 씁니다. 웹 서버에서 `sudo certbot certificates`를 실행합니다. 해당 도메인의 `Certificate Path`에서 인증서가 든 폴더를 찾습니다.
 
-`cert.pem`은 서버 인증서이고 `chain.pem`은 중간 인증서 묶음입니다. 점검 서버에 새 빈 폴더를 만듭니다. 두 파일은 심볼릭 링크이므로 링크가 가리키는 파일의 내용을 같은 이름으로 복사합니다. 개인 키인 `privkey.pem`은 웹 서버에 둡니다.
+`cert.pem`은 서버 인증서이고 `chain.pem`은 중간 인증서 묶음입니다. 두 파일은 심볼릭 링크이므로 `cp -L`로 링크가 가리키는 내용을 복사합니다. 개인 키인 `privkey.pem`은 옮기지 않습니다. 웹 서버(`web-01`)에서 빈 임시 폴더에 두 파일을 복사합니다. 마지막 줄에 나온 폴더 경로를 다음 단계에서 씁니다.
+
+```bash
+d=$(mktemp -d) && sudo cp -L /etc/letsencrypt/live/example.com/{cert,chain}.pem "$d" &&
+  sudo chown "$USER" "$d"/*.pem && echo "$d"
+```
+
+점검 서버에서 빈 작업 폴더를 만들고 들어간 뒤 `scp 'web-01:<폴더 경로>/*.pem' .`로 가져옵니다. 다 가져왔으면 웹 서버에서 `rm -r -- "$d"`로 임시 폴더를 지웁니다.
 
 이 예에서 OpenSSL은 루트 인증서를 신뢰하지만 중간 인증서는 갖고 있지 않습니다. 점검 서버에서 두 파일을 둔 폴더로 이동해 차례로 실행합니다. 출력은 OpenSSL의 `verify` 소스 코드에 맞춘 예입니다.
 
@@ -169,3 +176,5 @@ $ curl -v https://example.com/
 ```
 
 curl 8.17.0부터는 인증서 검증 성공 메시지가 바뀌었습니다. `SSL certificate verify ok.` 대신 `SSL certificate verified via OpenSSL.`이 나옵니다.
+
+확인을 마치면 점검 서버에서 `cert.pem`과 `chain.pem`을 가져온 작업 폴더를 지웁니다.

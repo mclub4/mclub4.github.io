@@ -4,7 +4,7 @@ description: "터미널에서 리다이렉션 순서에 따라 오류가 화면�
 category: linux
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "`2>&1`은 표준 오류(2번)를 그 순간 표준 출력(1번)이 가는 곳으로 보냅니다."
   - "`>a 2>&1`은 둘 다 파일 a에 씁니다."
@@ -27,9 +27,8 @@ sources:
 연습용 리눅스 서버의 터미널에서 Bash를 엽니다. Bash는 명령을 읽고 실행하는 셸입니다. 빈 작업 폴더를 만들고 그 안으로 이동합니다. 두 단계 중 하나라도 실패하면 멈춥니다. 오류 문구는 영어로 맞추고 뒤에서 비교할 `pipefail` 옵션은 먼저 꺼 둡니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-export LC_ALL=C
+work=$(mktemp -d) && cd "$work" &&
+export LC_ALL=C &&
 set +o pipefail
 ```
 
@@ -182,9 +181,11 @@ $ echo $?
 
 화면에 나온 두 줄은 그대로입니다. 이번에는 `cat`이 돌려준 1이 남았습니다. 여러 명령이 실패하면 그중 가장 오른쪽 명령의 종료 코드를 씁니다.
 
+실습을 마치면 같은 셸에서 `cd ~ && rm -r -- "$work"`로 작업 폴더를 지웁니다.
+
 ## 밤에 예약한 작업의 오류는 어디로 갈까
 
-리눅스에서 쓰는 cron의 한 종류인 Cronie를 예로 들어 봅니다. 명령 끝에 `>app.log`만 붙이면 표준 오류는 터미널 대신 Cronie로 갑니다. 메일 전송을 설정했다면 이 오류를 메일로 받을 수 있습니다. `/usr/sbin/sendmail`이 없으면 Cronie는 메일을 보내는 대신 오류를 [시스템 로그(syslog)](https://man7.org/linux/man-pages/man8/cron.8.html)에 기록합니다. 예약 작업을 등록하는 파일을 crontab이라고 합니다. 여기에 `MAILTO=""`를 지정하면 Cronie는 메일을 보내지 않습니다.
+리눅스에서 쓰는 cron의 한 종류인 Cronie를 예로 들어 봅니다. 명령 끝에 `>app.log`만 붙이면 표준 오류는 터미널 대신 Cronie로 갑니다. 메일 전송을 설정했다면 이 오류를 메일로 받을 수 있습니다. `/usr/sbin/sendmail`이 없으면 Cronie는 메일을 보내는 대신 오류를 [시스템 로그(syslog)](https://man7.org/linux/man-pages/man8/cron.8.html)에 기록합니다. 예약 작업을 등록하는 파일을 crontab이라고 합니다. 여기에 `MAILTO=""`를 지정하면 Cronie는 메일을 보내지 않습니다. Debian과 Ubuntu에 기본으로 깔리는 cron은 Cronie가 아니라서 이 동작이 다를 수 있습니다.
 
 Cronie의 기본 셸은 `/bin/sh`입니다. 위 예시처럼 앞 명령의 실패도 종료 코드에 반영하려면 Bash로 스크립트를 실행합니다. 스크립트 안에서 파이프를 쓰기 전에 `set -o pipefail`로 옵션을 켭니다.
 

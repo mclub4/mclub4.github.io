@@ -4,7 +4,7 @@ description: "Cisco MDS의 로그인 목록과 활성 zone에서 포트 이름�
 category: hardware
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "서버와 스토리지가 모두 FC 패브릭에 로그인해도 이름 서버는 zoning이 허용한 타깃만 서버에 알려 줍니다."
   - "Cisco MDS에서 WWPN으로 zone을 구성했다면 해당 VSAN의 활성 zoneset에서 두 포트 이름이 같은 zone에 있는지 봅니다."
@@ -28,12 +28,12 @@ sources:
 
 FC 스위치로 이은 망을 패브릭이라고 합니다. 포트가 패브릭에 로그인하면 스위치가 통신에 쓸 주소(FCID)를 줍니다. 이 로그인 절차가 FLOGI입니다.
 
-여기서는 두 포트를 같은 Cisco MDS 스위치에 연결했습니다. 스위치 운영체제는 NX-OS 9.5(1)입니다. 조회 권한이 있는 계정으로 스위치에 접속해 `$` 뒤의 명령만 입력합니다.
+여기서는 두 포트를 같은 Cisco MDS 스위치에 연결했습니다. 스위치 운영체제는 NX-OS 9.5(1)입니다. 조회 권한이 있는 계정으로 스위치에 접속해 `switch#` 뒤의 명령만 입력합니다. `switch#`은 MDS 스위치의 프롬프트이고 리눅스 셸이 아닙니다.
 
 아래 출력에서는 포트 이름 가운데를 `xx`로 가렸습니다. 스위치에서 로그인 목록을 봅니다. FLOGI 출력 형식은 Cisco 설정 가이드를 따랐습니다. 값은 같은 가이드의 Autozone 예제에서 가져왔습니다.
 
 ```console
-$ show flogi database
+switch# show flogi database
 ...
 INTERFACE  VSAN  FCID      PORT NAME                NODE NAME
 ...
@@ -53,7 +53,7 @@ INTERFACE  VSAN  FCID      PORT NAME                NODE NAME
 같은 스위치에서 이름 서버의 등록 목록을 조회합니다. Cisco의 Autozone 예제에서 새 서버가 들어온 뒤의 출력 일부를 옮겼습니다.
 
 ```console
-$ show fcns database
+switch# show fcns database
 VSAN 1:
 ...
 FCID        TYPE  PWWN                     (VENDOR)  FC4-TYPE:FEATURE
@@ -77,7 +77,7 @@ zone을 하나 이상 모은 묶음이 zoneset입니다. Cisco MDS에서 한 VSA
 같은 스위치에서 `active`를 붙여 현재 적용 중인 묶음을 봅니다. `1`은 로그인 목록에서 확인한 VSAN 번호로 바꿉니다. Cisco 예제에서 새 포트를 반영하기 전의 출력입니다. zoneset과 zone 이름은 예시용으로 바꿨습니다.
 
 ```console
-$ show zoneset active vsan 1
+switch# show zoneset active vsan 1
 zoneset name fabric_a vsan 1
   zone name old_server vsan 1
   * fcid 0xee0000 [pwwn 20:00:xx:xx:xx:xx:00:00]
@@ -93,7 +93,7 @@ zone이 여러 개라면 타깃이 나온 곳마다 같은 `zone name` 아래에
 같은 스위치에서 zone 상태를 조회합니다. Cisco 문서의 출력에서 VSAN 1의 정책이 나온 줄을 골랐습니다.
 
 ```console
-$ show zone status
+switch# show zone status
 VSAN: 1 default-zone: deny distribute: active only Interop: default
 ...
 ```
@@ -140,12 +140,31 @@ edges:
 
 아래쪽 경로를 확인할 때는 B의 스위치에서 HBA 포트 B와 타깃 B의 이름을 찾습니다. 두 이름이 같은 zone에 있어도 위쪽 경로의 통신까지 허용되지는 않습니다.
 
-위쪽 경로에서는 옆 서버의 zone을 그대로 둡니다. 관리자가 HBA 포트 A와 타깃 A를 묶은 zone을 추가하고 zoneset을 다시 활성화했다고 해 봅니다.
+위쪽 경로에서는 옆 서버의 zone을 그대로 두고, HBA 포트 A와 타깃 A를 묶은 zone을 더합니다.
 
-패브릭 A의 스위치에서 활성 zoneset을 다시 확인합니다. Cisco 예제의 변경 후 구성원을 활성 zoneset 출력 형식에 맞춰 적었습니다.
+> [!WARNING]
+> [Cisco 가이드](https://www.cisco.com/c/en/us/td/docs/dcn/mds9000/sw/9x/configuration/fabric/cisco-mds-9000-nx-os-fabric-configuration-guide-9x/configuring_and_managing_zones.html)에 따르면 zoneset을 활성화하면 편집본(full zoneset)을 복사한 내용이 그 VSAN의 zoning이 됩니다. 편집본에 `old_server`가 빠져 있으면 옆 서버도 스토리지를 잃습니다. 활성화하기 전에 `show zoneset vsan 1`(편집본)과 `show zoneset active vsan 1`(지금 적용 중)을 견줘 기존 zone이 모두 있는지 확인하고, 두 출력을 저장해 둡니다. 점검 시간에 패브릭 A부터 바꾸고, B는 A의 확인이 끝난 뒤에 바꿉니다.
+
+변경 권한이 있는 계정으로 패브릭 A의 스위치에 접속해 설정 모드에서 입력합니다. 명령 형식은 같은 Cisco 가이드를 따랐습니다. `xx` 자리는 앞에서 적어 둔 이름 전체로 채웁니다.
 
 ```console
-$ show zoneset active vsan 1
+switch# configure terminal
+switch(config)# zone name new_server vsan 1
+switch(config-zone)# member pwwn 20:00:xx:xx:xx:xx:00:01
+switch(config-zone)# member pwwn 20:01:xx:xx:xx:xx:01:00
+switch(config-zone)# exit
+switch(config)# zoneset name fabric_a vsan 1
+switch(config-zoneset)# member new_server
+switch(config-zoneset)# exit
+switch(config)# zoneset activate name fabric_a vsan 1
+```
+
+`show zone status`에 `mode: enhanced`가 보이는 스위치에서는 활성화가 보류됩니다. 이때는 `zone commit vsan 1`까지 실행해야 적용됩니다. 되돌릴 때는 `zoneset name fabric_a vsan 1` 아래에서 `no member new_server`로 새 zone을 빼고 다시 활성화합니다.
+
+같은 스위치에서 활성 zoneset을 다시 확인합니다. Cisco 예제의 변경 후 구성원을 활성 zoneset 출력 형식에 맞춰 적었습니다.
+
+```console
+switch# show zoneset active vsan 1
 zoneset name fabric_a vsan 1
   ...
   zone name new_server vsan 1
@@ -154,4 +173,4 @@ zoneset name fabric_a vsan 1
   ...
 ```
 
-이제 `new_server` 아래에 `00:01`과 `01:00`이 나란히 있습니다. 패브릭 A가 이 두 포트의 FC 통신을 허용합니다. 이 출력만으로는 스토리지가 새 서버에 어느 디스크를 내줬는지 알 수 없습니다.
+이제 `new_server` 아래에 `00:01`과 `01:00`이 나란히 있습니다. `...` 자리의 `old_server`도 그대로 있는지 봅니다. 패브릭 A가 이 두 포트의 FC 통신을 허용합니다. 이 출력만으로는 스토리지가 새 서버에 어느 디스크를 내줬는지 알 수 없습니다.

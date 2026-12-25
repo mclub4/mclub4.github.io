@@ -4,14 +4,14 @@ description: "쿠버네티스에서 누가 리더인지 Lease로 확인하고, �
 category: kubernetes
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "컨트롤러 매니저 셋이 같은 Lease로 리더를 뽑으면 평소에는 리더만 컨트롤러를 실행합니다."
   - "기본 설정에서 각 후보는 마지막 갱신을 본 뒤 15초 동안 기록이 그대로면 리더 자리를 넘겨받으려 합니다."
   - "리더가 바뀌어도 이전 리더가 하던 일이 잠시 겹칠 수 있습니다."
 tags: [쿠버네티스, Lease, 리더 선출, kube-controller-manager, client-go]
 needs: [reconcile-loop]
-next: [scheduler-filter-score]
+next: [scheduler-filter-score, clocks]
 sources:
   - { t: "쿠버네티스 공식 문서, 리더 선출과 노드 상태 확인에 쓰는 Lease", u: "https://kubernetes.io/docs/concepts/architecture/leases/" }
   - { t: "kube-controller-manager의 리더 선출 옵션과 기본값", u: "https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/" }
@@ -30,7 +30,7 @@ sources:
 
 누가 리더인지는 **Lease**에 적혀 있습니다. Lease는 누가 얼마 동안 일을 맡는지 기록하는 쿠버네티스 오브젝트입니다. `coordination.k8s.io`라는 API 그룹에 속합니다.
 
-[kind 기본 설정](https://kind.sigs.k8s.io/docs/user/configuration/#nodes)으로 만든 클러스터에는 컨트롤 플레인 노드가 하나뿐입니다. 여기서는 리더 이름과 갱신을 확인할 수 있습니다. 세 후보가 경쟁하려면 컨트롤 플레인 노드가 세 개 필요합니다.
+[kind 기본 설정](https://kind.sigs.k8s.io/docs/user/configuration/#nodes)으로 만든 클러스터에는 컨트롤 플레인 노드가 하나뿐입니다. 여기서는 리더 이름과 갱신을 확인할 수 있습니다. 세 후보가 경쟁하려면 컨트롤 플레인 노드가 세 개 필요합니다. kind 설정 파일의 `nodes`에 `- role: control-plane`을 세 줄 적으면 됩니다.
 
 내 PC의 `kubectl`이 [kind 실습용 클러스터](https://kind.sigs.k8s.io/docs/user/quick-start/)에 연결돼 있어야 합니다. `kube-system`에서 Lease를 조회하고 변경을 지켜볼 권한도 필요합니다. 내 PC에서 실행할 명령과 쿠버네티스 공식 문서의 Lease 출력 형식을 따른 예시입니다.
 
@@ -75,7 +75,7 @@ B_...    15    2023-07-04T21:59:05.065888Z
 
 ## 갱신이 끊기면 얼마나 기다릴까
 
-쿠버네티스 v1.38.0의 기본 설정을 예로 들겠습니다. 리더 A는 Lease 갱신에 성공하면 2초 뒤에 다시 갱신을 시도합니다. 이때부터 10초 동안은 갱신에 실패해도 다시 시도합니다. 그동안 한 번도 성공하지 못하면 리더 자리에서 물러납니다.
+쿠버네티스 v1.38.0의 기본 설정을 예로 들겠습니다. 리더 A는 Lease 갱신에 성공하면 2초 뒤에 다시 갱신을 시도합니다. 이때부터 10초 동안은 갱신에 실패해도 다시 시도합니다. 그동안 한 번도 성공하지 못하면 리더 자리에서 물러납니다. 기본 설정의 kube-controller-manager는 이때 [프로세스를 끝내고](https://github.com/kubernetes/kubernetes/blob/v1.38.0/cmd/kube-controller-manager/app/controllermanager.go#L440-L451) 다시 시작됩니다.
 
 B와 C는 A가 몇 번 실패했는지 알 수 없습니다. 둘이 볼 수 있는 건 API 서버에 남은 기록뿐입니다. 각자 마지막으로 기록이 바뀐 걸 본 뒤 **15초**를 기다립니다. 이 시간이 앞에서 본 `leaseDurationSeconds`입니다. 기다리는 동안 새 갱신을 보면 그때부터 다시 15초를 셉니다.
 
@@ -110,7 +110,7 @@ msgs:
 
 두 후보는 변경을 요청할 때 읽어 둔 Lease의 버전(`resourceVersion`)도 함께 보냅니다. API 서버가 B의 요청을 먼저 저장하면 Lease의 버전이 바뀝니다. 이제 B가 새 리더로 일을 시작합니다. C의 요청에는 예전 버전이 적혀 있어 API 서버가 변경을 거절합니다. 이때 돌아오는 응답이 `409 Conflict`입니다.
 
-그래서 A가 멈춘 지 정확히 15초 만에 B가 일을 시작한다는 보장은 없습니다. B와 C도 API 서버와 통신할 수 없다면 아무리 기다려도 일을 이어받을 수 없습니다.
+그래서 A가 멈춘 지 정확히 15초 만에 B가 일을 시작한다는 보장은 없습니다. 후보는 2초에 무작위 지연을 더한 간격으로 Lease를 확인하므로 15초가 지난 뒤에도 몇 초 늦게 자리를 넘겨받습니다. B와 C도 API 서버와 통신할 수 없다면 아무리 기다려도 일을 이어받을 수 없습니다.
 
 ## 리더가 둘이 될 수도 있을까
 

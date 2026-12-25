@@ -11,7 +11,7 @@ tldr:
   - "내장 NFS 볼륨이나 fsGroupPolicy가 None인 CSI 볼륨에서는 kubelet이 파일의 그룹을 바꾸지 않습니다. NFS 서버에서 폴더의 그룹을 맞추고 그룹에 쓰기·실행 권한을 준 뒤 파드에 그 그룹을 추가합니다."
 tags: [쿠버네티스, fsGroup, securityContext, PVC, 파일 권한, NFS]
 needs: [permissions, pvc-binding]
-next: [pv-reclaim]
+next: [init-order, pv-reclaim]
 sources:
   - { t: "쿠버네티스 공식 문서, 파드의 securityContext와 fsGroupChangePolicy", u: "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/" }
   - { t: "쿠버네티스 v1.38.0 소스, kubelet이 볼륨의 그룹과 권한을 바꾸는 코드", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/volume/volume_linux.go#L148-L230" }
@@ -90,7 +90,7 @@ pod "perm-demo" deleted from practice namespace
     fsGroup: 2000
 ```
 
-kubelet은 노드에서 파드를 실행합니다. 여기서는 kubelet이 [볼륨을 붙일 때](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/volume/volume_linux.go#L148-L181) 파일과 폴더의 그룹을 2000으로 바꿉니다. 맨 위 폴더는 마지막에 처리합니다. 소유자 UID는 그대로 둡니다.
+kubelet은 노드에서 파드를 실행합니다. 여기서는 kubelet이 [볼륨을 붙일 때](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/volume/volume_linux.go#L148-L181) 파일과 폴더의 그룹을 2000으로 바꿉니다. 맨 위 폴더는 마지막에 처리합니다. 소유자 UID는 그대로 둡니다. 이 동작은 드라이버 설정에 따라 다릅니다. 그룹이 바뀌지 않으면 아래 'kubelet이 그룹을 바꾸지 않는 경우'를 먼저 봅니다.
 
 기존 권한에 소유자와 그룹의 읽기·쓰기 권한(0660)을 더합니다. 폴더에는 실행 권한(0110)과 setgid도 더합니다. 심볼릭 링크의 권한은 바꾸지 않습니다.
 
@@ -125,7 +125,7 @@ $ kubectl -n practice exec perm-demo -- stat -c '%u:%g %a' /data/probe
 
 ## OnRootMismatch로 순회를 줄입니다
 
-`fsGroupChangePolicy`의 기본값은 `Always`입니다. kubelet은 볼륨을 붙일 때마다 모든 파일의 그룹과 권한을 다시 설정합니다. 파일이 수백만 개면 파드가 늦게 뜰 수 있습니다. 작업이 30초를 넘기면 파드에 `VolumePermissionChangeInProgress` 경고 이벤트를 남깁니다.
+`fsGroupChangePolicy`의 기본값은 `Always`입니다. kubelet은 파드가 시작해 볼륨을 마운트할 때마다 모든 파일의 그룹과 권한을 다시 설정합니다. 파일이 수백만 개면 파드가 늦게 뜰 수 있습니다. 작업이 30초를 넘기면 파드에 `VolumePermissionChangeInProgress` 경고 이벤트를 남깁니다.
 
 `OnRootMismatch`를 지정하면 kubelet이 [맨 위 폴더부터 확인합니다](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/volume/volume_linux.go#L183-L230). 이 예시에서는 세 조건이 모두 맞으면 하위 파일을 건너뜁니다.
 
@@ -166,8 +166,10 @@ CSI 볼륨은 드라이버에 따라 다릅니다. `VOLUME_MOUNT_GROUP`을 지�
 
 앱보다 먼저 뜨는 [init 컨테이너](/posts/init-order/)에서 `chown -R 1000:3000 /data`를 실행할 수도 있습니다. 세 가지 제약이 있습니다.
 
-첫째, 파일 소유자를 바꾸려면 `CAP_CHOWN` 권한이 필요합니다. [restricted 정책](https://kubernetes.io/docs/concepts/security/pod-security-standards/)에 따라 init 컨테이너도 리눅스 특수 권한(capability)을 모두 버려야 합니다. 다시 추가할 수 있는 권한은 `NET_BIND_SERVICE`뿐입니다. 별도 사용자 네임스페이스를 쓰지 않으면 `runAsUser: 0`도 금지합니다. 이 정책을 `enforce` 모드로 적용하면 쿠버네티스가 `CAP_CHOWN`을 요청한 파드를 거부합니다.
+첫째, 파일 소유자를 바꾸려면 `CAP_CHOWN` 권한이 필요합니다. [restricted 정책](https://kubernetes.io/docs/concepts/security/pod-security-standards/)에 따라 init 컨테이너도 리눅스 특수 권한(capability)을 모두 버려야 합니다. 다시 추가할 수 있는 권한은 `NET_BIND_SERVICE`뿐입니다. 별도 사용자 네임스페이스를 쓰지 않으면 `runAsUser: 0`도 금지합니다. 이 정책을 `enforce` 모드로 적용하면 쿠버네티스가 `CAP_CHOWN`을 요청한 파드를 거부합니다. baseline 정책은 `CHOWN` 추가를 허용하지만 restricted 정책은 허용하지 않습니다.
 
 둘째, 리눅스 NFS 서버는 기본 설정인 `root_squash`에 따라 UID 0과 GID 0을 익명 UID와 GID로 바꿉니다. [exports(5)](https://man7.org/linux/man-pages/man5/exports.5.html)에 따르면 기본값은 둘 다 65534입니다. 그래서 컨테이너 안의 root도 NFS 파일 소유자를 바꿀 수 없습니다.
 
 셋째, init 컨테이너가 실행될 때마다 `Always`처럼 하위 파일을 모두 확인합니다. 파일이 많으면 오래 걸릴 수 있습니다. `OnRootMismatch`처럼 작업을 건너뛰려면 조건을 직접 구현해야 합니다.
+
+실습을 마치면 내 PC에서 `kubectl -n practice delete pod perm-demo`로 파드를 지웁니다. PVC `app-data`에는 `/data/probe`와 바뀐 그룹이 남으니, 실습용으로 만든 PVC라면 함께 지웁니다.

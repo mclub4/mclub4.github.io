@@ -4,19 +4,19 @@ description: "etcd 서버 한 대를 점검하는 동안 다른 한 대가 고�
 category: kubernetes
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "etcd는 투표권이 있는 멤버의 과반수가 서로 통신하며 같은 변경을 기록해야 쓰기를 확정합니다."
   - "3대와 4대는 한 대까지, 5대는 두 대까지 멈춰도 과반수가 남습니다."
   - "7대는 세 대의 고장까지 견디지만 복제할 곳이 늘어 쓰기가 느려질 수 있습니다."
 tags: [etcd, Raft, 쿼럼, 과반수, 쿠버네티스, fsync]
-needs: [reconcile-loop]
+needs: []
 next: [etcd-mvcc, page-cache-fsync, backup-restore]
 sources:
   - { t: "etcd 3.7 FAQ, 멤버 수와 장애 허용 범위, 디스크 지연", u: "https://etcd.io/docs/v3.7/faq/" }
   - { t: "etcd 3.7, 쿠버네티스에서 멤버 목록 확인하기", u: "https://etcd.io/docs/v3.7/op-guide/kubernetes/" }
   - { t: "etcd 3.7, 스냅샷을 요청할 멤버 지정하기", u: "https://etcd.io/docs/v3.7/tasks/operator/how-to-save-database/" }
-  - { t: "Prometheus, histogram_quantile로 백분위수 구하기", u: "https://prometheus.io/docs/prometheus/latest/querying/functions/#histogram_quantile" }
+  - { t: "Prometheus, histogram_quantile로 백분위수 구하기", u: "https://prometheus.io/docs/prometheus/3.17/querying/functions/#histogram_quantile" }
   - { t: "쿠버네티스 공식 문서, etcd 장애와 백업", u: "https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/" }
 ---
 
@@ -63,7 +63,7 @@ etcd 멤버들은 [Raft](https://raft.github.io/raft.pdf)라는 방식으로 변
 | 6대 | 4대 | 2대 |
 | 7대 | 4대 | 3대 |
 
-과반수는 클러스터에 등록된 멤버의 절반을 넘어야 합니다. 서버를 꺼도 멤버 목록에는 그대로 남습니다. 네 대 중 두 대를 껐다면 남은 두 대는 딱 절반입니다. 세 대로 운영할 때보다 서버를 한 대 더 들였는데, 쿼럼도 두 대에서 세 대로 늘었습니다.
+과반수는 클러스터에 등록된 멤버의 절반을 넘어야 합니다. 서버를 꺼도 멤버 목록에는 그대로 남습니다. 네 대 중 두 대를 껐다면 남은 두 대는 딱 절반입니다. 세 대로 운영할 때보다 서버를 한 대 더 들였는데, 쿼럼도 두 대에서 세 대로 늘었습니다. 그래서 [etcd FAQ](https://etcd.io/docs/v3.7/faq/)는 고장 난 멤버를 바꿀 때 먼저 목록에서 지우고(`member remove`) 새 멤버를 넣으라고 권합니다.
 
 네 대에서 다섯 대로 늘릴 때는 쿼럼이 세 대 그대로입니다. 이때 비로소 한 대를 점검하면서 다른 한 대의 고장까지 견딜 수 있습니다.
 
@@ -151,7 +151,7 @@ edges:
 
 걸린 시간을 짧은 순으로 줄 세웠을 때 99% 지점이 p99입니다. etcd 공식 문서는 **p99가 10ms 미만**인지 확인하라고 권합니다. 초 단위라면 0.01보다 작은지 봅니다.
 
-Prometheus가 각 멤버의 지표를 따로 수집하는 환경에서 확인해 봅니다. 내 PC에서 Prometheus 조회 화면을 열고 리더가 바뀐 시각을 선택합니다. 다음 쿼리로 직전 5분간의 p99를 추정합니다.
+Prometheus가 각 멤버의 지표를 따로 수집하는 환경에서 확인해 봅니다. 내 PC에서 Prometheus 조회 화면을 열고 리더가 바뀐 시각을 선택합니다. 그 시각은 [`etcd_server_leader_changes_seen_total`](https://etcd.io/docs/v3.7/metrics/)이 늘어난 때입니다. 다음 쿼리로 직전 5분간의 p99를 추정합니다.
 
 ```promql
 histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket[5m]))
@@ -168,13 +168,14 @@ histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket[5m]))
 > [!WARNING]
 > 스냅샷에는 비밀번호 같은 정보도 들어갈 수 있으니 암호화해 보관합니다.
 
-스냅샷은 멤버 한 대에만 요청합니다. `$HOME/backups`는 미리 준비한 암호화된 백업 폴더입니다. 관리 서버에서 앞서 접속 정보를 설정한 셸로 돌아갑니다. 매번 새 폴더를 만들어 그 안에 저장합니다. 아래는 [etcdctl 소스](https://raw.githubusercontent.com/etcd-io/etcd/v3.7.5/etcdctl/ctlv3/command/snapshot_command.go)에 나온 저장 성공 메시지입니다.
+스냅샷은 멤버 한 대에만 요청합니다. `$HOME/backups`는 미리 준비한 암호화된 백업 폴더입니다. 관리 서버에서 앞서 접속 정보를 설정한 셸로 돌아갑니다. 매번 새 폴더를 만들어 그 안에 저장합니다. 폴더를 만들지 못하면 `cd`도 실행하지 않으니 거기서 멈춥니다. 아래는 [etcdctl 소스](https://raw.githubusercontent.com/etcd-io/etcd/v3.7.5/etcdctl/ctlv3/command/snapshot_command.go)에 나온 저장 성공 메시지입니다.
 
 ```console
-$ work=$(mktemp -d "$HOME/backups/etcd.XXXXXXXX") || exit 1
-$ cd "$work" || exit 1
+$ work=$(mktemp -d "$HOME/backups/etcd.XXXXXXXX") && cd "$work"
 $ etcdctl --endpoints="$endpoint" snapshot save snapshot.db
 ...
 Snapshot saved at snapshot.db
 ...
 ```
+
+같은 폴더에서 `etcdutl snapshot status snapshot.db -w table`을 실행해 파일이 온전한지 봅니다. [etcdutl v3.7.5](https://raw.githubusercontent.com/etcd-io/etcd/v3.7.5/etcdutl/etcdutl/snapshot_command.go)는 파일을 열어 해시와 revision, 키 개수를 보여 줍니다. 오류가 나면 그 파일은 복구에 쓰지 않습니다.

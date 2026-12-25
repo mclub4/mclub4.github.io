@@ -4,7 +4,7 @@ description: "PostgreSQL에서 주문을 저장한 서버와 내역을 읽는 �
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "비동기 복제에서는 주 서버가 주문을 확정하고 성공을 알려도 읽기 복제본에는 아직 주문이 안 보일 수 있습니다."
   - "주문 직후 내역을 보여 줘야 한다면 커밋 성공 후 그 주문을 받은 주 서버에서 새로 조회합니다."
@@ -42,6 +42,17 @@ psql -X -q --csv -h primary.example.com -U app -d shop
 psql -X -q --csv -h read-a.example.com -U app -d shop
 ```
 
+같은 랜의 복제본은 보통 금방 따라잡아서 첫 장면을 보기 어렵습니다. 그래서 **실습용 복제본에서만** [`recovery_min_apply_delay`](https://www.postgresql.org/docs/19/runtime-config-replication.html#GUC-RECOVERY-MIN-APPLY-DELAY)로 커밋 기록의 재생을 30초 늦춥니다. 운영 복제본에서는 바꾸지 않습니다. 오른쪽 창을 하나 더 열어 복제본에 관리자 계정으로 접속하고 지금 값을 적어 둡니다. 기본값은 `0`입니다.
+
+```sql
+SHOW recovery_min_apply_delay;
+ALTER SYSTEM SET recovery_min_apply_delay = '30s';
+SELECT pg_reload_conf();
+SHOW recovery_min_apply_delay;
+```
+
+이 설정은 [다시 읽기만 해도 바뀝니다](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/misc/guc_parameters.dat#L2453). 마지막 `SHOW`가 `30s`가 아니면 실습을 멈춥니다.
+
 왼쪽 주 서버에서 주문표를 만들고 머그잔 주문을 넣습니다. `id`는 주문마다 [자동으로 붙는 번호](https://www.postgresql.org/docs/19/ddl-identity-columns.html)이고 `item`은 상품명입니다. 마지막에 `COMMIT`으로 두 작업을 함께 확정합니다. 오류가 나면 여기서 멈춥니다.
 
 ```sql
@@ -51,7 +62,7 @@ INSERT INTO demo_orders (item) VALUES ('머그잔');
 COMMIT;
 ```
 
-오른쪽 복제본에서 주문 번호순으로 내역을 읽습니다. 아직 주문표가 없다는 오류가 나면 잠시 뒤에 다시 조회합니다. 머그잔이 보이면 다음으로 넘어갑니다.
+오른쪽 복제본에서 주문 번호순으로 내역을 읽습니다. 처음 30초는 주문표가 없다는 오류가 나니 잠시 뒤에 다시 조회합니다. 머그잔이 보이면 다음으로 넘어갑니다.
 
 ```sql
 SELECT item FROM demo_orders ORDER BY id;
@@ -78,43 +89,30 @@ item
 머그잔
 ```
 
-머그잔이 보이니 주문표를 읽는 데는 성공했습니다. 두 창을 오가는 동안 복제본이 따라잡으면 원두까지 두 줄이 나옵니다.
+머그잔이 보이니 주문표를 읽는 데는 성공했습니다. 커밋 뒤 30초가 지나 복제본이 커밋 기록을 재생하면 원두까지 두 줄이 나옵니다.
 
 ## 디스크에 쓴 뒤에도 원두가 안 보일 수 있습니다
 
 PostgreSQL이 변경 내용을 순서대로 적는 로그가 [WAL](/posts/page-cache-fsync/)입니다. 여기에는 원두를 한 줄 넣은 기록과 그 주문을 확정한 커밋 기록이 따로 있습니다. 복제본이 WAL을 읽고 기록대로 변경을 적용하는 일을 **재생**이라고 합니다.
 
-WAL 안에서 바이트 단위로 센 위치를 [LSN](https://www.postgresql.org/docs/19/datatype-pg-lsn.html)이라고 합니다. 원두 주문의 커밋 기록이 끝나는 위치를 기준으로 복제본이 어디까지 처리했는지 봅니다. PostgreSQL 17과 19에서 각 위치의 뜻은 같습니다.
+WAL 안에서 바이트 단위로 센 위치를 [LSN](https://www.postgresql.org/docs/19/datatype-pg-lsn.html)이라고 합니다. 원두 주문의 커밋 기록이 끝나는 위치를 기준으로 복제본이 어디까지 처리했는지 봅니다.
 
 기본 격리 수준인 Read Committed에서는 조회를 시작할 때마다 [어느 시점의 데이터를 읽을지 정합니다](/posts/pg-snapshot/). 그 시점에 보이는 데이터의 상태가 스냅샷입니다.
 
-```timeline
+```seq
 title: 비동기 복제에서 첫 조회가 커밋 재생보다 빨랐을 때
-desc: 두 조회 모두 같은 복제본에서 새 스냅샷으로 시작합니다.
-events:
-  - at: 주 서버
-    t: 원두 주문 확정
-    d: 앱에 주문 성공을 알립니다.
-    tone: blue
-  - at: 복제본
-    t: WAL 수신
-    d: 원두 주문의 커밋 기록까지 받습니다.
-  - at: 복제본
-    t: 파일에 쓰기
-    d: "파일에 쓴 위치는 `write_lsn`"
-  - at: 복제본
-    t: 디스크 동기화
-    d: "동기화한 위치는 `flush_lsn`"
-  - at: 첫 조회
-    t: 머그잔만 보임
-    tone: orange
-  - at: 복제본
-    t: 커밋 기록 재생
-    d: "재생한 위치는 `replay_lsn`"
-    tone: blue
-  - at: 새로 고침
-    t: 머그잔과 원두
-    tone: green
+actors: [앱, 주 서버, 복제본]
+msgs:
+  - { from: 앱, to: 주 서버, t: 원두 주문 커밋 }
+  - { from: 주 서버, to: 앱, t: 주문 성공, tone: blue }
+  - { from: 주 서버, to: 복제본, t: WAL 전송, d: 커밋 기록까지 }
+  - { note: 파일에 쓰기(write_lsn)와 디스크 동기화(flush_lsn), at: 복제본 }
+  - { from: 앱, to: 복제본, t: 첫 조회 }
+  - { from: 복제본, to: 앱, t: 머그잔만, dash: true, tone: orange }
+  - { note: 커밋 기록 재생(replay_lsn), at: 복제본, tone: blue }
+  - { from: 앱, to: 복제본, t: 새로 고침 }
+  - { from: 복제본, to: 앱, t: 머그잔과 원두, dash: true, tone: green }
+foot: 두 조회 모두 같은 복제본에서 새 스냅샷으로 시작합니다.
 ```
 
 첫 조회 때 복제본의 디스크에는 원두 주문을 확정한 기록까지 있습니다. 주문표에 원두 한 줄을 이미 넣었더라도 **커밋 기록을 재생하기 전에는** 그 줄을 보여 주지 않습니다. 첫 조회가 끝나기 전에 재생을 마쳐도 그 조회의 스냅샷은 그대로입니다.
@@ -149,9 +147,9 @@ t,t,f
 
 복제본이 알려 온 위치가 기준에 도달했으면 [`t`, 못 미쳤으면 `f`](https://www.postgresql.org/docs/19/datatype-boolean.html)입니다. 앞의 두 칸을 보면 복제본이 파일에 쓰고 디스크에 동기화하는 일까지 마쳤습니다.
 
-마지막 칸이 `f`여도 원두가 안 보인다고 단정할 수는 없습니다. 주문을 확정한 뒤 기준을 읽기까지 다른 주문이 더 들어왔다고 해 봅니다. 복제본이 원두까지만 재생했다면 원두는 보여도 기준에는 못 미칩니다. [복제본이 재생 위치를 뒤늦게 알릴 때](https://www.postgresql.org/docs/19/runtime-config-replication.html#GUC-WAL-RECEIVER-STATUS-INTERVAL)도 있습니다.
+마지막 칸이 `f`여도 원두가 안 보인다고 단정할 수는 없습니다. 기준 위치가 원두 커밋보다 뒤일 수 있습니다. [복제본이 재생 위치를 뒤늦게 알릴 때](https://www.postgresql.org/docs/19/runtime-config-replication.html#GUC-WAL-RECEIVER-STATUS-INTERVAL)도 있습니다.
 
-왼쪽 주 서버에서 `target`은 그대로 두고 `pg_stat_replication` 조회만 다시 실행합니다. 아래는 복제본이 기준 위치까지 재생했다고 알린 뒤의 예시입니다. 앞과 같은 `psql`의 CSV 형식입니다.
+왼쪽 주 서버에서 `target`은 그대로 두고 `pg_stat_replication` 조회만 다시 실행합니다. 아래는 커밋 뒤 30초가 지나 복제본이 기준 위치까지 재생했다고 알린 뒤의 예시입니다.
 
 ```csv
 written,flushed,replayed
@@ -164,7 +162,7 @@ t,t,t
 SELECT item FROM demo_orders ORDER BY id;
 ```
 
-[복제본의 조회 규칙](https://www.postgresql.org/docs/19/hot-standby.html)에 따르면 이번에는 주문 두 건이 모두 보입니다. `psql`의 CSV 형식으로 보면 다음과 같습니다.
+[복제본의 조회 규칙](https://www.postgresql.org/docs/19/hot-standby.html)에 따르면 이번에는 주문 두 건이 모두 보입니다.
 
 ```csv
 item
@@ -186,7 +184,7 @@ item
 
 ## 주문 직후의 조회만 주 서버로 보냅니다
 
-처음의 비동기 복제 환경으로 돌아가 봅니다. 앱에서 주문 완료 화면을 거쳐 내역을 열 때만 주문을 받은 주 서버로 조회를 보냅니다. 원두 주문의 커밋이 끝난 뒤 왼쪽 주 서버에서 같은 SQL로 확인합니다.
+비동기 복제로 돌아갑니다. 앱에서 주문 완료 화면을 거쳐 내역을 열 때만 주문을 받은 주 서버로 조회를 보냅니다. 원두 주문의 커밋이 끝난 뒤 왼쪽 주 서버에서 같은 SQL로 확인합니다.
 
 ```sql
 SELECT item FROM demo_orders ORDER BY id;
@@ -200,4 +198,6 @@ item
 원두
 ```
 
-오른쪽 복제본에 머그잔만 보이던 시점에도 왼쪽 주 서버에서 새로 조회하면 원두까지 두 줄이 나옵니다.
+복제본에 머그잔만 보이던 시점에도 주 서버에서는 원두까지 두 줄이 나옵니다.
+
+실습이 끝나면 복제본의 관리자 창에서 `ALTER SYSTEM RESET recovery_min_apply_delay;`와 `SELECT pg_reload_conf();`를 실행합니다. `SHOW recovery_min_apply_delay;`가 처음 적어 둔 값과 같은지 확인합니다. 다르면 적어 둔 값으로 다시 `ALTER SYSTEM SET`을 합니다. 이어서 왼쪽 주 서버에서 `DROP TABLE demo_orders;`로 주문표를 지웁니다.

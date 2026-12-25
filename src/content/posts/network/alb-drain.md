@@ -4,7 +4,7 @@ description: "서버를 교체할 때 먼저 시작한 다운로드만 끊긴다
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "AWS ALB는 등록 해제를 시작한 서버에 새 요청을 보내지 않지만, 이미 시작한 다운로드는 그 서버가 끝까지 맡습니다."
   - "전송 도중 서버가 연결을 닫거나 ALB의 등록 해제 지연 시간이 끝나면 다운로드가 끊길 수 있습니다."
@@ -118,6 +118,14 @@ HTTP 200  curl 0
 
 위 두 숫자는 전송이 끝나야 나옵니다. 기다리는 동안 두 서버의 로그에서 요청을 찾습니다. B가 받았다면 A를 교체해도 이번 다운로드에는 영향이 없습니다. 그때는 A가 요청을 받을 때까지 다시 시도합니다.
 
-A가 파일을 보내는 동안 시험용 대상 그룹의 `Targets` 탭에서 A만 선택합니다. `Deregister`를 누르고 확인 창에서 한 번 더 눌러 등록 해제를 시작합니다. 이번에는 60초가 지나도 A를 켜 둡니다. [AWS의 종료 절차](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-register-targets.html)에 따라 화면을 새로 고쳐 등록 해제가 끝났는지 확인한 뒤 A를 끕니다.
+A가 파일을 보내는 동안 시험용 대상 그룹의 `Targets` 탭에서 A만 선택합니다. `Deregister`를 누르고 확인 창에서 한 번 더 눌러 등록 해제를 시작합니다. 이번에는 60초가 지나도 A를 켜 둡니다. [AWS의 종료 절차](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-register-targets.html)대로 등록 해제가 끝난 것을 확인한 뒤 A를 끕니다.
+
+화면을 새로 고치는 대신 AWS CLI로 기다릴 수도 있습니다. 내 PC에서 `TG_ARN`에 대상 그룹 ARN을, `A_ID`에 A의 인스턴스 ID를 넣고 실행합니다. [AWS CLI 문서](https://docs.aws.amazon.com/cli/latest/reference/elbv2/wait/target-deregistered.html)에 따르면 이 명령은 출력 없이 15초마다 확인합니다. 40번 확인해도 끝나지 않으면 종료 코드 255로 멈춥니다.
+
+```bash
+aws elbv2 wait target-deregistered --target-group-arn "$TG_ARN" --targets Id="$A_ID"
+```
+
+배포 도구에서는 이 명령이 종료 코드 0으로 끝난 뒤에만 A를 끄게 합니다. 40번은 10분이므로 지연 시간 300초보다 깁니다.
 
 앞에서 계산한 대로 120초가 더 필요했다면 이번에는 A가 꺼지기 전에 전송을 마칩니다. 내 PC에 찍힌 왼쪽 값은 아까와 같은 `200`입니다. 오른쪽은 `18`에서 전송 성공을 뜻하는 `0`으로 바뀌었습니다.

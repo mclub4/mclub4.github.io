@@ -11,7 +11,7 @@ tldr:
   - "서비스 계정별 mTLS와 JWT 검증, 서비스별 프록시 확장이 중요하면 Istio가 잘 맞습니다. 구성 요소를 줄이고 Hubble로 통신 흐름을 보려면 Cilium이 편합니다. 둘을 함께 쓸 수도 있습니다."
 tags: [서비스 메시, Istio, Ambient, Cilium, ztunnel, Hubble]
 needs: [mesh-ambient, mesh-sidecar]
-next: [grpc-lb]
+next: [grpc-lb, pod-encryption, gateway-api]
 sources:
   - { t: "Istio 1.32, 앰비언트 모드의 ztunnel과 waypoint", u: "https://istio.io/latest/docs/ambient/overview/" }
   - { t: "Istio 1.32, waypoint에서 쓰는 L7 기능", u: "https://istio.io/latest/docs/ambient/usage/l7-features/" }
@@ -67,7 +67,7 @@ panels:
     note: 받는 쪽에 L7 정책을 걸면 도착 노드 Envoy도 거칩니다.
 ```
 
-ztunnel은 HTTP를 해석하지 않습니다. TCP 연결을 암호화하는 HBONE 터널로 요청을 waypoint에 보냅니다. waypoint는 HTTP 정책을 적용하고 재고 파드를 고릅니다. 도착 노드의 ztunnel까지는 두 번째 HBONE 터널을 씁니다.
+ztunnel은 HTTP를 해석하지 않고 HBONE 터널(TCP 연결을 mTLS로 감싸는 터널)로 요청을 waypoint에 보냅니다. waypoint가 HTTP 정책을 적용하고 두 번째 터널로 재고 파드에 넘기는 과정은 [Ambient 글](/posts/mesh-ambient/)에서 다룹니다.
 
 waypoint는 네임스페이스에서 공유하거나 Service별로 둘 수 있습니다. 다른 노드에 두면 요청이 그 노드를 한 번 더 거칩니다. 재고 서비스에 요청이 몰리면 전용 waypoint만 늘릴 수 있습니다.
 
@@ -77,7 +77,7 @@ Cilium에서는 같은 노드의 파드들이 Envoy를 공유합니다. GAMMA는
 
 Istio 앰비언트에 참여한 파드끼리는 같은 노드에서도 TCP 연결에 mTLS를 씁니다. mTLS는 양쪽이 서로의 인증서를 확인하는 TLS입니다. 기본 설정에서는 메시 밖에서 들어오는 평문 연결도 허용합니다. mTLS만 허용하려면 `PeerAuthentication`을 `STRICT`로 설정합니다.
 
-ztunnel은 서비스 계정별로 인증서를 관리합니다. waypoint가 없으면 도착 노드의 ztunnel이 주문 앱의 서비스 계정(`shop/orders`)을 확인합니다. 그림처럼 waypoint를 거치면 도착 쪽에는 waypoint의 신원이 보입니다. 이때 주문 앱의 신원을 확인하는 정책은 waypoint에 적용합니다.
+ztunnel은 서비스 계정별로 인증서를 관리합니다. waypoint를 거치면 도착 쪽에는 주문 앱(`shop/orders`)이 아니라 waypoint의 신원이 보입니다. 그래서 주문 앱의 신원을 확인하는 정책은 waypoint에 둡니다.
 
 Cilium은 파드 라벨로 보안 신원(identity)을 정하고 eBPF로 네트워크 정책을 적용합니다. 노드 간 통신은 WireGuard나 IPsec을 켜서 암호화합니다. WireGuard는 워크로드 인증서 대신 노드별 키 한 쌍으로 터널을 맺습니다. 같은 노드의 파드 간 통신은 암호화하지 않습니다.
 
@@ -94,9 +94,11 @@ v1.20에는 ztunnel을 쓰는 베타 기능도 있습니다. 등록한 네임스
 | 비율에 따라 요청 나누기 | HTTPRoute (베타) | GAMMA HTTPRoute, `kubeProxyReplacement=true` 필요 |
 | 재시도와 타임아웃 | HTTPRoute, v1.7.0 표준 채널에 `retry` 포함 | HTTPRoute, v1.6.3에서 `retry`를 쓰려면 실험 채널의 자원 정의(CRD) 필요 |
 | 경로와 메서드로 접근 제한 | `AuthorizationPolicy` (베타) | L7 `CiliumNetworkPolicy` |
-| JWT(인증 토큰) 검증 | `RequestAuthentication` (베타) | 서비스 메시 문서에 해당 자원 없음, 기본 Envoy 빌드에 `jwt_authn` 필터 포함 |
-| Envoy 직접 설정 | `EnvoyFilter` 미지원 | `CiliumEnvoyConfig`, 기본적인 검증만 수행 |
-| `VirtualService` | 알파, Gateway API와 혼용 시 동작을 보장하지 않음 | 해당 없음 |
+| JWT(인증 토큰) 검증 | `RequestAuthentication` (베타) | 전용 자원 없음 |
+| Envoy 직접 설정 | `EnvoyFilter` 미지원 | `CiliumEnvoyConfig` |
+| `VirtualService` | 알파 | 해당 없음 |
+
+Cilium v1.20 서비스 메시 문서에는 JWT를 검증하는 자원이 없습니다. Envoy 설정을 직접 넣는 `CiliumEnvoyConfig`는 [문서](https://docs.cilium.io/en/v1.20/network/servicemesh/l7-traffic-management/)가 경고하듯 최소한의 검증만 거치고, 설정이 맞는지 알려 주는 정보도 거의 없습니다. waypoint의 `VirtualService`는 Gateway API와 섞어 쓰면 동작을 보장하지 않습니다.
 
 waypoint에 연결한 정책은 그 waypoint를 거친 요청에만 적용됩니다.
 
@@ -113,7 +115,7 @@ Hubble에 연결한 PC에서 `hubble observe -f -t l7 -o compact`로 L7 흐름�
 ... http-response FORWARDED (HTTP/1.1 200 4ms (GET http://web/))
 ```
 
-예시 정책은 파드에서 나가는 트래픽도 제한합니다. 다른 허용 규칙이 없으면 예시 규칙에 맞지 않는 트래픽은 차단됩니다.
+[Cilium 문서의 예시 정책](https://docs.cilium.io/en/v1.20/observability/visibility/)은 DNS(53번)와 80·8080번 HTTP만 나가도록 허용하고 나머지 나가는 트래픽은 버립니다. 그대로 적용하면 그 네임스페이스 파드의 다른 연결이 끊기므로, 적용 전에 파드가 쓰는 DNS 서버와 외부 목적지를 확인하고 허용 규칙에 넣습니다.
 
 Hubble은 기본적으로 L7 기록의 민감한 정보를 가리지 않습니다. `--hubble-redact-enabled`로 가리기 기능을 켭니다. URL 쿼리에는 `--hubble-redact-http-urlquery`도 필요합니다. 헤더는 허용 목록이나 차단 목록 중 하나를 지정합니다.
 
@@ -125,7 +127,7 @@ Istio에서는 ztunnel이 L4 지표와 [연결 기록](/posts/mesh-ambient/)을 
 
 이미 Cilium을 쓰고 L4 정책과 노드 간 암호화로 충분하다면 Cilium만 써도 됩니다. 일부 Service에만 L7 기능이 필요하거나 Hubble로 통신과 차단 내역을 함께 볼 때도 편합니다. 다만 Gateway API로 라우팅하려면 Cilium이 kube-proxy를 대체해야 합니다. Cilium의 ztunnel 기반 mTLS는 아직 베타입니다.
 
-Cilium을 CNI로 두고 Istio 앰비언트를 함께 쓸 수도 있습니다. Cilium의 Envoy는 Istio가 암호화한 HTTP 요청을 읽을 수 없습니다. 메시 안의 HTTP 정책은 Istio에서 관리합니다. Cilium의 HTTP 정책을 적용할 워크로드는 앰비언트에서 제외합니다.
+Cilium을 CNI로 두고 Istio 앰비언트를 함께 쓸 수도 있습니다. 이때 [Cilium 문서](https://docs.cilium.io/en/v1.20/network/servicemesh/istio/)는 kube-proxy를 남겨 두는 구성(`kubeProxyReplacement: false`)을 권합니다. Cilium의 Envoy는 Istio가 암호화한 HTTP 요청을 읽을 수 없습니다. 메시 안의 HTTP 정책은 Istio에서 관리합니다. Cilium의 HTTP 정책을 적용할 워크로드는 앰비언트에서 제외합니다.
 
 > [!WARNING]
 > 함께 쓸 때는 Cilium에서 `cni.exclusive=false`로 설정합니다. 기본값인 `true`를 쓰면 Cilium이 다른 CNI 설정 파일의 이름을 바꿔 비활성화합니다. kube-proxy를 대체한다면 `socketLB.hostNamespaceOnly=true`도 설정합니다.

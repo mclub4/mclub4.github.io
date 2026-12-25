@@ -4,7 +4,7 @@ description: "Service 주소로 접속했는데 첫 패킷부터 목적지가 �
 category: kubernetes
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Cilium은 노드마다 eBPF 맵에 Service 주소와 요청을 받을 파드 주소를 적어 둡니다."
   - "파드에 소켓 로드밸런싱이 적용되면 TCP 연결을 여는 `connect()` 호출 때 Cilium이 목적지를 ClusterIP에서 파드 주소로 바꿉니다."
@@ -36,9 +36,10 @@ sources:
 ```bash
 (
   set -e
-  kubectl create deployment my-nginx --image=nginx --replicas=2
+  kubectl create deployment my-nginx --image=nginx:1.30.9 --replicas=2
   kubectl expose deployment my-nginx --type=NodePort --port=80
-  kubectl run client --image=nicolaka/netshoot --restart=Never --command -- sleep 1h
+  kubectl run client --image=nicolaka/netshoot:v0.17 --restart=Never \
+    --command -- sleep 1h
   kubectl rollout status deployment/my-nginx
   kubectl wait --for=condition=Ready pod/client --timeout=120s
 )
@@ -114,7 +115,7 @@ kubectl exec client -- curl --noproxy '*' -sS http://192.0.2.135:80/
 IP 198.51.100.55.60876 > 198.51.100.149.80: Flags [S], ...
 ```
 
-`Flags [S]`가 SYN 표시입니다. `>` 오른쪽의 마지막 `.80`은 포트입니다. 그 앞의 **`198.51.100.149`는 첫 표의 두 번째 백엔드**입니다. 첫 번째가 뽑히면 `198.51.100.107`이 보입니다.
+`198.51.100.55`는 `client` 파드의 IP입니다. `Flags [S]`가 SYN 표시입니다. `>` 오른쪽의 마지막 `.80`은 포트입니다. 그 앞의 **`198.51.100.149`는 첫 표의 두 번째 백엔드**입니다. 첫 번째가 뽑히면 `198.51.100.107`이 보입니다.
 
 같은 연결의 다음 패킷도 소켓에 적힌 파드 주소로 나갑니다. 패킷마다 목적지를 Service 주소에서 파드 주소로 바꿀 필요가 없습니다.
 
@@ -206,4 +207,10 @@ KubeProxyReplacement Details:
 
 밖에서만 안 된다면 내 PC에서 `"$POD"`에 **요청을 받은 노드의 Cilium 파드** 이름을 넣고 다시 조회합니다. `status --verbose`의 `Devices`에 요청이 들어오는 랜카드가 있는지 봅니다. `service list`에는 접속한 노드 주소와 포트가 있어야 합니다.
 
-특정 노드로 접속할 때만 실패하면 내 PC에서 `kubectl get svc my-nginx -o yaml`을 실행합니다. `externalTrafficPolicy`가 `Local`이면 외부 요청은 패킷을 받은 노드의 백엔드로만 갑니다. 그 노드에 웹 파드가 하나도 없다면 다른 노드에 둘 다 살아 있어도 요청을 보낼 곳이 없습니다.
+특정 노드로 접속할 때만 실패하면 내 PC에서 `kubectl get svc my-nginx -o yaml`을 실행합니다. `externalTrafficPolicy`가 `Local`이면 외부 요청은 패킷을 받은 노드의 백엔드로만 갑니다. 그 노드에 웹 파드가 하나도 없다면 다른 노드에 둘 다 살아 있어도 요청을 보낼 곳이 없습니다. 자세한 동작은 [externalTrafficPolicy 글](/posts/external-traffic-policy/)에 있습니다.
+
+실습이 끝나면 내 PC에서 만든 자원을 지웁니다. Service가 지워지면 노드에 열린 NodePort도 닫힙니다.
+
+```bash
+kubectl delete deployment/my-nginx service/my-nginx pod/client
+```

@@ -65,15 +65,9 @@ steps:
   - Mixed GC | STW 멈춤, Eden과 old region을 함께 비움
 ```
 
-old 점유량이 기준을 넘으면 G1은 young GC 때 표시(marking)를 시작합니다. 이 단계가 Concurrent Start입니다. 앱이 다시 실행돼도 살아 있는 객체를 계속 찾아 표시합니다.
+old 점유량이 기준을 넘으면 G1은 young GC 때 표시를 시작하고, 앱이 다시 돌아도 표시를 이어 갑니다. 이 기준을 IHOP(Initiating Heap Occupancy Percent)라고 합니다. 초기값은 45%이고, 이후에는 표시 시간과 old 할당 속도에 맞춰 조정합니다. [G1 가이드](https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-g1-garbage-collector1.html)는 old 영역의 45%라고 쓰지만, JDK 25 [구현](https://github.com/openjdk/jdk/blob/jdk-25-ga/src/hotspot/share/gc/g1/g1Policy.cpp#L165-L175)은 현재 확보한 힙 전체(region 수 × region 크기)를 기준으로 계산합니다.
 
-시작 기준을 IHOP(Initiating Heap Occupancy Percent)라고 합니다. JDK 25 HotSpot의 초기 기준은 현재 확보한 힙 크기의 45%입니다. 이후에는 표시 시간과 old 할당 속도에 맞춰 조정합니다.
-
-Remark와 Cleanup은 모두 STW입니다. Remark에서 표시를 마치고 살아 있는 객체가 없는 region을 회수합니다. Cleanup에서 Mixed GC를 할지 정합니다.
-
-Mixed GC에 앞서 young GC를 한 번 더 합니다. Mixed GC는 young과 일부 old region을 함께 비웁니다. 기본 목표는 8회입니다. 이때 계단이 툭 떨어질 수 있습니다.
-
-표시 중 메모리가 바닥나면 힙 전체를 압축하는 Full GC가 일어날 수 있습니다. 대개 오래 걸립니다. GC 로그에서 `Pause Full (G1 Compaction Pause)`를 찾습니다.
+Mixed GC는 기본 목표 8회에 나눠 old region을 비웁니다. 이때 계단이 툭 떨어질 수 있습니다. 표시 중 메모리가 바닥나면 힙 전체를 압축하는 Full GC가 일어날 수 있고 대개 오래 걸립니다. GC 로그에서 `Pause Full (G1 Compaction Pause)`를 찾습니다.
 
 ## Eden과 old를 따로 그립니다
 
@@ -91,7 +85,7 @@ jvm_memory_used_bytes{area="heap", id="G1 Old Gen"}
 
 `jvm_gc_pause_seconds`의 `gc` 레이블을 봅니다. young GC와 Mixed GC는 `G1 Young Generation`, Full GC는 `G1 Old Generation`입니다.
 
-Remark와 Cleanup은 `gc="G1 Concurrent GC"`입니다. `cause="No GC"`인 알림은 `jvm_gc_concurrent_phase_time_seconds`에 기록하므로 아래 합계에서 빠집니다.
+Remark와 Cleanup도 앱을 멈추지만, Micrometer는 이 알림(`gc="G1 Concurrent GC"`, `cause="No GC"`)을 [`jvm_gc_concurrent_phase_time_seconds`에 기록합니다](https://github.com/micrometer-metrics/micrometer/blob/v1.18.1/micrometer-core/src/main/java/io/micrometer/core/instrument/binder/jvm/JvmMemory.java#L39-L45). 그래서 아래 식의 멈춤 비율에는 이 두 멈춤이 들어가지 않습니다.
 
 `instance`마다 JVM이 하나라고 가정합니다. 최근 5분간 누적 멈춤 시간(초)의 초당 증가량을 더해 멈춤 비율을 추정합니다.
 

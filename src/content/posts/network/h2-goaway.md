@@ -4,7 +4,7 @@ description: "같은 HTTP/2 연결로 보낸 주문이라도 GOAWAY의 마지막
 category: network
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "서버의 `GOAWAY`를 받은 앱은 새 요청을 다른 연결로 보내고, 진행 중인 요청은 기존 HTTP/2 연결에서 마칠 수 있습니다."
   - "같은 연결에서 `GOAWAY`의 마지막 스트림 번호보다 큰 번호로 보낸 요청은 서버가 처리하지 않았으므로 새 연결에서 재시도할 수 있습니다."
@@ -15,8 +15,8 @@ next: [websocket-close, grpc-http2]
 sources:
   - { t: "RFC 9113 §5.1.1, §6.8, §8.7, 스트림 번호와 GOAWAY, 요청 재시도", u: "https://www.rfc-editor.org/rfc/rfc9113.html#section-6.8" }
   - { t: "Node.js 24.18.0 공식 문서, HTTP/2 서버와 세션 종료", u: "https://nodejs.org/download/release/v24.18.0/docs/api/http2.html" }
-  - { t: "Envoy HTTP 연결 관리자, drain_timeout", u: "https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/filters/network/http_connection_manager/v3/http_connection_manager.proto" }
-  - { t: "Envoy 공식 문서, HTTP/2 연결을 비우는 순서", u: "https://www.envoyproxy.io/docs/envoy/latest/faq/configuration/timeouts.html#draining" }
+  - { t: "Envoy 1.40.2 HTTP 연결 관리자, drain_timeout", u: "https://www.envoyproxy.io/docs/envoy/v1.40.2/api-v3/extensions/filters/network/http_connection_manager/v3/http_connection_manager.proto" }
+  - { t: "Envoy 1.40.2 공식 문서, 연결을 비우는 순서", u: "https://www.envoyproxy.io/docs/envoy/v1.40.2/intro/arch_overview/operations/draining" }
   - { t: "RFC 9110 §9.2.2, 멱등성과 자동 재시도 조건", u: "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2" }
 ---
 
@@ -30,7 +30,7 @@ sources:
 
 Node.js로 서버와 앱을 한 프로그램에 넣어 봅니다. 서버는 두 번째 요청까지 받은 뒤 `server.close()`로 새 TCP 연결을 막습니다. HTTP/2에서는 연결 하나를 세션이라고 합니다. Node.js 24부터는 `server.close()`가 이미 열린 세션마다 [`close()`도 호출합니다](https://github.com/nodejs/node/blob/v24.18.0/lib/internal/http2/core.js#L3524-L3527). Node.js 24.18.0 문서의 `server.close()` 설명에는 이 동작이 빠져 있습니다.
 
-서버는 `localhost`의 빈 포트를 씁니다. Node.js 24.18.0을 설치한 내 PC의 Bash에서 `node`부터 마지막 `JS`까지 실행합니다. 아래는 [Node.js 공식 문서](https://nodejs.org/download/release/v24.18.0/docs/api/http2.html)와 [세션 종료 코드](https://github.com/nodejs/node/blob/v24.18.0/lib/internal/http2/core.js#L1639-L1652)를 바탕으로 작성한 출력 예시입니다.
+서버는 `localhost`의 빈 포트를 씁니다. Node.js 24를 설치한 내 PC의 Bash에서 `node`부터 마지막 `JS`까지 실행합니다. 아래는 [Node.js 공식 문서](https://nodejs.org/download/release/v24.18.0/docs/api/http2.html)와 [세션 종료 코드](https://github.com/nodejs/node/blob/v24.18.0/lib/internal/http2/core.js#L1639-L1652)를 바탕으로 작성한 출력 예시입니다.
 
 ```console
 $ node --input-type=module - <<'JS'
@@ -115,6 +115,18 @@ msgs:
 앱은 첫 통지가 닿기 직전까지도 요청을 보낼 수 있습니다. 그 요청까지 받으려면 통지가 가는 시간에 요청이 오는 시간을 더해야 합니다. RFC는 적어도 [한 번 왕복할 시간](/posts/tcp-handshake/)을 준 뒤 두 번째 통지를 보낼 수 있다고 설명합니다. 이때 Envoy는 [그동안 받은 가장 큰 스트림 번호](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/common/http/http2/codec_impl.cc#L1175-L1177)를 적습니다.
 
 Envoy의 `drain_timeout`은 두 통지 사이의 대기 시간입니다. 기본값인 5초가 지나면 Envoy는 새 스트림을 거절합니다. 그림에서 1번 응답은 5초가 지난 뒤에도 이어집니다. 배포 기록을 볼 때는 [서버가 꺼지기 전](/posts/graceful-shutdown-502/)에 앱이 1번 응답을 끝까지 받았는지 확인합니다.
+
+## 배포할 때 Envoy가 비우기를 시작하게 합니다
+
+[Envoy 문서](https://www.envoyproxy.io/docs/envoy/v1.40.2/intro/arch_overview/operations/draining)에 따르면 Envoy는 기본으로 프로세스를 끌 때 리스너를 바로 닫습니다. 그래서 끄기 전에 관리 주소로 비우기를 먼저 시작합니다. Envoy가 도는 서버나 파드 안에서, 관리 주소가 `localhost:9901`일 때 실행합니다.
+
+```bash
+curl -s -X POST 'http://localhost:9901/drain_listeners?graceful'
+```
+
+[`graceful`을 붙이면](https://www.envoyproxy.io/docs/envoy/v1.40.2/operations/admin) 리스너를 닫기 전에 `--drain-time-s` 동안 연결을 비웁니다. 그동안 HTTP 연결 관리자가 HTTP/2 연결에 앞에서 본 `GOAWAY`를 보내고, 요청을 마친 연결부터 닫습니다. `--drain-time-s`의 [기본값은 600초](https://www.envoyproxy.io/docs/envoy/v1.40.2/operations/cli)입니다.
+
+쿠버네티스라면 Envoy 컨테이너의 `preStop` 훅에서 이 요청을 보내고 비우는 시간만큼 기다립니다. 파드의 `terminationGracePeriodSeconds`(기본 30초)가 그보다 짧으면 비우는 도중에 컨테이너가 강제로 끝납니다. 그래서 `--drain-time-s`를 이 유예 시간보다 짧게 잡습니다. 관리 주소는 바깥에 열지 않습니다.
 
 ## 응답이 끊긴 주문을 다시 보내도 될까
 

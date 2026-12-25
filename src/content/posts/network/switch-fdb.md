@@ -4,14 +4,14 @@ description: "답장 한 번에 데이터가 나가는 포트가 세 개에서 �
 category: network
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "스위치는 프레임의 출발지 MAC 주소와 들어온 포트를 짝지어 기억하고, 목적지 MAC 주소로 보낼 포트를 찾습니다."
   - "같은 VLAN의 네 포트가 모두 전달 가능한 상태라면, 표에 없는 유니캐스트 주소로 온 프레임은 보통 들어온 곳을 뺀 세 포트로 나갑니다."
   - "표에서 목적지를 찾으면 그 포트로만 보내고, 들어온 포트와 같으면 전달하지 않습니다."
 tags: [스위치, MAC 주소 표, FDB, 유니캐스트, 플러딩, 브로드캐스트]
 needs: [arp-next-hop]
-next: [lldp-port, vlan-boundary, macvlan-host]
+next: [lldp-port, vlan-boundary, macvlan-host, stp-loop]
 sources:
   - { t: "IEEE 802.1Q-2022, Bridges and Bridged Networks", u: "https://standards.ieee.org/ieee/802.1q/10323/" }
   - { t: "IEEE 802.1Q-2022, 브리지의 필터링 데이터베이스와 aging-time", u: "https://www.ieee802.org/1/files/public/YANGs/ieee802-dot1q-bridge@2022-10-29.yang" }
@@ -35,8 +35,7 @@ sources:
 파이썬 3이 설치된 리눅스 PC의 Bash에서 빈 작업 폴더를 만들고 다음 코드를 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > switch.py <<'PY'
 ports = [1, 2, 3, 4]
 fdb = {}
@@ -123,4 +122,18 @@ msgs:
   - { from: 스위치, to: C와 D, t: 3번과 4번, d: 목적지는 B, tone: orange }
 ```
 
-B로 가는 프레임이 C와 D 쪽에서도 계속 보인다면 스위치에서 해당 VLAN의 MAC 주소 표를 봅니다. B가 없다면 B가 보낸 프레임이 이 스위치로 들어오는지 확인합니다. 꼭 A에 보낸 답장일 필요는 없습니다. B가 보낸 브로드캐스트가 2번으로 한 번만 들어와도 표에 다시 `'B': 2`가 생깁니다.
+B로 가는 프레임이 C와 D 쪽에서도 계속 보인다면 스위치에서 MAC 주소 표를 봅니다. Cisco Catalyst라면 관리자 콘솔에서 B의 MAC 주소로 찾습니다. 블록 맨 앞의 `switch#`은 스위치 콘솔의 프롬프트입니다. 아래는 [Cisco 문서의 출력](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol-stp-8021d/221722-troubleshoot-mac-flaps-loop-on-cisco-cat.html)에 B의 문서용 MAC 주소와 2번 포트를 넣은 예입니다.
+
+```console
+switch# show mac address-table address 0000.5e00.5302
+          Mac Address Table
+...
+Vlan    Mac Address       Type        Ports
+...
+   1    0000.5e00.5302    DYNAMIC     Gi1/0/2
+...
+```
+
+`DYNAMIC`은 스위치가 학습한 항목이라는 뜻입니다. 이 줄이 있으면 B를 2번으로 기억하고 있습니다. 리눅스 브리지라면 `bridge fdb show br br0`로 같은 표를 봅니다.
+
+B의 줄이 없다면 B가 보낸 프레임이 이 스위치로 들어오는지 확인합니다. 꼭 A에 보낸 답장일 필요는 없습니다. B가 보낸 브로드캐스트가 2번으로 한 번만 들어와도 표에 다시 `'B': 2`가 생깁니다.

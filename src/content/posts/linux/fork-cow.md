@@ -123,8 +123,7 @@ $ python3 cow.py
 파이썬 3.8 이상이 설치된 리눅스 시험 서버를 씁니다. 파이썬이 쓰는 메모리 외에 RAM이 64MiB 더 필요합니다. 부모와 자식의 `smaps`를 읽을 수 있고 [`MADV_NOHUGEPAGE`](https://man7.org/linux/man-pages/man2/madvise.2.html)를 지원해야 합니다. 시험 서버에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 아래 코드를 `cow.py`로 저장합니다. [`mmap`](https://docs.python.org/3/library/mmap.html)에 `MAP_PRIVATE`를 지정하면 한쪽이 고친 내용이 다른 쪽에 보이지 않습니다. `MADV_NOHUGEPAGE`로 이 영역에는 큰 페이지를 쓰지 않도록 합니다.

@@ -11,7 +11,7 @@ tldr:
   - "랜카드가 직접 전달하는 패킷에는 호스트 브리지의 nftables 규칙이 적용되지 않습니다. QEMU가 VF 상태를 옮길 수 없으면 VF를 붙인 채로 VM을 실시간 이전할 수 없습니다."
 tags: [SR-IOV, IOMMU, VFIO, VT-d, PCI 패스스루, VF]
 needs: [pcie-lanes, vm-create-button]
-next: [virtio-vhost, dpu]
+next: [virtio-vhost, dpu, numa]
 sources:
   - { t: "리눅스 6.12 문서, VFIO와 IOMMU 그룹", u: "https://github.com/torvalds/linux/blob/v6.12/Documentation/driver-api/vfio.rst" }
   - { t: "리눅스 6.12 문서, PCI Express I/O 가상화(SR-IOV)", u: "https://github.com/torvalds/linux/blob/v6.12/Documentation/PCI/pci-iov-howto.rst" }
@@ -28,9 +28,9 @@ SR-IOV는 PCI Express(PCIe) 장치 하나를 여러 장치로 나눠 쓰는 규�
 
 SR-IOV는 기본적으로 꺼져 있습니다. PF에서 VF를 켜면 VF마다 PCI 주소와 설정 공간, 레지스터 영역이 따로 생깁니다. 운영체제는 각 VF를 별도의 랜카드로 인식합니다.
 
-호스트에서 `eth0`이 실습에 쓸 PF인지 먼저 확인합니다. 커널은 sysfs 파일로 장치 정보를 보여 줍니다. `sriov_totalvfs`는 만들 수 있는 최대 VF 수이고 `sriov_numvfs`는 현재 켜진 VF 수입니다.
+호스트에서 `eth0`이 실습에 쓸 PF인지 먼저 확인합니다. 설정을 잘못하면 이 포트의 통신이 끊길 수 있으니, 관리용 SSH가 지나가지 않는 포트로 시험합니다. 커널은 sysfs 파일로 장치 정보를 보여 줍니다. `sriov_totalvfs`는 만들 수 있는 최대 VF 수이고 `sriov_numvfs`는 현재 켜진 VF 수입니다.
 
-`sudo echo 4 > ...`에서는 일반 사용자의 셸이 파일을 엽니다. 셸에 쓰기 권한이 없으면 실패합니다. 그래서 파일을 열고 쓰는 `tee`를 `sudo`로 실행합니다. 아래는 커널 sysfs 문서의 최댓값 8과 Neutron 문서의 VF 4개 설정을 조합한 예입니다.
+`sudo echo 4 > ...`는 일반 사용자의 셸이 파일을 열다 실패하므로 `tee`를 `sudo`로 실행합니다. 아래는 커널 sysfs 문서의 최댓값 8과 Neutron 문서의 VF 4개 설정을 조합한 예입니다.
 
 ```console
 $ cat /sys/class/net/eth0/device/sriov_totalvfs
@@ -55,9 +55,9 @@ $ echo "$vf"
 
 ## IOMMU가 VF의 메모리 접근을 제한합니다
 
-랜카드는 받은 패킷을 메모리에 직접 씁니다. CPU가 패킷을 복사할 필요가 없습니다. 장치가 메모리에 직접 접근하는 방식을 DMA(Direct Memory Access)라고 합니다. 드라이버는 패킷을 저장할 버퍼의 주소를 랜카드에 알려 줍니다.
+랜카드는 받은 패킷을 메모리에 직접 씁니다. 장치가 메모리에 직접 접근하는 방식을 DMA(Direct Memory Access)라고 합니다. 드라이버는 패킷을 저장할 버퍼의 주소를 랜카드에 알려 줍니다.
 
-VM 안에서 쓰는 물리 주소를 게스트 물리 주소라고 합니다. 이 주소는 호스트 물리 주소와 다를 수 있습니다. VF가 보낸 게스트 물리 주소를 호스트에서 그대로 쓰면 다른 VM이나 호스트 커널의 메모리를 덮어쓸 수 있습니다.
+VM 안에서 쓰는 물리 주소를 게스트 물리 주소라고 하며, 호스트 물리 주소와 다를 수 있습니다. VF가 보낸 게스트 물리 주소를 호스트에서 그대로 쓰면 다른 VM이나 호스트 커널의 메모리를 덮어쓸 수 있습니다.
 
 IOMMU는 장치가 보낸 DMA 주소를 호스트 물리 주소로 바꾸고 접근 권한을 검사하는 하드웨어입니다. Intel에서는 VT-d, AMD에서는 AMD-Vi라고 부릅니다.
 
@@ -81,7 +81,7 @@ steps:
 
 ACS(Access Control Services)는 장치 간 통신 경로를 제어하는 PCIe 기능입니다. PCIe 장치를 연결하는 브리지가 ACS를 지원하지 않으면 장치끼리 IOMMU를 거치지 않고 통신할 수 있습니다.
 
-커널은 서로 격리할 수 없는 장치를 같은 **IOMMU 그룹**으로 묶습니다. 커널에서 장치 접근을 관리하는 VFIO는 그룹 단위로 DMA 제어권을 부여합니다. 같은 그룹의 장치를 여러 VM에 나눠 줄 수는 없습니다. 다만 한 VM에 그룹의 모든 장치를 붙일 필요는 없습니다.
+커널은 서로 격리할 수 없는 장치를 같은 **IOMMU 그룹**으로 묶습니다. 커널에서 장치 접근을 관리하는 VFIO는 그룹 단위로 DMA 제어권을 부여합니다. 같은 그룹의 장치를 여러 VM에 나눠 줄 수는 없습니다. 다만 한 VM에 그룹의 모든 장치를 붙일 필요는 없습니다. [VFIO 문서](https://github.com/torvalds/linux/blob/v6.12/Documentation/driver-api/vfio.rst#L86-L97)에 따르면 붙이지 않는 장치도 VFIO 드라이버에 연결하거나 호스트 드라이버에서 떼어 내야 그룹을 쓸 수 있습니다.
 
 같은 호스트에서 VF의 그룹 번호와 그룹에 속한 장치를 확인합니다. 아래 예의 그룹 번호 26은 커널 VFIO 문서에서, PCI 주소는 libvirt 문서에서 가져왔습니다.
 
@@ -92,9 +92,9 @@ $ ls "/sys/bus/pci/devices/$vf/iommu_group/devices"
 0000:00:07.0
 ```
 
-이 그룹에는 VF가 하나뿐이어서 따로 격리할 수 있습니다. 그룹 번호가 나오지 않아도 IOMMU가 꺼졌다고 단정할 수는 없습니다. 먼저 `$vf`의 PCI 주소와 해당 장치의 `iommu_group` 링크를 확인합니다.
+이 그룹에는 VF가 하나뿐이어서 따로 격리할 수 있습니다. 첫 `readlink`가 아무것도 출력하지 않으면 먼저 `echo "$vf"`로 VF 주소가 맞는지 봅니다. 주소가 맞는데도 `iommu_group` 링크가 없으면 IOMMU가 꺼진 것입니다.
 
-서버 펌웨어에서 VT-d나 AMD-Vi를 켰는지도 확인합니다. 리눅스 6.12에서는 커널을 빌드할 때 Intel IOMMU의 기본값을 정합니다. 드라이버가 있지만 기본으로 켜지지 않으면 부팅 옵션에 `intel_iommu=on`을 넣습니다.
+그때는 서버 펌웨어에서 VT-d나 AMD-Vi를 켰는지 확인합니다. 리눅스 6.12에서는 커널을 빌드할 때 Intel IOMMU의 기본값을 정하므로, 기본으로 켜지지 않는 커널이면 부팅 옵션에 [`intel_iommu=on`](https://github.com/torvalds/linux/blob/v6.12/Documentation/admin-guide/kernel-parameters.txt#L2210-L2214)을 넣습니다. Ubuntu 호스트라면 `sudo cp -n /etc/default/grub /etc/default/grub.orig`로 원본을 남깁니다. 그다음 `/etc/default/grub`의 `GRUB_CMDLINE_LINUX_DEFAULT` 따옴표 안에 이 옵션을 더하고 `sudo update-grub`을 실행한 뒤 재부팅합니다. 다시 켜지면 `cat /proc/cmdline`에 옵션이 있는지, `ls /sys/class/iommu`에 `dmar0` 같은 항목이 생겼는지 봅니다. 되돌릴 때는 원본을 다시 복사하고 `update-grub` 뒤 재부팅합니다.
 
 ## VFIO로 VF를 VM에 연결합니다
 
@@ -127,7 +127,7 @@ $ ip link show eth0 | grep 'vf 0' | tr ',' '\n'
 
 `spoof checking on`은 출발지 위조 검사를 켰다는 뜻입니다. 예를 들어 출발지 MAC 주소가 VF에 지정한 주소와 다르면 MAC 위조 방지 기능이 해당 프레임을 차단합니다. 드라이버에 따라 가상 LAN(VLAN)도 검사합니다.
 
-`link-state auto`이면 VF의 링크 상태가 PF를 따릅니다. `trust off`이면 VM에서 일부 기능을 켤 수 없습니다. 예를 들어 i40e 드라이버는 이때 멀티캐스트 무차별 모드를 허용하지 않습니다. 이 모드는 가입하지 않은 그룹의 멀티캐스트 패킷도 받는 기능입니다.
+`link-state auto`이면 VF의 링크 상태가 PF를 따릅니다. `trust off`이면 VM에서 일부 기능을 켤 수 없습니다. 예를 들어 i40e 드라이버는 이때 가입하지 않은 그룹의 멀티캐스트까지 받는 멀티캐스트 무차별 모드를 허용하지 않습니다.
 
 ## 호스트 방화벽은 어디서 패킷을 거를까요?
 
@@ -158,7 +158,9 @@ OpenStack의 보안 그룹은 VM의 네트워크 포트에 적용하는 방화�
 
 VM을 끄지 않고 다른 호스트로 옮기는 작업을 실시간 이전이라고 합니다. VF를 붙인 채로 이전하려면 VF 상태도 함께 옮겨야 합니다. 기본 설정에서 QEMU 11.2.0은 VFIO로 이 상태를 옮길 수 없으면 실시간 이전을 막습니다. 리눅스 6.12에는 mlx5 등 일부 장치의 상태를 옮기는 VFIO 드라이버가 있습니다. 장치와 펌웨어도 이 기능을 지원해야 합니다.
 
-OpenStack Nova의 libvirt 드라이버는 `direct` 포트를 쓰는 VM을 옮기기 전에 VF를 떼어 냅니다. 이전을 마치면 새 호스트에서 VF를 다시 붙입니다. Neutron 2026.2 문서는 VM 안에서 VF와 virtio 랜카드를 본딩으로 묶도록 권합니다. 두 랜카드를 하나의 인터페이스로 묶고 자동 전환을 설정하면 VF가 빠진 동안에도 virtio 랜카드로 통신할 수 있습니다.
+OpenStack Nova의 libvirt 드라이버는 `direct` 포트를 쓰는 VM을 옮기기 전에 VF를 떼어 냅니다. 이전을 마치면 새 호스트에서 VF를 다시 붙입니다. Neutron 2026.2 문서는 VM 안에서 VF와 virtio 랜카드를 본딩으로 묶도록 권합니다. 그러면 VF가 빠진 동안에도 virtio 랜카드로 통신합니다.
 
 > [!WARNING]
 > VM이 VF를 쓰는 동안에는 `sriov_numvfs`에 0을 쓰지 않습니다. 0은 해당 PF의 모든 VF를 끄라는 요청입니다. 사용 중인 VF가 있으면 드라이버가 거부할 수도 있습니다. 먼저 해당 VM을 모두 끄거나 각 VM에서 VF를 떼어 냅니다.
+>
+> 실습을 마치면 `virsh edit web-01`로 넣은 `<interface>`를 지우고, `echo 0 | sudo tee /sys/class/net/eth0/device/sriov_numvfs`로 VF를 끕니다. `cat`으로 `sriov_numvfs`가 0인지 확인합니다.

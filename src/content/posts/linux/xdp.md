@@ -4,7 +4,7 @@ description: "같은 양의 패킷을 iptables와 랜카드 드라이버에서 �
 category: linux
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "64바이트 패킷을 초당 300만 개씩 버린 실험에서 코어 하나의 사용률은 `iptables raw`가 70.8%, native XDP가 35.2%였습니다."
   - "물리 랜카드 드라이버에서 `XDP_DROP`으로 일찍 버리면 패킷 정보를 담을 `sk_buff`를 만드는 일을 건너뛸 수 있습니다."
@@ -75,7 +75,7 @@ panels:
 
 2018년 XDP 논문의 그림 4를 봅니다. 연구진은 64바이트 패킷을 보내는 속도를 바꿔 가며 코어 하나의 사용률을 쟀습니다. `iptables`에서도 일찍 버리려고 `raw` 테이블의 `PREROUTING`에 차단 규칙을 넣었습니다. 이 규칙은 `skb`를 만든 뒤, `INPUT`으로 보낼지 정하기 전에 적용됩니다.
 
-[연구진의 측정표](https://github.com/tohojo/xdp-paper/blob/672dc5ad9022229ead875c605e1ff030dee02bee/benchmarks/bench01_baseline.org#cpu-usage-for-lower-pps)에는 코어가 쉬는 시간이 전체의 몇 퍼센트인지 표시돼 있습니다. 100%에서 이 비율을 빼면 CPU 사용률이 나옵니다.
+[연구진의 측정표](https://github.com/tohojo/xdp-paper/blob/672dc5ad9022229ead875c605e1ff030dee02bee/benchmarks/bench01_baseline.org#cpu-usage-for-lower-pps)에는 코어가 쉬는 시간이 전체의 몇 퍼센트인지 표시돼 있습니다. 100%에서 이 비율을 빼면 CPU 사용률이 나옵니다. 측정은 앞 그림의 `igb`가 아니라 `mlx5` 드라이버를 쓰는 Mellanox 랜카드(측정 기록의 `mlx5p1`)에서 했습니다.
 
 | 버린 위치 | 64바이트 패킷이 초당 300만 개 들어올 때 코어 하나의 사용률 |
 | --- | --- |
@@ -117,8 +117,7 @@ foot: 2018년 논문의 64바이트 패킷 실험입니다. XDP는 native 모드
 우분투 실습 서버에 관리자 권한과 `ip`, `ping`(iputils), `bpftool`이 필요합니다. 컴파일에는 BPF를 지원하는 Clang과 GCC, `linux-libc-dev`, `libbpf-dev`를 씁니다. 서버에서 새 Bash 셸을 열고 빈 작업 폴더를 만듭니다. 실습이 끝날 때까지 같은 셸을 씁니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 실습 서버의 작업 폴더에 아래 코드를 `drop.c`로 저장합니다. [XDP 프로젝트의 예제](https://github.com/xdp-project/xdp-tutorial/blob/4e2bf5658434e8ae12f281b9b182bb188766a319/packet03-redirecting/xdp_prog_kern.c#L72-L73)처럼 이더넷 헤더를 읽어 그 뒤에 어떤 프로토콜이 오는지 확인합니다.
@@ -162,12 +161,12 @@ clang -O2 -g -target bpf -I"/usr/include/$(gcc -print-multiarch)" -c drop.c -o d
 ```bash
 left="left-${work##*/}"
 right="right-${work##*/}"
-sudo ip netns add "$left" || exit 1
-sudo ip netns add "$right" || exit 1
-sudo ip link add tx0 netns "$left" type veth peer name rx0 netns "$right"
-sudo ip -n "$left" addr add 192.0.2.1/24 dev tx0
-sudo ip -n "$right" addr add 192.0.2.2/24 dev rx0
-sudo ip -n "$left" link set dev tx0 up
+sudo ip netns add "$left" &&
+sudo ip netns add "$right" &&
+sudo ip link add tx0 netns "$left" type veth peer name rx0 netns "$right" &&
+sudo ip -n "$left" addr add 192.0.2.1/24 dev tx0 &&
+sudo ip -n "$right" addr add 192.0.2.2/24 dev rx0 &&
+sudo ip -n "$left" link set dev tx0 up &&
 sudo ip -n "$right" link set dev rx0 up
 ```
 

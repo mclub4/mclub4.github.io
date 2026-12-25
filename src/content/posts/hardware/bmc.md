@@ -4,7 +4,7 @@ description: "서버 전원을 꺼도 메인보드의 BMC는 어떻게 명령을
 category: hardware
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "서버 본체를 꺼도 대기 전력이 공급되면 메인보드의 관리용 컴퓨터인 BMC는 계속 동작합니다."
   - "관리망에서 전원 제어 권한이 있는 계정으로 BMC에 접속하면 서버를 켤 수 있습니다."
@@ -30,7 +30,7 @@ sources:
 
 먼저 관리망에서 BMC에 접속할 권한이 있는지 확인합니다. 웹 화면이 열려도 IPMI 명령은 통하지 않을 수 있습니다. BMC가 `IPMI over LAN`을 지원하고 이 기능이 켜져 있어야 합니다. 레노버 XClarity Controller 3에서는 기본적으로 꺼져 있습니다. 계정에도 IPMI 접속을 허용해야 합니다.
 
-`-I lanplus`는 IPMI 2.0으로 네트워크에 접속할 때 씁니다. `-H` 뒤의 예시 주소는 BMC 주소로, `-U` 뒤의 `app`은 BMC 계정 이름으로 바꿉니다. 아래 명령은 기본으로 관리자 권한을 요청합니다.
+`-I lanplus`는 IPMI 2.0으로 네트워크에 접속할 때 씁니다. `-H` 뒤의 예시 주소는 BMC 주소로, `-U` 뒤의 `app`은 BMC 계정 이름으로 바꿉니다. 아래 명령은 기본으로 관리자 권한을 요청합니다. 조회만 할 때는 [`-L USER`](https://manpages.debian.org/bookworm/ipmitool/ipmitool.1.en.html)를 붙여 낮은 권한으로 접속해도 됩니다.
 
 관리용 컴퓨터에서 전원 상태를 조회합니다. 아래 예시는 [ipmitool 소스 코드](https://codeberg.org/IPMITool/ipmitool/src/tag/IPMITOOL_1_8_19/lib/ipmi_chassis.c#L198-L209)의 출력 형식을 따릅니다.
 
@@ -65,7 +65,7 @@ edges:
 
 서버가 왜 꺼졌는지 궁금해도 당장은 리눅스에 접속할 수 없습니다. 이럴 때는 BMC가 따로 남긴 하드웨어 기록을 봅니다. 이 기록을 SEL(System Event Log)이라고 합니다.
 
-관리용 컴퓨터에서 SEL을 읽습니다. 오라클 ILOM 매뉴얼의 출력에서 경고 한 줄을 골랐습니다.
+관리용 컴퓨터에서 SEL을 읽습니다. 오라클 ILOM 매뉴얼의 출력에서 경고 한 줄을 골랐습니다. 매뉴얼 예시라 날짜가 2007년입니다.
 
 ```console
 $ ipmitool -I lanplus -H 192.0.2.10 -U app sel list
@@ -76,7 +76,7 @@ $ ipmitool -I lanplus -H 192.0.2.10 -U app sel list
 
 `Power Supply`는 전원 공급 장치입니다. `Predictive Failure`는 고장 징후를 감지했다는 뜻이고, `Asserted`는 그 경고가 발생했다는 뜻입니다. 이 한 줄만으로 전원 공급 장치 때문에 서버가 꺼졌다고 단정할 수는 없습니다.
 
-관리용 컴퓨터에서 앞 명령의 `sel list`를 `sel time get`으로 바꿔 실행합니다. SEL 시계가 가리키는 현재 시각이 나옵니다. 이 시각과 모니터링 화면의 현재 시각을 같은 시간대로 환산해 비교합니다. 두 시계가 맞으면 경고가 찍힌 시각과 서버가 멈춘 시각을 대조합니다. 차이가 나면 장애 당시에도 그만큼 어긋났는지 확인해야 합니다.
+경고 시각을 서버가 멈춘 시각과 견주기 전에 `sel time get`으로 SEL 시계가 맞는지 봅니다. 시계를 비교하는 순서는 [재부팅 원인을 SEL에서 찾는 글](/posts/bmc-sel/)에 있습니다.
 
 지금 온도는 관리용 컴퓨터에서 `sdr list`로 확인합니다. 오라클 ILOM 매뉴얼의 센서 목록에서 온도 한 줄만 남겼습니다.
 
@@ -101,6 +101,19 @@ $ ipmitool -I lanplus -H 192.0.2.10 -U app sensor get /SYS/T_AMB
 ```
 
 이 예에서 주변 온도는 24°C입니다. 경고 기준인 35°C보다 낮고 상태도 `ok`입니다. 센서 이름과 기준값은 장비마다 다릅니다. 꺼지기 직전에 온도가 치솟았는지 궁금하다면 SEL에서 그 시각에 온도 경고가 있었는지 찾아봅니다.
+
+기록을 다 봤으면 서버를 켭니다. 계정에 전원 제어 권한이 있어야 하므로 `-L USER`는 빼고 실행합니다. 관리용 컴퓨터에서 켠 뒤 같은 `power status`로 다시 확인합니다. 두 출력 모두 [ipmitool 소스 코드](https://codeberg.org/IPMITool/ipmitool/src/tag/IPMITOOL_1_8_19/lib/ipmi_chassis.c#L212-L239)의 형식을 따릅니다.
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U app power on
+Password:
+Chassis Power Control: Up/On
+$ ipmitool -I lanplus -H 192.0.2.10 -U app power status
+Password:
+Chassis Power is on
+```
+
+`Up/On`은 BMC가 켜기 명령을 받았다는 뜻입니다. 운영체제가 다 떴는지는 알려 주지 않으므로 부팅 과정은 아래의 원격 콘솔로 봅니다.
 
 ## 부팅 화면은 어디서 볼까
 

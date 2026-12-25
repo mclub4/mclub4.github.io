@@ -4,7 +4,7 @@ description: "장바구니 키를 찾는 동안 상품 화면까지 느려지는
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "클러스터 없이 Redis 한 대를 쓰면 `KEYS`가 현재 데이터베이스의 키를 다 훑는 동안 다른 요청도 기다립니다."
   - "`SCAN`으로 나눠 찾으면 호출 사이에 다른 명령을 실행할 수 있지만, 전체 작업량은 여전히 키 수에 비례합니다."
@@ -26,7 +26,14 @@ sources:
 
 Redis에 값을 저장할 때 붙인 이름을 키라고 합니다. 예전 장바구니 키는 `cart:old:`로 시작하고 새 키는 `cart:new:`로 시작합니다. 상품 화면은 같은 Redis에서 `shop:banner`라는 키로 행사 문구를 읽습니다.
 
-내 PC에서 테스트용 Redis 8.12 한 대를 기본 설정으로 실행합니다. 클러스터는 구성하지 않고 키가 하나도 없는 데이터베이스를 씁니다. [`redis-cli`](https://redis.io/docs/latest/develop/tools/cli/)는 터미널에서 Redis에 명령을 보내는 도구입니다.
+내 PC의 터미널 A에서 Bash를 열고 빈 작업 폴더에서 테스트용 Redis 8.12.2 한 대를 띄웁니다. 클러스터는 구성하지 않고 키가 하나도 없는 데이터베이스를 씁니다. 포트 6379를 이미 다른 Redis가 쓰고 있으면 시작에 실패하므로 실습을 멈춥니다.
+
+```bash
+work=$(mktemp -d) && cd "$work" &&
+redis-server --bind localhost --port 6379
+```
+
+[`Ready to accept connections`](https://github.com/redis/redis/blob/8.12.2/src/server.c#L8793)가 뜨면 서버를 켜 두고, 아래 명령은 같은 PC의 다른 터미널에서 보냅니다. [`redis-cli`](https://redis.io/docs/latest/develop/tools/cli/)는 터미널에서 Redis에 명령을 보내는 도구입니다.
 
 > [!WARNING]
 > 아래 `KEYS`는 키가 많은 운영 서버에서 실행하면 다른 요청이 오래 밀릴 수 있습니다. 빈 테스트용 데이터베이스에서만 따라 합니다.
@@ -112,7 +119,7 @@ foot: 오른쪽은 두 SCAN 사이에 GET을 실행한 예입니다. 요청 처�
 
 ## 출력 줄 수가 장바구니 수와 같을까
 
-`--scan`을 쓰면 `redis-cli`가 커서를 넘겨 가며 끝까지 찾습니다. `--pattern` 뒤에는 `MATCH`에 썼던 조건을 넣습니다. 여기에 `--raw`를 붙이면 따옴표 없이 키 이름만 한 줄씩 나옵니다.
+`--scan`을 쓰면 `redis-cli`가 커서를 넘겨 가며 끝까지 찾습니다. `--pattern` 뒤에는 `MATCH`에 썼던 조건을 넣습니다. 여기에 `--raw`를 붙이면 따옴표 없이 키 이름만 한 줄씩 나옵니다. 운영 서버에서는 `redis-cli -i 0.01 --raw --scan --pattern 'cart:old:*'`처럼 [`-i`로 `SCAN` 호출 사이에 쉬게](https://github.com/redis/redis/blob/8.12.2/src/redis-cli.c#L3320-L3323) 할 수 있습니다.
 
 같은 PC의 터미널에서 예전 장바구니 목록과 행사 문구를 다시 확인합니다. 아래는 Redis 공식 문서의 [`--scan`](https://redis.io/docs/latest/develop/tools/cli/)과 [`GET`](https://redis.io/docs/latest/commands/get/) 출력 형식을 따른 예시입니다.
 
@@ -123,7 +130,7 @@ $ redis-cli GET shop:banner
 "sale"
 ```
 
-키 이름도 행사 문구도 처음과 같습니다. 여기서는 두 명령을 차례로 보냈으니 검색 도중에 들어온 `GET`이 얼마나 기다리는지는 알 수 없습니다.
+키 이름도 행사 문구도 처음과 같습니다. 여기서는 두 명령을 차례로 보냈으니 검색 도중에 들어온 `GET`이 얼마나 기다리는지는 알 수 없습니다. 실습이 끝나면 터미널 A에서 `Ctrl+C`로 Redis를 끄고 `rm -r -- "$work"`로 작업 폴더를 지웁니다.
 
 이번에는 운영자가 검색하는 도중에 손님이 주문을 마쳐 `cart:old:mina`가 사라졌다고 해 봅니다. 운영자가 이미 그 이름을 받았다면 목록에 남습니다. Redis가 그 키를 읽기 전에 사라졌다면 목록에서 빠집니다. 도중에 새로 생긴 키도 언제 읽느냐에 따라 결과가 달라집니다.
 

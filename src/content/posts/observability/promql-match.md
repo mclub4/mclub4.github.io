@@ -4,7 +4,7 @@ description: "HTTP 500 응답 비율을 구하면서 PromQL이 나눗셈에 쓸 
 category: observability
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "PromQL은 기본적으로 메트릭 이름을 빼고 라벨 이름과 값이 모두 같은 줄끼리 나누므로 짝이 없는 줄은 결과에서 빠집니다."
   - "메서드마다 양쪽에 한 줄씩 있고 분자에만 `code` 라벨이 더 있다면 `ignoring(code)`로 짝을 찾습니다."
@@ -13,11 +13,11 @@ tags: [Prometheus, PromQL, 벡터 매칭, ignoring, group_left, promtool]
 needs: [prometheus-rate]
 next: [histogram-quantile-error, rule-tests]
 sources:
-  - { t: "Prometheus 연산자 문서, 벡터 매칭과 HTTP 오류 비율 예제", u: "https://prometheus.io/docs/prometheus/latest/querying/operators/#vector-matching" }
-  - { t: "Prometheus 3.13.7 소스, 짝을 찾는 기준과 중복 오류", u: "https://github.com/prometheus/prometheus/blob/v3.13.7/promql/engine.go#L3162-L3269" }
-  - { t: "Prometheus 공식 문서, promtool로 PromQL 식 검사하기", u: "https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/" }
-  - { t: "Prometheus 3.13.7 소스, promtool의 결과 비교와 출력", u: "https://github.com/prometheus/prometheus/blob/v3.13.7/cmd/promtool/unittest.go" }
-  - { t: "Prometheus 3.13.7 공식 이미지의 promtool 경로", u: "https://github.com/prometheus/prometheus/blob/v3.13.7/Dockerfile" }
+  - { t: "Prometheus 연산자 문서, 벡터 매칭과 HTTP 오류 비율 예제", u: "https://prometheus.io/docs/prometheus/3.17/querying/operators/#vector-matching" }
+  - { t: "Prometheus 3.17.0 소스, 짝을 찾는 기준과 중복 오류", u: "https://github.com/prometheus/prometheus/blob/v3.17.0/promql/engine.go#L4137-L4235" }
+  - { t: "Prometheus 공식 문서, promtool로 PromQL 식 검사하기", u: "https://prometheus.io/docs/prometheus/3.17/configuration/unit_testing_rules/" }
+  - { t: "Prometheus 3.17.0 소스, promtool의 결과 비교와 출력", u: "https://github.com/prometheus/prometheus/blob/v3.17.0/cmd/promtool/unittest.go#L63-L76" }
+  - { t: "Prometheus 3.17.0 공식 이미지의 promtool 경로", u: "https://github.com/prometheus/prometheus/blob/v3.17.0/Dockerfile" }
 ---
 
 웹 서비스에 GET 요청이 초당 600건 들어옵니다. 그중 초당 24건은 서버 오류로 끝납니다. 두 그래프는 잘 보이는데 오류 건수를 전체 요청 수로 나누자 선이 사라집니다. 4%가 나와야 할 자리가 비었습니다.
@@ -124,8 +124,7 @@ $ awk 'BEGIN {print 24/600, 30/600, 6/120, 21/120}'
 Docker를 쓸 수 있는 리눅스 PC의 Bash에서 빈 폴더를 만들고 검사 파일을 저장합니다.
 
 ```bash
-work=$(mktemp -d /tmp/promql-match.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/promql-match.XXXXXXXX) && cd "$work" &&
 cat > match.yml <<'EOF'
 tests:
   - input_series:
@@ -173,24 +172,26 @@ EOF
 check_ratio() {
   docker run --rm --user "$(id -u):$(id -g)" \
     -v "$PWD/match.yml:/match.yml:ro" --entrypoint /bin/promtool \
-    prom/prometheus:v3.13.7 test rules /match.yml
+    prom/prometheus:v3.17.0 test rules /match.yml
 }
 ```
 
-같은 Bash에서 검사를 실행합니다. 아래는 공식 문서와 프로메테우스 3.13.7 소스에 나온 형식에 맞춰 오류 메시지를 줄인 예입니다.
+같은 Bash에서 검사를 실행합니다. 아래는 공식 문서와 프로메테우스 3.17.0 소스에 나온 형식에 맞춰 오류 메시지를 줄인 예입니다. promtool은 파일마다 `Processing test file:` 줄을 먼저 찍습니다.
 
 ```console
 $ check_ratio
+Processing test file: /match.yml
   FAILED:
 ...many-to-many matching not allowed: matching labels must be unique on one side
 ```
 
 첫째 식은 예상대로 짝이 없어서 검사를 통과합니다. 셋째 식은 짝이 너무 많아 계산 자체가 실패합니다.
 
-같은 PC에서 `match.yml`을 열고 셋째 식의 `on()`을 `on(method)`로 고칩니다. 같은 작업 폴더의 Bash에서 다시 검사합니다. 아래는 공식 문서의 검사 방법과 3.13.7 소스에 따른 성공 출력 형식입니다.
+같은 PC에서 `match.yml`을 열고 셋째 식의 `on()`을 `on(method)`로 고칩니다. 같은 작업 폴더의 Bash에서 다시 검사합니다. 아래는 공식 문서의 검사 방법과 3.17.0 소스에 따른 성공 출력 형식입니다.
 
 ```console
 $ check_ratio
+Processing test file: /match.yml
   SUCCESS
 ```
 

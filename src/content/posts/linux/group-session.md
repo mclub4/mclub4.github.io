@@ -4,7 +4,7 @@ description: "같은 셸에서 id app과 id가 서로 다른 그룹을 보여 �
 category: linux
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "`id app`은 지금 계정에 등록된 그룹을 조회하고, `id`는 셸에서 물려받은 그룹을 보여 줍니다."
   - "계정에 그룹을 추가해도 이미 열린 셸의 그룹 목록은 그대로입니다."
@@ -137,5 +137,7 @@ Groups:	1000 1001
 ```
 
 이제 계정 이름을 빼고 실행한 `id`에도 `logs`가 보입니다. 새 셸의 `Groups` 줄에도 1001이 생겼습니다.
+
+다시 로그인하기 어렵다면 [`newgrp logs`](https://man7.org/linux/man-pages/man1/newgrp.1.html)로 그 그룹을 쓰는 새 셸을 열거나, [`sg logs -c '명령'`](https://man7.org/linux/man-pages/man1/sg.1.html)으로 명령 하나만 그 그룹으로 실행합니다. 같은 계정으로 도는 systemd 서비스도 그룹 목록을 시작할 때 받으므로, 재시작해야 새 그룹이 적용됩니다.
 
 실습을 마치면 두 번째 터미널의 `app` 셸부터 `exit`로 닫습니다. 첫 번째 터미널에서도 `exit`를 치면 컨테이너가 끝나고 `--rm` 옵션 덕분에 실습용 계정도 함께 사라집니다.

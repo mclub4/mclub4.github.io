@@ -4,7 +4,7 @@ description: "ls -l의 권한 끝에 +가 보이면 getfacl로 어떤 계정이 
 category: linux
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "리눅스에서 파일의 접근 ACL에 `mask`가 있으면 `chmod g-w`는 그 `mask`에서 쓰기 권한을 뺍니다."
   - "파일 소유자가 아닌 `app`에 따로 `rw-`를 줬어도 `mask`가 `r--`이면 `getfacl`에 실제 권한이 `#effective:r--`로 나옵니다."
@@ -33,11 +33,10 @@ sources:
 서버에서 `ubuntu`로 새 Bash 셸을 열고 빈 작업 폴더에 `note`를 만듭니다. `setfacl -m`으로 사용자(`u`)와 그룹(`g`)에 읽기와 쓰기를 줍니다. 마지막 줄이 문제의 `chmod g-w`입니다.
 
 ```bash
-work=$(mktemp -d /tmp/acl.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-touch note
-chmod u=rw,g=r,o= note
-setfacl -m u:app:rw,g:logs:rw note
+work=$(mktemp -d /tmp/acl.XXXXXXXX) && cd "$work" &&
+touch note &&
+chmod u=rw,g=r,o= note &&
+setfacl -m u:app:rw,g:logs:rw note &&
 chmod g-w note
 ```
 
@@ -146,3 +145,5 @@ $ sudo -u app test -w "$work/note"; echo $?
 ```
 
 `app` 줄에서 `#effective:r--`가 사라졌습니다. 종료 코드 `0`은 `app`이 쓰기 권한 검사를 통과했다는 뜻입니다. `ls -l`의 가운데 세 칸은 `rw-`로 바뀌었지만 두 그룹의 권한은 여전히 `r--`입니다.
+
+실습이 끝나면 같은 셸에서 `cd / && rm -r -- "$work"`로 작업 폴더를 지웁니다.

@@ -47,9 +47,8 @@ msgs:
 보통은 사용자가 자기 PC에서 키를 만들고 공개 키만 보냅니다. 실습에서는 같은 폴더에 암호 없이 시험용 키 `alice`를 만듭니다.
 
 ```bash
-work=$(mktemp -d /tmp/ssh-ca.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-ssh-keygen -t ed25519 -C user-ca -f user_ca
+work=$(mktemp -d /tmp/ssh-ca.XXXXXXXX) && cd "$work" &&
+ssh-keygen -t ed25519 -C user-ca -f user_ca &&
 ssh-keygen -q -t ed25519 -N '' -C alice -f alice
 ```
 
@@ -65,7 +64,7 @@ Signed user key alice-cert.pub: id "alice@example.com" serial 1001 for app
 valid from 2026-12-25T09:00:00 to 2026-12-25T17:00:00
 ```
 
-매일 쓸 때는 `-V +8h`처럼 적어도 됩니다. `-V +8h`를 쓰면 발급 시점에서 8시간 뒤에 만료됩니다. 시계 차이를 감안해 시작 시각은 약 1~2분 앞당깁니다.
+매일 쓸 때는 `-V +8h`처럼 적어도 됩니다. `-V +8h`를 쓰면 발급 시점에서 8시간 뒤에 만료됩니다. 시계 차이를 감안해 시작 시각은 약 1~2분 앞당깁니다. `-V -2m:+8h`처럼 콜론 앞에 시작, 뒤에 끝을 적습니다.
 
 `-V`를 빼면 1970년부터 먼 미래까지 유효합니다. 인증서를 쓰는 이유 하나가 짧은 기간이니 빼지 않습니다.
 
@@ -99,28 +98,26 @@ alice-cert.pub:
 
 관리 PC의 작업 폴더에서 빈 KRL(Key Revocation List)을 만들고, `user_ca.pub`과 함께 `web-01`의 홈 폴더로 복사합니다.
 
-```console
-$ ssh-keygen -k -f revoked_keys
-$ scp user_ca.pub revoked_keys app@web-01:
+```bash
+ssh-keygen -k -f revoked_keys
+scp user_ca.pub revoked_keys app@web-01:
 ```
 
 Debian과 Ubuntu는 [기본 설정](https://salsa.debian.org/ssh-team/openssh/-/blob/debian/1%2510.0p1-7/sshd_config)에서 `/etc/ssh/sshd_config.d/*.conf`를 읽습니다. `web-01`에서 `Include` 줄과 파일 이름 중복 여부를 확인합니다.
 
 ```bash
-cd ~ || exit 1
-grep -q '^Include /etc/ssh/sshd_config.d/\*.conf' /etc/ssh/sshd_config || exit 1
 conf=/etc/ssh/sshd_config.d/50-user-ca.conf
-for f in "$conf" /etc/ssh/user_ca.pub /etc/ssh/revoked_keys; do
-  [ ! -e "$f" ] || exit 1
-done
-sudo install -m 644 user_ca.pub revoked_keys /etc/ssh/
+cd ~ &&
+grep -q '^Include /etc/ssh/sshd_config.d/\*.conf' /etc/ssh/sshd_config &&
+[ ! -e "$conf" ] && [ ! -e /etc/ssh/user_ca.pub ] && [ ! -e /etc/ssh/revoked_keys ] &&
+sudo install -m 644 user_ca.pub revoked_keys /etc/ssh/ &&
 printf '%s\n' 'TrustedUserCAKeys /etc/ssh/user_ca.pub' \
   'RevokedKeys /etc/ssh/revoked_keys' | sudo tee "$conf"
 ```
 
 `web-01`에서 `sshd -t`로 설정 파일과 호스트 키를 검사합니다. `sshd -T`에 두 경로가 맞게 나오면 설정을 다시 불러옵니다. Debian과 Ubuntu의 서비스 이름은 `ssh`, RHEL은 `sshd`입니다.
 
-OpenSSH 10.4부터 두 항목에 대소문자를 섞어 씁니다. 이전 판에서도 찾도록 `grep -i`를 씁니다. 출력은 10.6p2 소스 형식을 따랐습니다.
+설정 출력에 대소문자를 섞어 쓰는 변경은 [OpenSSH 10.4에서 시작해 10.5에서 모든 항목으로 넓어졌습니다](https://www.openssh.com/releasenotes.html). 이전 판에서도 찾도록 `grep -i`를 씁니다. 출력은 10.6p2 소스 형식을 따랐습니다.
 
 ```console
 $ sudo sshd -t
@@ -163,9 +160,9 @@ alice-cert.pub (alice): REVOKED
 
 `sshd`는 공개 키 인증 때마다 KRL을 읽을 수 있습니다. 그래서 sshd_config(5)는 실행 중에 파일을 그 자리에서 고치지 말고 통째로 바꾸라고 합니다. 새 `revoked_keys`를 서버마다 복사한 다음, 각 서버에서 같은 폴더에 새 이름으로 설치하고 `mv`로 바꿉니다.
 
-```console
-$ sudo install -m 644 ~/revoked_keys /etc/ssh/revoked_keys.new
-$ sudo mv /etc/ssh/revoked_keys.new /etc/ssh/revoked_keys
+```bash
+sudo install -m 644 ~/revoked_keys /etc/ssh/revoked_keys.new &&
+  sudo mv /etc/ssh/revoked_keys.new /etc/ssh/revoked_keys
 ```
 
 `mv`는 같은 파일시스템 안에서 이름만 바꾸므로 `sshd`는 완성된 파일만 읽습니다. 설정을 다시 불러올 필요도 없습니다.

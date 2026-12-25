@@ -16,7 +16,7 @@ sources:
   - { t: "gRPC 제안 A9, 서버의 연결 수명 관리(MAX_CONNECTION_AGE)", u: "https://github.com/grpc/proposal/blob/c4878b17998926131ab7693007e6739708f99575/A9-server-side-conn-mgt.md" }
   - { t: "gRPC Go v1.86.0, pick_first와 round_robin 예제", u: "https://github.com/grpc/grpc-go/blob/v1.86.0/examples/features/load_balancing/README.md" }
   - { t: "gRPC Go v1.86.0 소스, 연결이 끊기면 DNS 다시 조회", u: "https://github.com/grpc/grpc-go/blob/v1.86.0/clientconn.go#L1546-L1547" }
-  - { t: "Istio 1.32, 앰비언트 모드에서 ztunnel과 waypoint가 맡는 일", u: "https://istio.io/latest/docs/ambient/overview/" }
+  - { t: "Istio 1.32(2026-12-25 확인), 앰비언트 모드에서 ztunnel과 waypoint가 맡는 일", u: "https://istio.io/latest/docs/ambient/overview/" }
   - { t: "Cilium v1.20, Service의 L7 로드밸런싱(베타)", u: "https://docs.cilium.io/en/v1.20/network/servicemesh/envoy-load-balancing/" }
 ---
 
@@ -28,7 +28,7 @@ sources:
 
 보안 정책에 따라 임시 컨테이너를 추가하지 못할 수도 있습니다. 일단 추가하면 파드가 사라질 때까지 지울 수 없습니다.
 
-내 PC에서 주문 파드 하나에 BusyBox 1.38.0을 붙입니다. `netcheck`가 시작되면 마지막 명령을 실행합니다. 출력은 BusyBox `netstat` 형식에 맞춘 예시입니다.
+내 PC에서 주문 파드 하나에 BusyBox 1.38.0을 붙입니다. `netcheck`가 시작되면 마지막 명령을 실행합니다. 시작됐는지는 `kubectl -n shop get pod "$pod" -o jsonpath='{.status.ephemeralContainerStatuses[0].state}'`의 출력에 `running`이 있는지로 확인합니다. 출력은 BusyBox `netstat` 형식에 맞춘 예시입니다.
 
 ```console
 $ pod=$(kubectl -n shop get pod -l app=orders -o jsonpath='{.items[0].metadata.name}')
@@ -37,7 +37,7 @@ $ kubectl -n shop exec "$pod" -c netcheck -- netstat -tn | awk '$6 == "ESTABLISH
 192.0.2.10:50051
 ```
 
-`awk`는 6열이 `ESTABLISHED`인 줄에서 상대 주소(5열)를 출력합니다. 다른 연결도 보일 수 있으니 재고 Service의 가상 IP(ClusterIP)를 찾습니다. `192.0.2.10:50051`로 맺은 연결은 하나뿐입니다.
+`awk`는 6열이 `ESTABLISHED`인 줄에서 상대 주소(5열)를 출력합니다. 다른 연결도 보일 수 있으니 재고 Service의 가상 IP(ClusterIP)를 찾습니다. `192.0.2.10:50051`로 맺은 연결은 하나뿐입니다. [Cilium이 kube-proxy를 대체하는 클러스터](/posts/cilium-kpr/)에서는 `connect()` 때 목적지가 바뀌므로 ClusterIP 대신 재고 파드의 IP가 보입니다.
 
 주문 앱은 ClusterIP로 접속합니다. kube-proxy의 iptables 모드에서는 [노드의 커널이 첫 패킷을 처리할 때](/posts/cluster-ip/) 파드를 고릅니다. 같은 연결의 패킷은 계속 그 파드로 갑니다.
 

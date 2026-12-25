@@ -29,8 +29,7 @@ sources:
 Python 3.5 이상과 GNU gzip이 있는 내 리눅스 PC에서 Bash를 엽니다. `>`는 같은 이름의 파일이 있으면 내용을 비웁니다. 먼저 [`mktemp -d`](https://man7.org/linux/man-pages/man1/mktemp.1.html)로 빈 폴더를 만듭니다. 폴더를 만들거나 그 안으로 이동하지 못하면 실습을 멈춥니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 `< demo.log`로 원본을 읽고 `> demo.gz`로 결과를 따로 저장하니 원본이 남습니다. `gzip -n`은 원래 파일 이름과 수정 시각을 저장하지 않습니다.
@@ -77,7 +76,7 @@ $ wc -c random.bin random.gz
 
 ## 바이트가 골고루 나오면 줄지 않을까
 
-같은 순서가 되풀이되면 줄어들 수 있습니다.
+바이트가 골고루 나와도 같은 순서가 되풀이되면 줄어들 수 있습니다. 먼저 "골고루"를 숫자로 재는 법을 봅니다.
 
 0이나 1을 적는 한 자리가 1비트입니다. 1바이트는 8비트라서 0부터 255까지 256가지 값을 담을 수 있습니다.
 
@@ -87,8 +86,8 @@ $ wc -c random.bin random.gz
 
 내 PC의 같은 폴더에서 0부터 255까지 차례로 적고 이 순서를 256번 되풀이합니다. `256 × 256 = 65,536`바이트로 `random.bin`과 크기가 같습니다.
 
-```console
-$ python3 -c 'import sys; sys.stdout.buffer.write(bytes(range(256)) * 256)' > order.bin
+```bash
+python3 -c 'import sys; sys.stdout.buffer.write(bytes(range(256)) * 256)' > order.bin
 ```
 
 `Counter`로 각 값이 나온 횟수를 세고 전체 바이트 수로 나누면 그 값의 비율 `p`가 나옵니다. `log2`는 2를 몇 제곱하면 주어진 수가 되는지 구합니다. 앞의 `A`는 `p`가 1/2이므로 정보량은 `log2(1 / p) = log2(2) = 1`비트입니다. 각 값의 정보량에 비율을 곱해 더하면 평균이 나옵니다.
@@ -149,7 +148,7 @@ gzip처럼 원본을 그대로 되살리는 방식을 무손실 압축이라고 
 
 ## 백업 파일을 암호화할 때는 먼저 압축합니다
 
-암호화한 파일은 [무작위로 뽑은 바이트처럼 보입니다](https://www.rfc-editor.org/rfc/rfc3173.txt). `random.bin`처럼 압축해도 거의 줄지 않습니다.
+암호화한 파일은 [무작위로 뽑은 바이트처럼 보입니다](https://www.rfc-editor.org/rfc/rfc3173.txt). `random.bin`처럼 압축해도 거의 줄지 않습니다. 그래서 백업은 압축한 다음 암호화합니다.
 
 > [!WARNING]
 > 웹 응답에서 사용자 입력과 비밀값을 함께 압축할 때는 주의해야 합니다. 공격자가 입력을 바꿔 가며 응답 길이를 관찰할 수 있으면 [비밀값의 일부를 짐작할 수 있습니다](https://www.rfc-editor.org/rfc/rfc7457.txt). 예방법은 [HTTP 압축](/posts/http-compression/)에서 다룹니다.

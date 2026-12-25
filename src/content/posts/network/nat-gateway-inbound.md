@@ -20,13 +20,11 @@ sources:
   - { t: "AWS Elastic Load Balancing, 인터넷용 로드밸런서와 사설 주소의 대상", u: "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/how-elastic-load-balancing-works.html#load-balancer-scheme" }
 ---
 
-사내 서버 `192.168.1.20`에서 외부 API를 호출하면 응답이 잘 돌아옵니다. 동료가 묻습니다. "TCP는 전이중이니까 집에서도 이 서버에 접속할 수 있겠네요?" 그런데 집 PC에서 사무실 공인 주소 `203.0.113.7`로 접속해 보니 응답이 없습니다.
+사내 서버 `192.168.1.20`에서 외부 API를 호출하면 응답이 잘 돌아옵니다. 동료가 "TCP는 전이중이니까 집에서도 접속되겠네요"라고 합니다. 그런데 집 PC에서 사무실 공인 주소 `203.0.113.7:8080`으로 접속해 보니 응답이 없습니다.
 
 ## 응답은 어떻게 사내 서버로 돌아올까요?
 
-패킷의 IP 주소를 바꾸는 일을 네트워크 주소 변환(NAT)이라고 합니다. 사내 서버가 인터넷으로 패킷을 보내면 리눅스 게이트웨이가 출발지 주소를 자신의 공인 주소로 바꿉니다. 여기서 공인 주소는 모두 문서용 예시입니다.
-
-리눅스 커널은 conntrack으로 연결마다 오가는 패킷을 추적합니다. 게이트웨이는 주소를 어떻게 바꿨는지 conntrack 표에 기록합니다.
+패킷의 IP 주소를 바꾸는 일을 네트워크 주소 변환(NAT)이라고 합니다. 사내 서버가 인터넷으로 패킷을 보내면 리눅스 게이트웨이가 출발지 주소를 자신의 공인 주소로 바꿉니다. 리눅스 커널은 conntrack으로 연결마다 패킷을 추적하고, 주소를 어떻게 바꿨는지 conntrack 표에 기록합니다.
 
 게이트웨이에서 API 서버(`198.51.100.8`)의 443번 포트로 가는 연결을 찾습니다. conntrack-tools 매뉴얼 형식에 맞춘 예입니다. 한 줄짜리 기록을 두 줄로 나눴습니다.
 
@@ -38,9 +36,7 @@ $ sudo conntrack -L -p tcp --dport 443
 
 포트는 한 IP 주소에서 여러 서비스를 구분하는 번호입니다. TCP 연결은 양쪽의 IP 주소와 포트 번호를 함께 보고 구분합니다.
 
-첫째 줄은 사내 서버가 보낸 패킷의 출발지와 목적지를, 둘째 줄은 응답의 출발지와 목적지를 보여 줍니다.
-
-API 서버가 `203.0.113.7`의 51000번 포트로 답하면 게이트웨이는 응답의 주소와 포트를 둘째 줄과 대조합니다. 모두 일치하면 목적지 주소를 `192.168.1.20`으로 되돌립니다. [conntrack 표 읽는 법](/posts/nat-conntrack/)에서 더 자세히 설명합니다.
+첫째 줄은 사내 서버가 보낸 방향, 둘째 줄은 응답 방향입니다. API 서버가 `203.0.113.7`의 51000번 포트로 답하면 게이트웨이는 응답을 둘째 줄과 대조합니다. 모두 일치하면 목적지 주소를 `192.168.1.20`으로 되돌립니다. [conntrack 표 읽는 법](/posts/nat-conntrack/)에서 더 자세히 설명합니다.
 
 ## 전이중은 한 연결에서 양방향으로 통신하는 방식입니다
 
@@ -65,23 +61,17 @@ msgs:
 
 집 PC가 보낸 SYN은 8080번 포트로 향합니다. 표에 적힌 응답의 목적지 포트는 51000번입니다. 이 SYN을 사내 서버로 넘길 규칙도 없으므로 게이트웨이는 자신에게 온 요청으로 처리합니다.
 
-방화벽이 SYN을 버리면 응답이 없습니다. 방화벽을 통과하더라도 해당 포트에서 연결을 기다리는 프로그램이 없으면 게이트웨이가 연결을 거절합니다.
+방화벽이 SYN을 버리면 응답이 없고, 통과해도 그 포트에서 기다리는 프로그램이 없으면 게이트웨이가 연결을 거절합니다.
 
-외부에서 시작한 연결에 기존 변환 기록을 쓸 수 있는지는 NAT 정책에 달려 있습니다([RFC 5382 §4.3](https://www.rfc-editor.org/rfc/rfc5382.html#section-4.3)).
+밖에서 온 SYN이 기록에 있는 공인 포트(51000번)로 오면 다릅니다. [RFC 5382 §4.3](https://www.rfc-editor.org/rfc/rfc5382.html#section-4.3)에 따르면 이 SYN을 기록대로 사내 서버에 넘길지는 NAT의 정책입니다. 어느 주소에서 왔든 넘기는 동작을 엔드포인트 독립 필터링이라고 합니다. 8080번은 기록에 없으니 해당하지 않습니다.
 
 ## 클라우드 NAT는 어떤 연결을 허용할까요?
 
-VPC는 클라우드에 만든 가상 사설 네트워크입니다. 서브넷은 VPC의 IP 주소 범위를 나눈 구역입니다.
-
-AWS의 사설 서브넷에 있는 서버는 [NAT 게이트웨이](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html)를 거쳐 외부에 접속할 수 있습니다. 이 경로로 통신하려면 NAT 게이트웨이가 속한 VPC 안에서 연결을 시작해야 합니다.
-
-[Google Cloud NAT](https://docs.cloud.google.com/nat/docs/overview)도 외부에서 들어오는 패킷 중 기존 연결의 응답만 전달합니다.
+AWS의 [NAT 게이트웨이](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html)는 사설 서브넷의 서버가 밖으로 나갈 때 씁니다. 연결은 VPC(클라우드의 가상 사설 네트워크) 안에서 시작해야 합니다. [Google Cloud NAT](https://docs.cloud.google.com/nat/docs/overview)도 밖에서 온 패킷 중 기존 연결의 응답만 전달합니다.
 
 ## 외부 요청을 받을 서버를 정합니다
 
-집 PC에서 사무실 공인 주소의 8080번 포트로 접속해 봅니다. `--connect-timeout 5`는 연결을 맺을 때 최대 5초만 기다리라는 뜻입니다.
-
-방화벽이 SYN을 버릴 때 볼 수 있는 오류입니다. 문구는 curl 8.24.0 소스를 따랐습니다. 대기 시간은 환경마다 달라 `...`로 줄였습니다.
+집 PC에서 8080번 포트로 접속해 봅니다. `--connect-timeout 5`는 연결을 최대 5초만 기다리라는 뜻입니다. 방화벽이 SYN을 버릴 때의 오류이며, 문구는 curl 8.24.0 소스를 따르고 시간은 `...`로 줄였습니다.
 
 ```console
 $ curl -sS --connect-timeout 5 http://203.0.113.7:8080/
@@ -92,17 +82,23 @@ curl: (28) Connection timeout after ... ms
 
 게이트웨이의 외부 인터페이스는 `eth0`이고 IPv4 패킷 전달은 켜져 있습니다. 사내 서버의 응답도 이 게이트웨이를 거칩니다.
 
-게이트웨이에서 nftables로 패킷 처리 규칙을 추가합니다. `ip nat` 표는 이미 있다고 가정합니다. `add chain`은 규칙을 담을 체인을 만듭니다. 같은 설정의 체인이 있으면 그대로 둡니다. 명령은 [nft 매뉴얼](https://www.netfilter.org/projects/nftables/manpage.html)의 NAT 예시를 따랐습니다.
+> [!WARNING]
+> 아래 포트 포워딩 규칙은 출발지를 가리지 않아 인터넷의 누구나 사내 서버의 80번 포트에 닿습니다. 허용할 주소가 정해져 있다면 규칙에 `ip saddr <허용할 주소>` 조건을 넣습니다.
+
+게이트웨이에서 nftables로 패킷 처리 규칙을 추가합니다. 먼저 지금 규칙 전체를 작업 폴더에 저장합니다. `add table`과 `add chain`은 표와 체인을 만들고, 같은 설정이 이미 있으면 그대로 둡니다. 명령은 [nft 매뉴얼](https://www.netfilter.org/projects/nftables/manpage.html)의 NAT 예시를 따랐습니다.
 
 ```bash
-sudo nft add chain ip nat prerouting '{ type nat hook prerouting priority dstnat; }'
+work=$(mktemp -d) &&
+sudo nft list ruleset > "$work/ruleset.before" &&
+sudo nft add table ip nat &&
+sudo nft add chain ip nat prerouting '{ type nat hook prerouting priority dstnat; }' &&
 sudo nft add rule ip nat prerouting iifname eth0 ip daddr 203.0.113.7 \
     tcp dport 8080 dnat to 192.168.1.20:80
 ```
 
-게이트웨이 방화벽이 사내 서버로 가는 패킷을 막는다면 이 연결을 허용하는 규칙도 추가합니다.
+`inet filter` 표의 `forward` 체인이 사내 서버로 가는 패킷을 막는다면 `sudo nft insert rule inet filter forward ct status dnat accept`로 목적지 주소를 바꾼 연결만 허용합니다.
 
-집 PC에서 다시 요청합니다. `-o /dev/null`로 본문을 버리고 `-w '%{http_code}\n'`으로 HTTP 상태 코드만 출력합니다. 사내 웹 서버가 `200`으로 응답한 예를 curl 매뉴얼 형식에 맞춰 썼습니다.
+집 PC에서 다시 요청합니다. `-o /dev/null`로 본문을 버리고 `-w '%{http_code}\n'`으로 상태 코드만 출력합니다. 사내 웹 서버가 `200`으로 응답한 예를 curl 매뉴얼 형식에 맞춰 썼습니다.
 
 ```console
 $ curl -sS -o /dev/null -w '%{http_code}\n' http://203.0.113.7:8080/
@@ -119,7 +115,16 @@ $ sudo conntrack -L -p tcp --dport 8080
 
 첫째 줄의 출발지는 집 PC입니다. 둘째 줄을 보면 사내 서버 `192.168.1.20`의 80번 포트에서 응답이 나갑니다.
 
-AWS에서는 사설 서브넷의 서버를 인터넷용 로드밸런서에 등록합니다. 로드밸런서는 요청을 여러 서버에 나눠 보냅니다. [AWS ELB 문서](https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/how-elastic-load-balancing-works.html#load-balancer-scheme)에 따르면 인터넷용 로드밸런서는 공인 주소로 요청을 받아 서버의 사설 주소로 전달합니다. 서버에는 공인 주소가 필요 없습니다. 서버가 인터넷에 접속할 때는 계속 NAT 게이트웨이를 씁니다.
+AWS에서는 사설 서브넷의 서버를 인터넷용 로드밸런서에 등록합니다. [AWS ELB 문서](https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/how-elastic-load-balancing-works.html#load-balancer-scheme)에 따르면 이 로드밸런서가 공인 주소로 요청을 받아 서버의 사설 주소로 전달하므로 서버에는 공인 주소가 필요 없습니다.
 
-> [!WARNING]
-> 위 포트 포워딩 규칙은 출발지 주소를 가리지 않습니다. 방화벽에서 허용할 출발지 주소를 제한합니다.
+게이트웨이에서 `nft add`로 넣은 규칙은 재부팅하면 사라집니다. 계속 쓸 규칙이면 nftables 서비스가 부팅 때 읽는 파일(Debian과 Ubuntu는 `/etc/nftables.conf`)에 같은 규칙을 적습니다. 규칙을 지울 때는 번호(handle)를 찾아 그 규칙만 지웁니다. nft 매뉴얼 형식을 따른 예이며 번호는 서버마다 다릅니다.
+
+```console
+$ sudo nft -a list chain ip nat prerouting
+...
+    iifname "eth0" ip daddr 203.0.113.7 tcp dport 8080 dnat to 192.168.1.20:80 # handle 4
+...
+$ sudo nft delete rule ip nat prerouting handle 4
+```
+
+`forward` 체인에 넣은 규칙도 같은 방법으로 지웁니다. 그다음 `sudo nft list ruleset`을 `"$work/ruleset.before"`와 비교합니다. 새로 만든 표나 체인이 있으면 그 차이도 보입니다. 끝나면 `rm -r "$work"`로 작업 폴더를 지웁니다.

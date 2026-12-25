@@ -44,12 +44,10 @@ exiftool -ver
 버전 번호가 나오면 내 PC의 같은 터미널에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-pwd
+work=$(mktemp -d) && cd "$work" && pwd
 ```
 
-그림 편집기에서 새 그림을 흰색으로 채웁니다. `pwd`가 보여 준 폴더에 JPEG 형식으로 저장합니다. 파일 이름은 `paper.jpg`입니다.
+그림 편집기에서 새 그림을 흰색으로 채웁니다. Windows의 그림판은 새 그림이 처음부터 흰색입니다. `pwd`가 보여 준 폴더에 JPEG 형식으로 저장합니다. 파일 이름은 `paper.jpg`입니다.
 
 내 PC의 같은 터미널에서 `-o`로 사본 이름을 지정합니다. 위도와 경도는 사본 `test.jpg`에만 적습니다.
 
@@ -130,9 +128,15 @@ $ exiftool -n -s3 -f -GPSLatitude -GPSLongitude share.jpg
 
 오류 없이 `-`가 두 줄 나오면 사본에서 위도와 경도를 찾지 못했다는 뜻입니다.
 
-키보드 사진도 JPEG라면 내 PC에 앞에서처럼 빈 작업 폴더를 만듭니다. 그곳에 키보드 사진을 `test.jpg`라는 이름으로 복사합니다. 위의 사본 만들기와 좌표 확인만 반복합니다.
+키보드 사진도 JPEG라면 내 PC에 앞에서처럼 빈 작업 폴더를 만듭니다. 그곳에 키보드 사진을 `test.jpg`라는 이름으로 복사합니다. 위의 사본 만들기와 좌표 확인만 반복합니다. 아이폰은 기본으로 HEIC 형식으로 저장합니다. [ExifTool은 HEIC도 읽고 쓸 수 있으니](https://exiftool.org/#supported) 파일 이름을 `test.heic`와 `share.heic`로 바꿔 같은 명령을 씁니다.
 
-사진의 방향 정보도 지워져 세로 사진이 옆으로 누워 보일 수 있습니다. 좌표가 나오지 않으면 `share.jpg`를 열어 사진이 똑바로 보이는지 확인합니다. 이 사본만 올립니다.
+사진의 방향 정보도 지워져 세로 사진이 옆으로 누워 보일 수 있습니다. 좌표가 나오지 않으면 `share.jpg`를 열어 사진이 똑바로 보이는지 확인합니다. 누워 보이면 원본에서 방향 정보(`Orientation`)만 다시 가져온 사본을 새 이름으로 만듭니다. `-tagsFromFile @`는 원본 파일에서 태그를 복사하라는 뜻입니다.
+
+```bash
+exiftool -all= -tagsFromFile @ -Orientation -o share2.jpg test.jpg
+```
+
+`share2.jpg`에서도 좌표 확인을 반복합니다. 똑바로 보이고 좌표가 나오지 않는 사본만 올립니다.
 
 ## 서버에서는 어떤 파일을 공개할까
 

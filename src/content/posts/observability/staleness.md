@@ -4,20 +4,20 @@ description: "서버를 껐는데 접속자 수가 그대로라면 마지막으�
 category: observability
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "프로메테우스 3.0부터 기본 설정으로 `active_users`를 조회하면 각 시점에서 5분이 채 안 지난 마지막 표본을 씁니다."
   - "마지막 표본이 끝 표시라면 접속자 수는 보이지 않지만, `count_over_time(active_users[5m])`은 구간 안의 이전 표본도 셉니다."
   - "수집에 실패하면 `up`은 0이 되고, 대상이 목록에서 빠진 채로 있으면 잠시 뒤 `up`도 사라집니다."
 tags: [Prometheus, PromQL, staleness, lookback delta, up, 알림]
 needs: [prometheus-rate]
-next: [cardinality]
+next: [cardinality, rule-tests]
 sources:
-  - { t: "Prometheus 쿼리 문서, Staleness", u: "https://prometheus.io/docs/prometheus/latest/querying/basics/#staleness" }
-  - { t: "Prometheus 3.5.0 소스, 수집 실패와 대상 삭제 처리", u: "https://github.com/prometheus/prometheus/blob/v3.5.0/scrape/scrape.go#L1390-L1518" }
-  - { t: "Prometheus 3.5.0의 즉시 벡터와 범위 벡터 시험", u: "https://raw.githubusercontent.com/prometheus/prometheus/v3.5.0/promql/promqltest/testdata/staleness.test" }
-  - { t: "Prometheus HTTP API의 up 조회 예시", u: "https://prometheus.io/docs/prometheus/latest/querying/api/#instant-queries" }
-  - { t: "promtool로 PromQL 식 시험하기", u: "https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/" }
+  - { t: "Prometheus 쿼리 문서, Staleness", u: "https://prometheus.io/docs/prometheus/3.17/querying/basics/#staleness" }
+  - { t: "Prometheus 3.17.0 소스, 수집 실패와 대상 삭제 처리", u: "https://github.com/prometheus/prometheus/blob/v3.17.0/scrape/scrape.go#L2119-L2451" }
+  - { t: "Prometheus 3.17.0의 즉시 벡터와 범위 벡터 시험", u: "https://raw.githubusercontent.com/prometheus/prometheus/v3.17.0/promql/promqltest/testdata/staleness.test" }
+  - { t: "Prometheus HTTP API의 up 조회 예시", u: "https://prometheus.io/docs/prometheus/3.17/querying/api/#instant-queries" }
+  - { t: "promtool로 PromQL 식 시험하기", u: "https://prometheus.io/docs/prometheus/3.17/configuration/unit_testing_rules/" }
 ---
 
 웹 서버를 껐는데 그래프에는 접속자 수가 여전히 8명으로 나옵니다. 새로 고침을 해도 선이 옆으로 쭉 이어집니다. 다른 서버를 껐을 때는 금세 선이 끊겼는데 무슨 차이일까요?
@@ -26,26 +26,12 @@ sources:
 
 프로메테우스는 서버에서 값을 읽을 때마다 수집에 성공했는지 따로 기록합니다. 이 지표가 [`up`](https://prometheus.io/docs/concepts/jobs_instances/)입니다. 접속자 수는 웹 서버가 알려 주지만 `up`은 프로메테우스가 직접 씁니다.
 
-`jq`와 프로메테우스 3.5.0의 `promtool`을 실행할 수 있는 PC를 준비합니다. 내 PC의 Bash에서 빈 작업 폴더를 만듭니다. 여기에 [공식 문서의 `up` 조회 결과](https://prometheus.io/docs/prometheus/latest/querying/api/#instant-queries)에서 필요한 항목만 저장합니다.
+[공식 문서의 `up` 조회 예](https://prometheus.io/docs/prometheus/3.17/querying/api/#instant-queries)에서 수집 작업 이름과 값만 꺼내면 다음과 같습니다.
 
-```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-cat > response.json <<'JSON'
-{"data":{"result":[
-  {"metric":{"job":"prometheus"},"value":[1435781451.781,"1"]},
-  {"metric":{"job":"node"},"value":[1435781451.781,"0"]}
-]}}
-JSON
-```
-
-내 PC의 같은 터미널에서 `jq`로 수집 작업 이름과 값을 꺼냅니다. 공식 문서의 두 행을 [`jq`의 출력 형식](https://jqlang.org/manual/)에 맞춰 쓴 예입니다.
-
-```console
-$ jq -r '.data.result[] | [.metric.job,.value[1]] | join(" ")' response.json
-prometheus 1
-node 0
-```
+| 수집 작업(`job`) | `up` |
+| --- | ---: |
+| prometheus | 1 |
+| node | 0 |
 
 첫 줄은 수집에 성공했고 둘째 줄은 실패했습니다. 서버가 응답하지 않으면 수집에 실패했다는 사실만 압니다. 접속자가 0명인지 알 수 없으니 접속자 수에 0을 적지는 않습니다.
 
@@ -61,7 +47,7 @@ active_users{job="web", instance="web-01:9100"}
 
 그래프의 각 점에서 이 식은 시계열마다 표본을 최대 하나만 고릅니다. 이런 식을 즉시 벡터 선택자라고 합니다. 그 시각에 읽은 값이 없으면 시간을 거슬러 올라가 가장 가까운 표본을 고릅니다. 그래서 15초 뒤에도 정각에 읽은 8이 나옵니다.
 
-얼마 전까지 거슬러 올라갈지 정하는 시간이 **lookback delta**입니다. 기본값은 5분입니다. [프로메테우스 3.0부터](https://prometheus.io/docs/prometheus/latest/migration/#range-selectors-and-lookback-exclude-samples-coinciding-with-the-left-boundary)는 기본 설정에서 정확히 5분 전의 표본은 빼고 고릅니다.
+얼마 전까지 거슬러 올라갈지 정하는 시간이 **lookback delta**입니다. 기본값은 5분입니다. [프로메테우스 3.0부터](https://prometheus.io/docs/prometheus/3.17/migration/#range-selectors-and-lookback-exclude-samples-coinciding-with-the-left-boundary)는 기본 설정에서 정확히 5분 전의 표본은 빼고 고릅니다.
 
 ## 5분이 지나기 전에 선이 끊기는 이유
 
@@ -74,9 +60,9 @@ title: 정각에 읽은 8이 조회되는 시간
 desc: 프로메테우스 3.0 이상에서 기본 설정으로 active_users를 조회합니다. 이후 새 값은 없습니다.
 axis: { from: 0, to: 5, step: 1, unit: 분 }
 rows:
-  - t: 1분 뒤 표시
+  - t: 12:01에 끝 표시가 들어옴
     bars: [{ from: 0, to: 1, t: 8, tone: blue }]
-  - t: 표시 없음
+  - t: 끝 표시가 없음(앱이 시각을 적은 경우)
     bars: [{ from: 0, to: 5, t: 8, tone: orange }]
 foot: 막대가 끝나는 시각부터는 값이 없습니다.
 ```
@@ -91,7 +77,7 @@ count_over_time(active_users{job="web", instance="web-01:9100"}[5m])
 
 수집에 성공해도 응답에서 접속자 수만 빠지면 그 시계열에만 끝 표시가 붙습니다. 이때 `up`은 1입니다.
 
-앱이 측정 시각을 직접 적어 보내기도 합니다. 프로메테우스가 그 시각을 그대로 쓰면 기본 설정에서는 끝 표시를 남기지 않습니다. 이때는 마지막 측정 시각부터 5분 동안 8이 보일 수 있습니다. [프로메테우스 2.48부터](https://github.com/prometheus/prometheus/blob/v3.5.0/CHANGELOG.md)는 수집 설정에 [`track_timestamps_staleness: true`](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#scrape_config)를 넣을 수 있습니다. 그러면 앱이 시각을 적은 시계열에도 끝 표시를 남깁니다.
+앱이 측정 시각을 직접 적어 보내기도 합니다. 프로메테우스가 그 시각을 그대로 쓰면 기본 설정에서는 끝 표시를 남기지 않습니다. 이때는 마지막 측정 시각부터 5분 동안 8이 보일 수 있습니다. [프로메테우스 2.48부터](https://github.com/prometheus/prometheus/blob/v3.17.0/CHANGELOG.md)는 수집 설정에 [`track_timestamps_staleness: true`](https://prometheus.io/docs/prometheus/3.17/configuration/configuration/#scrape_config)를 넣을 수 있습니다. 그러면 앱이 시각을 적은 시계열에도 끝 표시를 남깁니다.
 
 ## 수집 목록에서 서버를 빼면 어떻게 될까
 
@@ -100,7 +86,7 @@ count_over_time(active_users{job="web", instance="web-01:9100"}[5m])
 대상이 곧 다시 등록될 수도 있어 프로메테우스는 잠시 기다립니다. 끝 표시를 쓴 시각과 그 표시에 적힌 시각을 비교해 보세요.
 
 ```timeline
-title: 프로메테우스 3.5.0에서 수집 간격이 1분일 때
+title: 프로메테우스 3.17.0에서 수집 간격이 1분일 때
 desc: 앱은 시각을 따로 적지 않습니다. 삭제한 대상은 다시 등록되지 않습니다.
 events:
   - at: "12:00"
@@ -118,9 +104,17 @@ events:
 
 프로메테우스는 두 번째 수집 예정 시각부터 수집 간격의 10%인 6초를 더 기다립니다. 12시 1분 30초에 조회하면 아직 `up`이 1로 보일 수 있습니다. 끝 표시가 들어온 뒤 같은 시각을 다시 조회하면 그 줄이 사라집니다.
 
+처음 장면의 차이도 여기서 나옵니다. 금세 끊긴 서버는 다음 수집에 실패해 끝 표시가 바로 붙었습니다. 선이 이어진 서버는 앱이 측정 시각을 직접 적어 보냈거나 수집 목록에서 빠진 경우입니다. 앞의 경우는 마지막 측정 시각부터 최대 5분, 뒤의 경우는 끝 표시가 들어올 때까지 약 두 수집 간격 동안 마지막 값이 보입니다.
+
 ## 같은 서버의 수집 실패와 목록 삭제를 구별해 봅니다
 
-이번에는 한 번 수집에 실패한 뒤 대상을 목록에서 뺍니다. 내 PC에서 `promtool`에 예시 표본을 넣어 두 시점의 조회 결과를 비교합니다. 앞서 만든 작업 폴더에 다음 내용을 새 파일 `stale.yml`로 저장합니다.
+이번에는 한 번 수집에 실패한 뒤 대상을 목록에서 뺍니다. 내 PC에서 프로메테우스 3.17.0의 `promtool`에 예시 표본을 넣어 두 시점의 조회 결과를 비교합니다. 내 PC의 Bash에서 빈 작업 폴더를 만들고 들어갑니다.
+
+```bash
+work=$(mktemp -d) && cd "$work"
+```
+
+이 폴더에 다음 내용을 새 파일 `stale.yml`로 저장합니다.
 
 ```yaml
 tests:
@@ -151,14 +145,19 @@ tests:
 
 `values`는 정각부터 1분 간격으로 적은 표본입니다. `stale`은 끝 표시이고 `_`는 표본이 없는 자리입니다. 목록 삭제 뒤 끝 표시까지 저장된 상태를 가정합니다.
 
-내 PC의 같은 작업 폴더에서 네 번의 조회 결과를 기댓값(`exp_samples`)과 비교합니다. [`promtool` 소스](https://raw.githubusercontent.com/prometheus/prometheus/v3.5.0/cmd/promtool/unittest.go)에 나온 성공 출력입니다.
+내 PC의 같은 작업 폴더에서 네 번의 조회 결과를 기댓값(`exp_samples`)과 비교합니다. [`promtool` 3.17.0 소스](https://github.com/prometheus/prometheus/blob/v3.17.0/cmd/promtool/unittest.go#L63-L76)에 나온 성공 출력입니다. 파일마다 `Processing test file:` 줄이 먼저 나옵니다.
 
 ```console
 $ promtool test rules stale.yml
+Processing test file: stale.yml
   SUCCESS
 ```
 
-1분 뒤에는 `up`이 0이고 접속자 수만 사라집니다. 2분 뒤에는 `up`도 빈 결과(`[]`)여야 통과합니다.
+1분 뒤에는 `up`이 0이고 접속자 수만 사라집니다. 2분 뒤에는 `up`도 빈 결과(`[]`)여야 통과합니다. 확인을 마쳤으면 같은 터미널에서 작업 폴더를 지웁니다.
+
+```bash
+cd / && rm -rf "$work"
+```
 
 ## 멀쩡한 서버인데 주기적으로 선이 끊긴다면
 

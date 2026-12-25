@@ -4,7 +4,7 @@ description: "채팅 서버를 교체할 때 브라우저에서 종료 코드를
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "열린 웹소켓은 새 서버로 옮겨지지 않으므로 새 접속을 새 서버로 돌린 뒤 옛 연결을 닫고 앱에서 다시 접속합니다."
   - "Go의 `net/http`에서 `Hijack`으로 넘겨받은 연결은 `Shutdown`이 기다리지 않으므로 서버 프로그램이 따로 닫아야 합니다."
@@ -88,6 +88,66 @@ Go 1.9부터는 `RegisterOnShutdown`에 웹소켓 종료를 시작할 함수를 
 
 그래서 등록한 함수는 종료 절차만 시작합니다. 서버의 `main` 함수에서 HTTP 요청이 끝나고 웹소켓 목록도 빌 때까지 기다립니다. 종료 기한이 지나도 응답이 없는 연결은 강제로 닫습니다.
 
+아래는 Go 1.27.5와 웹소켓 라이브러리 [coder/websocket v1.8.17](https://github.com/coder/websocket/blob/v1.8.17/close.go#L87-L109)로 쓴 예입니다. `import`와 메시지를 주고받는 `chat` 함수는 뺐습니다.
+
+```go
+var (
+	mu      sync.Mutex
+	conns   = map[*websocket.Conn]bool{}
+	closing bool
+	wg      sync.WaitGroup
+)
+
+func handleWS(w http.ResponseWriter, r *http.Request) {
+	wg.Add(1)
+	defer wg.Done()
+	c, err := websocket.Accept(w, r, nil) // 여기서 Hijack을 호출
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	mu.Lock()
+	conns[c] = true
+	if closing { // 종료 안내를 돌린 뒤에 열린 연결
+		go c.Close(websocket.StatusGoingAway, "server restart")
+	}
+	mu.Unlock()
+	defer func() { mu.Lock(); delete(conns, c); mu.Unlock() }()
+	chat(c) // 연결이 닫히면 돌아옴
+}
+
+func closeAll() { // RegisterOnShutdown에 등록하는 함수
+	mu.Lock()
+	defer mu.Unlock()
+	closing = true
+	for c := range conns {
+		go c.Close(websocket.StatusGoingAway, "server restart")
+	}
+}
+
+func main() {
+	srv := &http.Server{Addr: ":8080", Handler: http.HandlerFunc(handleWS)}
+	srv.RegisterOnShutdown(closeAll)
+	go srv.ListenAndServe()
+
+	sig, _ := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	<-sig.Done()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if srv.Shutdown(ctx) == nil {
+		go func() { wg.Wait(); cancel() }() // 웹소켓이 모두 닫히면 기다림을 끝냄
+		<-ctx.Done()
+	}
+	mu.Lock()
+	for c := range conns {
+		c.CloseNow() // 30초 안에 닫히지 않은 연결
+	}
+	mu.Unlock()
+}
+```
+
+`Close`는 `1001`을 담은 `Close` 프레임을 보낸 뒤 브라우저의 답을 최대 5초 기다리므로 연결마다 고루틴으로 실행합니다. `Shutdown`이 기한 안에 끝나면 `wg.Wait()`로 웹소켓 처리 함수가 모두 돌아오기를 기다립니다. 30초가 지나면 남은 연결을 `CloseNow`로 바로 닫습니다.
+
 다음 시험 배포 전에 같은 페이지의 콘솔에서 앞의 코드를 다시 실행합니다. 이번에도 교체할 서버에 연결됐는지 확인합니다. 아래는 옛 서버가 `1001`을 보내고 양쪽이 종료 절차를 마쳤을 때의 [표준에 따른 출력 예](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.1.4)입니다.
 
 ```text
@@ -115,4 +175,12 @@ open
 
 시험 환경에서 두 서버가 대화 기록을 공유하고 접속 상태는 각자 메모리에 두도록 합니다. 시험 계정 둘로 옛 서버의 같은 방에 들어가 “역 앞에서 만나요”를 주고받습니다. 서버를 교체한 뒤 보내는 쪽만 먼저 새 서버에 접속해 “도서관으로 바꿀게요”를 보냅니다.
 
-받는 쪽이 방에 다시 들어오면 마지막으로 “도착했어요”를 보냅니다. 받는 쪽 앱은 “역 앞에서 만나요”의 ID 다음부터 대화 기록을 요청합니다. “도착했어요”를 실시간으로도 받았다면 ID를 대조해 한 번만 표시합니다. 두 사람의 화면에 모두 “역 앞에서 만나요”, “도서관으로 바꿀게요”, “도착했어요”가 차례로 보여야 합니다.
+받는 쪽이 방에 다시 들어오면 마지막으로 “도착했어요”를 보냅니다. 받는 쪽 앱은 “역 앞에서 만나요”의 ID 다음부터 대화 기록을 요청합니다. “도착했어요”를 실시간으로도 받았다면 ID를 대조해 한 번만 표시합니다. 두 사람의 화면에 모두 아래 세 메시지가 이 순서로 한 번씩 보여야 합니다.
+
+```text
+역 앞에서 만나요
+도서관으로 바꿀게요
+도착했어요
+```
+
+“도서관으로 바꿀게요”가 빠지면 대화 기록을 요청하는 부분을, “도착했어요”가 두 번 보이면 ID 대조를 다시 봅니다.

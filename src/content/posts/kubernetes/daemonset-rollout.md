@@ -24,11 +24,15 @@ sources:
 
 ## 업데이트가 얼마나 진행됐는지 노드 수로 확인합니다
 
-DaemonSet은 조건에 맞는 노드마다 파드를 하나씩 띄우는 자원입니다. [Deployment](/posts/pod-deployment-service/)와 달리 파드 수를 지정하는 `replicas` 필드가 없습니다. 예를 들어 컨트롤 플레인 노드에는 파드 배치를 제한하는 `taint`가 있을 수 있습니다. DaemonSet의 파드가 이 `taint`를 허용하지 않으면 해당 노드는 대상에서 빠집니다.
+DaemonSet은 조건에 맞는 노드마다 파드를 하나씩 띄우는 자원입니다. 예를 들어 컨트롤 플레인 노드에는 파드 배치를 제한하는 `taint`가 있을 수 있습니다. DaemonSet의 파드가 이 `taint`를 허용하지 않으면 해당 노드는 대상에서 빠집니다. 파드 수는 대상 노드 수로 정해지므로 [Deployment](/posts/pod-deployment-service/)와 달리 파드 수를 지정하는 `replicas` 필드가 없습니다.
 
 시험 클러스터에 연결한 내 PC에서 빈 네임스페이스를 만들고 DaemonSet을 배포합니다. 컨테이너에서는 `agnhost` 2.68.0 이미지의 `netexec`를 실행합니다. 준비 상태 검사에서 `/readyz`가 HTTP 200을 반환하면 파드가 준비됐다고 봅니다.
 
+괄호로 묶은 하위 셸은 같은 이름의 네임스페이스가 이미 있어 만들기에 실패하면 배포하지 않고 끝납니다.
+
 ```bash
+(
+set -e
 kubectl create namespace ds-demo
 kubectl -n ds-demo apply -f - <<'EOF'
 apiVersion: apps/v1
@@ -58,6 +62,7 @@ spec:
               port: 8080
 EOF
 kubectl -n ds-demo rollout status daemonset/node-agent
+)
 ```
 
 대상 노드마다 파드가 뜨면 같은 PC에서 다시 배포합니다. 아래는 kubectl 1.38 소스의 출력 형식에 맞춘 예시입니다. 대상 노드는 10대입니다.
@@ -79,7 +84,7 @@ daemon set "node-agent" successfully rolled out
 
 ## DaemonSet은 백분율로 계산한 노드 수를 올림합니다
 
-파드 교체를 관리하는 DaemonSet 컨트롤러는 대상 노드 수에 `maxUnavailable`의 백분율을 곱합니다. 결과가 정수가 아니면 [올림](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/daemon/util/daemonset_util.go#L150-L162)합니다. 노드 10대의 25%는 10 × 0.25 = 2.5이므로 세 대입니다. Deployment는 계산 결과를 [내림](/posts/hostport-rollout/)하므로 파드 10개의 25%를 두 개로 계산합니다.
+파드 교체를 관리하는 DaemonSet 컨트롤러는 대상 노드 수에 `maxUnavailable`의 백분율을 곱합니다. 결과가 정수가 아니면 [올림](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/daemon/util/daemonset_util.go#L150-L162)합니다. 노드 10대의 25%는 10 × 0.25 = 2.5이므로 세 대입니다. Deployment는 계산 결과를 [내림](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/deployment/util/deployment_util.go#L886-L904)하므로 파드 10개의 25%를 두 개로 계산합니다([Deployment 글](/posts/hostport-rollout/)).
 
 | 파드를 띄울 노드 | 설정 | DaemonSet | 파드 수가 같은 Deployment |
 | --- | --- | --- | --- |
@@ -89,7 +94,7 @@ daemon set "node-agent" successfully rolled out
 
 새 파드를 먼저 띄울 수 있는 노드 수는 `maxSurge`로 정합니다. 예시에서는 이 값을 생략했으므로 기본값인 0을 씁니다.
 
-이때 컨트롤러는 기존 파드를 먼저 지우고 같은 노드에 새 파드를 만듭니다. 파드를 사용할 수 없는 노드 수가 `maxUnavailable`을 넘지 않도록 삭제할 파드 수를 조절합니다. 업데이트 전부터 파드가 준비되지 않은 노드도 이 한도에 포함합니다.
+이때 컨트롤러는 기존 파드를 먼저 지우고 같은 노드에 새 파드를 만듭니다. 파드를 사용할 수 없는 노드 수가 `maxUnavailable`을 넘지 않도록 삭제할 파드 수를 조절합니다. 업데이트 전부터 파드가 준비되지 않은 노드도 이 한도에 포함합니다. 이런 노드의 옛 파드는 한도와 관계없이 [먼저 교체](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/daemon/update.go#L94-L104)하고, 그만큼 다른 노드에서 교체할 수 있는 수가 줄어듭니다.
 
 ```flow
 title: maxSurge가 0일 때 한 노드에서 일어나는 일

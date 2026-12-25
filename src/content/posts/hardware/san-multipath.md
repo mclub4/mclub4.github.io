@@ -4,7 +4,7 @@ description: "리눅스의 multipath -ll 출력에서 같은 저장 공간으로
 category: hardware
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "서버의 두 FC 포트가 각각 스토리지의 두 포트로 같은 논리 장치에 접근하면 리눅스에 SCSI 장치가 네 개 보입니다."
   - "DM Multipath는 관리 대상 경로를 논리 장치의 식별자(WWID)로 구분해 같은 값끼리 한 장치로 묶습니다."
@@ -132,7 +132,9 @@ size=233G ...
 
 여기서는 **괄호 안이 WWID**입니다. 다른 서버의 `mpatha`가 같은 디스크를 가리킨다는 보장은 없습니다. 이 서버에서 `/dev/mapper/mpatha`가 멀티패스 장치이고 `/dev/sdf`는 그 아래에 있는 경로입니다. `dm-4`는 커널이 내부에서 쓰는 이름입니다.
 
-출력에 찾는 WWID가 없다면 크기가 같은 디스크가 보여도 작업을 멈춥니다. WWID가 맞더라도 그 디스크가 비어 있는지는 따로 확인해야 합니다.
+출력에 찾는 WWID가 없다면 크기가 같은 디스크가 보여도 작업을 멈춥니다. WWID가 맞더라도 그 디스크가 비어 있는지는 따로 확인합니다. 서버에서 확인한 멀티패스 장치로 `sudo wipefs --no-act`를 실행합니다. 장치는 앞의 첫 예라면 `/dev/mapper/` 뒤에 WWID 전체를 붙인 이름이고, 별칭을 쓰는 서버라면 `/dev/mapper/mpatha` 같은 별칭입니다. [wipefs(8)](https://man7.org/linux/man-pages/man8/wipefs.8.html)는 `-a` 없이 실행하면 장치를 바꾸지 않고 찾은 파일시스템과 파티션 표시만 나열하고, `--no-act`는 쓰기를 한 번 더 막습니다. 아무 줄도 나오지 않으면 그런 표시가 없는 것입니다.
+
+나중에 이 디스크를 LVM에 넣을 때도 멀티패스 장치를 씁니다. LVM이 개별 경로까지 읽으면 디스크 하나가 물리 볼륨(PV) 여러 개로 보여 [중복 PV 경고](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/storage-troubleshooting_duplicate_physical_volume_warnings_for_multipathed_lvm_devices#root-cause-of-duplicate-pv-warnings)가 납니다.
 
 > [!WARNING]
 > 이 서버 전용으로 받은 빈 LUN 전체에 파일시스템을 만들 때는 확인한 멀티패스 장치를 씁니다. **개별 경로는 직접 포맷하지 않습니다.** 첫 예에서 `/dev/sdc`를 포맷하면 같은 LUN에 새 파일시스템을 씁니다. 그 과정에서 `/dev/sdb`로 읽던 로그까지 잃을 수 있습니다.

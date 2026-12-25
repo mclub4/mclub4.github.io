@@ -8,7 +8,6 @@ checked: 2026-12-25
 tldr:
   - "파드에 `hostUsers: false`를 적으면 kubelet이 파드마다 겹치지 않는 UID를 기본 65536개씩 노드에서 골라 줍니다. 컨테이너 안의 root(UID 0)는 노드에서 UID가 65536 이상인 일반 사용자로 실행됩니다."
   - "런타임이 볼륨에 idmap 마운트를 사용하므로 파일 소유자는 user namespace를 쓰지 않을 때와 같습니다. 기본 설정에서는 `hostUsers: false`와 함께 hostNetwork, hostPID, hostIPC를 켤 수 없습니다."
-  - "노드에는 리눅스 6.3 이상, containerd 2.0 이상(또는 CRI-O 1.25 이상), runc 1.2 이상(또는 crun 1.9 이상)이 필요합니다."
   - "v1.36부터 정식 기능이지만 `hostUsers`의 기본값은 true입니다. 정책 버전 v1.35부터 `hostUsers: false`인 파드는 runAsNonRoot와 runAsUser 검사를 건너뜁니다. hostPath 금지 등 다른 기준은 그대로입니다."
 tags: [user namespace, hostUsers, idmap 마운트, uid_map, 컨테이너 탈출, Pod Security Standards]
 needs: [namespaces, psa-multitenant]
@@ -56,7 +55,7 @@ $ kubectl exec userns -- cat /proc/self/uid_map
 
 `uid_map`의 세 칸은 차례로 파드의 시작 UID, 노드의 시작 UID, UID 개수입니다. 파드의 UID 0~65535가 노드의 833617920부터 차례로 대응하므로, 파드 안의 root는 노드에서 **UID 833617920**으로 보입니다.
 
-파드가 실행 중인 노드에 SSH로 접속해 `pgrep`으로 컨테이너의 `sleep` 프로세스를 찾고 `ps`로 UID를 봅니다. 아래는 공식 문서의 `uid_map` 값을 넣은 예시입니다. 마지막 줄은 [`user_namespaces(7)`](https://man7.org/linux/man-pages/man7/user_namespaces.7.html)에 나온 출력입니다.
+파드가 실행 중인 노드에 SSH로 접속해 `pgrep`으로 컨테이너의 `sleep` 프로세스를 찾고 `ps`로 UID를 봅니다. `pgrep -n`은 가장 최근 것을 고르니 `sleep infinity` 파드가 하나뿐이어야 합니다. 아래는 공식 문서의 `uid_map` 값을 넣은 예시입니다. 마지막 줄은 [`user_namespaces(7)`](https://man7.org/linux/man-pages/man7/user_namespaces.7.html)에 나온 출력입니다.
 
 ```console
 $ pid=$(pgrep -nxf 'sleep infinity')
@@ -94,15 +93,15 @@ foot: 노드의 번호는 kubelet이 파드마다 고릅니다.
 
 833617920은 65536 × 12720입니다. 기본 설정에서 kubelet은 [65536 이상 2³² − 65536 미만](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/kubelet/kubelet_pods.go#L128-L144)의 UID를 65536개씩 묶어 65534묶음으로 나눕니다. 파드마다 빈 묶음 중 하나를 [무작위로 고릅니다](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/kubelet/userns/userns_manager.go#L233-L246).
 
-노드의 파일과 프로세스는 보통 UID 0~65535를 쓰므로 파드에 할당한 범위와 겹치지 않습니다. 같은 노드의 파드끼리도 UID 범위가 겹치지 않습니다.
+노드의 파일과 프로세스는 보통 UID 0~65535를 쓰므로 파드에 할당한 범위와 겹치지 않습니다. 같은 노드의 파드끼리도 겹치지 않습니다.
 
 범위를 바꾸려면 노드에 `kubelet` 사용자를 만들고 `/etc/subuid`와 `/etc/subgid`에 같은 범위를 적습니다. kubelet은 `getent`로 이 사용자를 찾고 `getsubids`로 범위를 읽습니다. v1.33부터는 kubelet 설정의 `userNamespaces.idsPerPod`로 파드당 UID 개수를 65536의 배수로 늘릴 수 있습니다.
 
-리눅스가 root 권한을 나눈 단위인 [capability](/posts/capabilities/)는 파드에 부여해도 그 user namespace에 속한 자원에만 효력이 있습니다. 공식 문서의 예처럼 `CAP_SYS_MODULE`을 부여해도 커널 모듈을 불러올 수 없습니다.
+리눅스가 root 권한을 나눈 단위인 [capability](/posts/capabilities/)는 파드에 부여해도 그 user namespace에 속한 자원에만 효력이 있습니다. 공식 문서의 예처럼 `CAP_SYS_MODULE`이 있어도 커널 모듈을 못 불러옵니다.
 
 ## 파드를 다시 만들어도 볼륨 파일의 소유자가 같은 이유
 
-파드를 다시 만들면 UID 범위가 달라질 수 있습니다. 볼륨에 노드의 UID 833617920으로 파일을 기록했다면, 다른 범위를 받은 새 파드의 root는 그 파일의 소유자가 아닙니다.
+파드를 다시 만들면 UID 범위가 바뀔 수 있습니다. 볼륨에 노드의 UID 833617920으로 파일을 기록했다면 새 파드의 root는 그 파일의 소유자가 아닙니다.
 
 리눅스 5.12부터 [`mount_setattr(2)`](https://man7.org/linux/man-pages/man2/mount_setattr.2.html)의 `MOUNT_ATTR_IDMAP`으로 마운트마다 ID 매핑을 지정할 수 있습니다. 커널은 그 마운트로 접근할 때만 소유자 번호를 변환합니다. 이런 마운트를 idmap 마운트라고 합니다.
 
@@ -147,7 +146,7 @@ $ kubectl exec userns-vol -- sh -c 'touch /data/hello && stat -c %u /data/hello'
 0
 ```
 
-파드가 실행 중인 노드에서 kubelet 디렉터리 아래의 같은 파일을 찾아 소유자 UID를 출력합니다. 공식 문서의 설명에 맞춘 예시입니다.
+그 노드의 kubelet 디렉터리에서 같은 파일을 찾아 소유자 UID를 봅니다. 공식 문서의 설명에 맞춘 예시입니다.
 
 ```console
 $ sudo find /var/lib/kubelet/pods \
@@ -155,7 +154,7 @@ $ sudo find /var/lib/kubelet/pods \
 0
 ```
 
-볼륨 파일의 소유자 UID가 0~65535 밖이면 파드 안에서는 보통 65534로 보이고 수정할 수 없습니다.
+볼륨 파일의 소유자 UID가 0~65535 밖이면 파드 안에서 보통 65534로 보이고 고칠 수 없습니다.
 
 idmap 마운트를 지원하지 않는 NFS 볼륨은 연결할 수 없고, `volumeDevices`로 블록 장치를 직접 연결하는 방식(raw block)도 쓸 수 없습니다.
 
@@ -241,8 +240,7 @@ Pod Security Standards의 어느 단계도 `hostUsers: false`를 요구하지 �
 `web` 네임스페이스에 `enforce: restricted`와 `enforce-version: v1.38` 라벨이 붙어 있다고 가정합니다. 내 PC에서 빈 작업 폴더를 만들고 root로 실행할 파드 설정을 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > root-app.yaml <<'YAML'
 apiVersion: v1
 kind: Pod

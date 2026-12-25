@@ -1,10 +1,10 @@
 ---
-title: "Redis 해시에 쉼표 하나를 더 넣었더니 메모리가 뛰었다"
+title: "Redis 해시에 쉼표 하나를 더 넣었더니 저장 방식이 바뀌었다"
 description: "Redis 8.12를 기본 설정으로 쓸 때 배송 메모가 64바이트에서 65바이트로 늘면 상품명과 색상을 저장하는 방식까지 달라집니다."
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Redis 8.12의 기본 설정에서 `listpack` 해시는 필드를 512개까지 담습니다. 필드 이름과 값은 각각 64바이트를 넘을 수 없습니다."
   - "`HSET`으로 한도를 하나라도 넘기면 Redis는 기존 필드까지 해시 테이블로 옮깁니다. 이때 표의 각 칸인 버킷과 개별 필드를 저장할 공간이 더 필요합니다."
@@ -73,6 +73,8 @@ Redis는 7.0부터 작은 해시에 `ziplist` 대신 `listpack`을 씁니다. �
 
 둘 중 하나만 넘어도 바뀝니다. 길이를 잴 때는 필드 이름과 값을 따로 봅니다. 두 번째 주문에서 `note`는 4바이트이고 메모는 64바이트입니다. 둘을 더하면 68바이트지만 각각은 한도 안에 있습니다.
 
+이 표는 8.12.2 설정 파일의 `hash-min-template-entries`가 [기본값 0](https://github.com/redis/redis/blob/8.12.2/redis.conf#L2294-L2311)일 때의 이야기입니다. 이 값을 켠 서버에서는 `OBJECT ENCODING`이 다른 값을 돌려줄 수 있습니다.
+
 ## 상품명과 색상도 해시 테이블로 옮깁니다
 
 `listpack`은 메모리의 연속된 공간에 필드 이름과 값을 번갈아 담습니다. 아래는 첫 주문에 메모를 넣기 전의 모습입니다.
@@ -120,7 +122,7 @@ Redis 8.6부터는 필드 이름과 값에 필요한 메모리가 합쳐서 128�
 
 `MEMORY USAGE`는 키와 값이 차지하는 메모리를 바이트로 알려 줍니다. Redis가 둘을 관리하는 데 쓰는 공간도 포함합니다.
 
-같은 PC의 Bash에서 이름도 값도 빈 문자열인 키를 만듭니다. 키가 없을 때만 저장하도록 [`SET`에 `NX`](https://redis.io/docs/latest/commands/set/)를 붙였습니다. 아래는 [공식 문서](https://redis.io/docs/latest/commands/memory-usage/)에 실린 출력입니다. 메모리 할당에 jemalloc을 쓰는 64비트 Redis 7.2.0에서 측정한 값입니다. Redis 8.12에서는 측정값이 다를 수 있습니다.
+같은 PC의 Bash에서 이름도 값도 빈 문자열인 키를 만듭니다. 아래는 [공식 문서](https://redis.io/docs/latest/commands/memory-usage/)에 실린 출력입니다. 기존 키를 덮어쓰지 않도록 공식 예시의 `SET`에 [`NX`](https://redis.io/docs/latest/commands/set/)만 붙였습니다. 메모리 할당에 jemalloc을 쓰는 64비트 Redis 7.2.0에서 측정한 값입니다. Redis 8.12에서는 측정값이 다를 수 있습니다.
 
 ```console
 $ redis-cli SET "" "" NX
@@ -141,6 +143,8 @@ $ b=$(redis-cli --raw MEMORY USAGE demo:b)
 $ test "$a" -gt "$((b + 1))" && echo '차이가 1바이트보다 큽니다.'
 차이가 1바이트보다 큽니다.
 ```
+
+이 글은 실제 바이트 수를 싣지 않았습니다. 할당 크기는 Redis 버전과 메모리 할당기에 따라 다릅니다. 운영에서 문제가 되는 크기인지는 같은 서버에서 `echo "$a $b"`로 두 값을 보고, 같은 모양의 키 수를 곱해 판단합니다.
 
 ## 쉼표를 다시 빼면 어떻게 될까
 

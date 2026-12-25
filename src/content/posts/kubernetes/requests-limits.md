@@ -4,14 +4,14 @@ description: "한 코어 기준 평균 CPU 사용률이 30%인데도 응답이 �
 category: kubernetes
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "스케줄러는 요청량(requests)을 기준으로 파드를 배치하고, 리눅스 커널은 CPU가 부족할 때 CPU 요청량에 따라 시간을 나눕니다."
   - "한도(limits)만 적고 별도 기본 요청량이 적용되지 않으면 쿠버네티스는 한도를 요청량으로 씁니다."
   - "CPU 한도에 걸리면 다음 주기까지 기다릴 수 있고, 메모리 한도에 걸려 공간을 확보하지 못하면 커널이 프로세스를 종료할 수 있습니다."
 tags: [requests, limits, CPU throttling, OOMKilled, QoS]
 needs: [pod-deployment-service, nice-value]
-next: [cpu-throttling, probes, gpu-sharing]
+next: [cpu-throttling, qos-eviction, quota-limitrange, scheduler-filter-score]
 sources:
   - { t: "Kubernetes 파드와 컨테이너의 자원 관리", u: "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/" }
   - { t: "Kubernetes 노드의 자원이 부족할 때 파드를 내보내는 순서", u: "https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/" }
@@ -27,8 +27,7 @@ sources:
 `kubectl`이 설치된 내 PC에서 Bash로 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 웹 서버 파드 설정을 `pod.yaml`로 저장합니다.
@@ -92,7 +91,7 @@ foot: 다른 작업이나 이전 주기에서 넘어온 CPU 시간은 없습니�
 
 여기서는 이미 실행 중인 검색 컨테이너가 필요합니다. `grep`을 쓸 수 있고 컨테이너의 cgroup이 `/sys/fs/cgroup`에 보이는 환경입니다.
 
-컨테이너 안에서 검색 한 건을 처리하기 전과 후에 한 번씩 읽습니다. 그림의 검색 한 건을 커널 문서의 출력 형식에 맞춰 적은 예시입니다.
+내 PC에서 `kubectl exec -it <파드 이름> -- sh`로 컨테이너 안에 들어가, 검색 한 건을 처리하기 전과 후에 한 번씩 읽습니다. 그림의 검색 한 건을 커널 문서의 출력 형식에 맞춰 적은 예시입니다.
 
 ```console
 $ grep '^nr_throttled ' /sys/fs/cgroup/cpu.stat
@@ -125,7 +124,7 @@ A의 CPU가 지금 놀고 있어도 예약할 자리는 `200m`뿐입니다. B에
 | `250m` | `500m` | `250m` | B |
 | 생략 (별도 기본값 없음) | `500m` | `500m` | 없음 |
 
-파드가 뜬 뒤에도 CPU 요청량은 쓰입니다. 같은 상위 cgroup에 속한 두 파드만 한 코어를 두고 계속 경쟁한다고 해 봅니다. 한도가 없고 요청량이 `250m`, `500m`이면 CPU 시간을 대략 1 대 2로 나눕니다. 한쪽이 쉬면 다른 쪽이 한 코어를 다 쓸 수 있습니다.
+파드가 뜬 뒤에도 CPU 요청량은 쓰입니다. 같은 상위 cgroup에 속한 두 파드만 한 코어를 두고 계속 경쟁한다고 해 봅니다. 한도가 없고 요청량이 `250m`, `500m`이면 요청량이 큰 쪽이 CPU 시간을 더 받습니다. cgroup v2에서는 런타임이 요청량을 `cpu.weight`로 바꿉니다. 예전 변환식으로는 10과 20이지만, [runc 1.3.2·crun 1.23부터 쓰는 새 변환식](https://kubernetes.io/blog/2026/01/30/new-cgroup-v1-to-v2-cpu-conversion-formula/)으로는 35와 59(약 1 대 1.7)입니다. 한쪽이 쉬면 다른 쪽이 한 코어를 다 쓸 수 있습니다.
 
 ## 메모리도 다음 주기까지 기다릴까
 
@@ -158,7 +157,7 @@ $ kubectl set resources --local -f pod.yaml --requests=cpu=0.25 -o yaml
 
 `limits`가 빠졌습니다. `--local`로 확인했으니 실행 중인 파드는 그대로입니다.
 
-시험 환경에서 상위 그룹까지 CPU 한도가 없는 검색 컨테이너를 고릅니다. 컨테이너 안에서 같은 검색을 처리하기 전과 후에 다시 읽습니다. 아래는 커널 문서의 형식을 따른 예시입니다.
+이 확인에는 요청량만 둔 설정으로 시험 환경에 따로 띄운 다른 검색 파드를 씁니다. 상위 그룹까지 CPU 한도가 없어야 합니다. 앞과 같이 컨테이너 안에 들어가 같은 검색을 처리하기 전과 후에 다시 읽습니다. 아래는 커널 문서의 형식을 따른 예시입니다.
 
 ```console
 $ grep '^nr_throttled ' /sys/fs/cgroup/cpu.stat

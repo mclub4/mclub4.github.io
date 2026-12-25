@@ -4,7 +4,7 @@ description: "첫 파드가 메일을 보낸 뒤 발송 시각을 기록하지 �
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Job의 `completions: 1`은 성공한 파드가 하나 필요하다는 뜻입니다. 첫 파드가 발송 직후 실패하면 다음 파드가 같은 보고서를 또 보낼 수 있습니다."
   - "`restartPolicy: Never`는 같은 파드 안에서 컨테이너를 다시 시작하지 않도록 합니다. 재시도가 남아 있으면 Job 컨트롤러가 새 파드를 띄울 수 있습니다."
@@ -39,11 +39,26 @@ hello-4111706356   1/1           5s         5s
 
 첫 파드가 성공하면 `1/1`입니다. 첫 파드가 실패하고 두 번째 파드가 성공해도 `1/1`입니다.
 
+내 Job에서 확인하려면 `kubectl describe job <이름>`을 실행합니다. [kubectl v1.38.0](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/kubectl/pkg/describe/describe.go#L2373-L2375)의 `Pods Statuses:` 줄에는 `0 Active (0 Ready) / 1 Succeeded / 1 Failed`처럼 실패한 파드 수도 나옵니다. `kubectl get pods -l batch.kubernetes.io/job-name=<이름>`으로 Job의 파드를 직접 볼 수도 있습니다.
+
 ## 메일은 나갔는데 파드는 실패했습니다
 
 보고서 발송 프로그램은 먼저 데이터베이스에서 발송 시각을 읽습니다. 이 칸이 비어 있으면 메일 서비스에 보고서를 보내 달라고 요청합니다. 발송이 끝났다는 답을 받으면 빈칸에 발송 시각을 적습니다.
 
-발송 시각을 적기 직전에 데이터베이스와 연결이 끊겼다고 해 봅니다. 프로그램은 종료 코드 1로 실패를 알리고 끝납니다. 이 파드에는 발송 프로그램을 돌리는 컨테이너가 하나뿐입니다. 컨테이너를 다시 시작하지 않도록 `restartPolicy`를 `Never`로 정했으니 파드도 실패로 끝납니다.
+발송 시각을 적기 직전에 데이터베이스와 연결이 끊겼다고 해 봅니다. 프로그램은 종료 코드 1로 실패를 알리고 끝납니다. 이 파드에는 발송 프로그램을 돌리는 컨테이너가 하나뿐입니다. 컨테이너를 다시 시작하지 않도록 `restartPolicy`를 `Never`로 정했으니 파드도 실패로 끝납니다. 보고서 Job의 `spec`은 이렇습니다.
+
+```yaml
+spec:
+  parallelism: 1
+  completions: 1
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: send-report
+          image: <보고서 발송 이미지>
+```
 
 ```seq
 title: 발송 두 번, 파드 성공 한 번
@@ -70,7 +85,7 @@ msgs:
 
 `restartPolicy`가 `OnFailure`일 때 같은 프로그램이 종료 코드 1로 끝났다고 해 봅니다. 노드에서 파드를 관리하는 kubelet이 같은 파드 안에서 컨테이너를 다시 시작합니다. 이때는 파드 이름이 그대로이고 재시작 횟수가 늘어납니다.
 
-보고서 Job에서는 동시에 실행할 파드 수(`parallelism`)를 1로 정했습니다. 첫 파드가 끝난 뒤 다음 파드가 뜨면 두 파드의 실행 시간은 겹치지 않습니다.
+보고서 Job에서는 동시에 실행할 파드 수(`parallelism`)를 1로 정했습니다. 그래도 [기본 설정](https://kubernetes.io/docs/concepts/workloads/controllers/job/#pod-replacement-policy)에서는 첫 파드가 삭제나 축출로 아직 종료 중일 때도 새 파드를 띄웁니다. 완전히 끝난 뒤에 띄우려면 `podReplacementPolicy: Failed`를 씁니다.
 
 쿠버네티스 v1.38 [Jobs 문서의 실패 처리 절](https://kubernetes.io/docs/concepts/workloads/controllers/job/#handling-pod-and-container-failures)도 이 점을 짚습니다. `parallelism`과 `completions`가 둘 다 1이고 재시작 정책이 `Never`여도 같은 프로그램이 두 번 시작될 수 있습니다.
 
@@ -89,7 +104,7 @@ msgs:
 
 컨트롤러는 실패한 파드 수가 한도를 **넘었는지** 봅니다. 첫 실패 때는 한도와 같아서 한 번 더 시도합니다. 두 번째 파드까지 실패하면 한도를 넘습니다. 이때는 세 번째 파드를 만들지 않습니다.
 
-`OnFailure`일 때는 실패한 파드 수만 보면 안 됩니다. 컨트롤러는 준비 중이거나 실행 중인 파드의 컨테이너 재시작 횟수도 따로 셉니다. [같은 한도를 둔 테스트](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/job/job_controller_test.go#L6749-L6767)에서는 컨테이너 재시작 횟수가 1이면 한도에 도달합니다. 파드가 아직 실행 중이어도 마찬가지입니다.
+`OnFailure`일 때는 실패한 파드 수만 보면 안 됩니다. 컨트롤러는 준비 중이거나 실행 중인 파드의 컨테이너 재시작 횟수도 따로 셉니다. [같은 한도를 둔 테스트](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/job/job_controller_test.go#L6749-L6767)에서는 컨테이너 재시작 횟수가 1이면 한도에 도달합니다. 파드가 아직 실행 중이어도 마찬가지입니다. 이때 Job은 `BackoffLimitExceeded`로 실패하고 [실행 중인 파드도 종료됩니다](https://kubernetes.io/docs/concepts/workloads/controllers/job/#job-termination-and-cleanup).
 
 ## 보고서를 다시 보내기 전에 확인할 기록
 

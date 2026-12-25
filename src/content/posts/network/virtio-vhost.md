@@ -70,9 +70,7 @@ QEMU의 e1000은 실제 랜카드를 흉내 냅니다. virtio는 가상 장치�
 | virtio-net + vhost-net | virtio 장치 | 호스트 커널의 vhost 스레드가 virtqueue를 읽음 |
 | virtio-net + vhost-user | virtio 장치 | OVS-DPDK 같은 다른 사용자 프로세스가 virtqueue를 읽음 |
 
-e1000 드라이버는 송신 큐의 끝을 가리키는 레지스터 `TDT`에 값을 씁니다. 이때 메모리 주소로 레지스터에 접근하는 방식(MMIO)을 쓰면 [VM exit](/posts/vm-create-button/)가 일어납니다.
-
-KVM은 `KVM_EXIT_MMIO`로 쓰기 요청을 QEMU에 넘깁니다. QEMU 11.2.0의 `hw/net/e1000.c`에서는 이 요청을 처리할 때 `start_xmit()`을 호출해 패킷을 보냅니다.
+e1000 드라이버는 보낼 패킷을 알릴 때 랜카드 레지스터에 값을 씁니다. 이 쓰기마다 [VM exit](/posts/vm-create-button/)가 일어나고 QEMU 11.2.0의 `hw/net/e1000.c`가 패킷을 보냅니다.
 
 ## virtqueue에 패킷 정보를 어떻게 기록할까
 
@@ -128,7 +126,7 @@ vhost-net을 쓰면 큐 쌍마다 `/dev/vhost-net`을 따로 엽니다. 리눅�
 </interface>
 ```
 
-`virsh edit`는 저장된 설정만 바꿉니다. VM을 껐다가 다시 켜고 호스트에서 스레드를 셉니다. 출력은 앞과 같은 `ps`, `uniq` 형식의 예입니다.
+`virsh edit`는 저장된 설정만 바꿉니다. VM을 껐다가 다시 켜야 하므로 운영 VM이라면 점검 시간에 합니다. 다시 켠 뒤 호스트에서 스레드를 셉니다. 출력은 앞과 같은 `ps`, `uniq` 형식의 예입니다.
 
 ```console
 $ pid=$(sudo cat /run/libvirt/qemu/web-01.pid)
@@ -136,7 +134,7 @@ $ ps -T -p "$pid" -o comm= | grep '^vhost-' | sort | uniq -c
       8 vhost-364937
 ```
 
-vhost 스레드가 8개로 늘었습니다. 게스트는 큐를 몇 쌍 쓸까요? 리눅스 4.10부터 `virtio_net`은 초기화할 때 최대 큐 쌍 수와 온라인 vCPU 수를 비교합니다. 둘 중 작은 값이 기본값입니다.
+vhost 스레드가 8개로 늘었습니다. 이름 뒤의 숫자는 vhost를 설정한 QEMU 스레드의 ID라서 VM을 다시 켜면 앞과 달라집니다. 게스트는 큐를 몇 쌍 쓸까요? 리눅스 4.10부터 `virtio_net`은 초기화할 때 최대 큐 쌍 수와 온라인 vCPU 수를 비교합니다. 둘 중 작은 값이 기본값입니다.
 
 VM 안에서 `ethtool -l`로 확인한 `Combined` 값이 둘 다 8이면 그대로 둡니다. 최댓값이 8인데 현재 값이 더 작다면 `ethtool -L`로 늘립니다. 이때 드라이버가 채널 수 변경을 지원해야 합니다. 출력은 ethtool 7.2 형식을 따른 예입니다.
 

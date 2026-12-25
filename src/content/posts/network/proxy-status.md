@@ -4,7 +4,7 @@ description: "앱이 답하기 전에 연결을 닫았을 때와 답이 늦을 �
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "재시도를 끈 Nginx는 앱이 응답 없이 연결을 닫으면 502를, 응답이 오기 전에 읽기 제한 시간이 지나면 504를 보냅니다."
   - "Nginx의 `$upstream_status`에 찍힌 502는 앱이 보낸 코드일 수도 있고 Nginx가 직접 만든 코드일 수도 있습니다."
@@ -74,8 +74,7 @@ msgs:
 Docker Compose를 쓸 수 있는 내 리눅스 PC에서 Bash를 엽니다. 빈 작업 폴더를 만들고 경로에 따라 다르게 답하는 앱을 저장합니다.
 
 ```bash
-work=$(mktemp -d /tmp/proxy-lab.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/proxy-lab.XXXXXXXX) && cd "$work" &&
 cat > demo.py <<'PY'
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -119,7 +118,7 @@ EOF
 cat > compose.yaml <<'EOF'
 services:
   app:
-    image: python:3.12-slim
+    image: python:3.13-slim
     volumes: ["./demo.py:/demo.py:ro"]
     command: ["python", "/demo.py"]
   proxy:
@@ -130,8 +129,8 @@ services:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1/ok"]
       interval: 2s
 EOF
-docker compose config -q || exit 1
-docker compose up --wait || exit 1
+docker compose config -q &&
+docker compose up --wait
 ```
 
 `--wait`를 붙이면 Nginx를 거쳐 앱의 `/ok`에 접속할 수 있을 때까지 기다립니다. 같은 PC의 작업 폴더에서 세 경로에 차례로 요청을 보냅니다. [curl의 `-w`](https://curl.se/docs/manpage.html#-w) 옵션으로 응답 코드만 한 줄씩 출력합니다.
@@ -190,8 +189,9 @@ upstream prematurely closed connection while reading response header from upstre
 
 둘째 줄처럼 연결이 먼저 닫혔다면 기다리는 시간을 늘려도 답이 오지 않습니다. 오류 로그 원문에서 `upstream` 뒤에 적힌 주소로 해당 앱을 찾습니다. [배포 중에 502가 났다면](/posts/graceful-shutdown-502/) 그 앱이 요청을 받은 뒤 응답을 마치기 전에 종료됐는지 확인합니다.
 
-실습이 끝나면 같은 PC의 작업 폴더에서 두 컨테이너를 내립니다.
+실습이 끝나면 같은 PC의 작업 폴더에서 두 컨테이너를 내리고 작업 폴더를 지웁니다.
 
 ```bash
 docker compose down
+cd / && rm -r "$work"
 ```

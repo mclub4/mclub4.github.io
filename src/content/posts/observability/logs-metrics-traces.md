@@ -11,7 +11,7 @@ tldr:
   - "로그에도 같은 `trace_id`를 남기면 그 요청을 처리할 때 무슨 일이 있었는지 찾아볼 수 있습니다."
 tags: [로그, 메트릭, 트레이스, trace_id, 샘플링]
 needs: []
-next: [metric-types, prometheus-rate, p99]
+next: [metric-types, json-logs, otel-basics, trace-context]
 sources:
   - { t: "jq 1.8 매뉴얼", u: "https://jqlang.org/manual/v1.8/" }
   - { t: "GNU Coreutils, uniq(1)", u: "https://man7.org/linux/man-pages/man1/uniq.1.html" }
@@ -31,8 +31,7 @@ sources:
 `jq`와 GNU Coreutils가 설치된 내 리눅스 PC에서 새 Bash 터미널을 엽니다. 빈 폴더를 만들고 결제 한 건을 한 줄씩 `payment.log`에 씁니다. `range(0; 100)`은 분마다 0부터 99까지 번호를 만듭니다. 번호가 `slow`보다 작으면 2초 이상 걸린 결제로 기록합니다. 14시 1분의 첫 결제에는 대기 기록도 넣습니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 jq -nc '
   ({"minute":"13:59","slow":1},
    {"minute":"14:00","slow":2},
@@ -94,7 +93,7 @@ rows:
 
 맨 위 막대에 아래 두 작업이 모두 들어 있습니다. 세 막대의 시간을 더하면 같은 시간을 두 번 세게 됩니다. 카드 승인은 0.3초 만에 끝났습니다. 우선 2.5초가 걸린 주문 조회를 살펴봅니다.
 
-## 주문을 읽는 데 2.5초나 걸렸을까
+## 주문을 읽는 데 왜 2.5초나 걸렸을까
 
 로그는 프로그램이 그때 무슨 일을 했는지 글로 남긴 기록입니다. 14시 1분에 끝난 결제만 100건이니 시각만 보고 한 건을 고르기는 어렵습니다.
 
@@ -122,7 +121,7 @@ $ jq --arg id "$id" 'select(.trace_id == $id)' payment.log
 
 결제 서버가 주문 서버에 조회를 부탁할 때도 같은 `trace_id`를 넘깁니다. 두 서버가 이 값을 로그에 적고 로그를 한곳에 모으면 한 번의 검색으로 양쪽 기록을 찾을 수 있습니다.
 
-트레이스 중 일부만 골라 저장하는 일을 [샘플링(sampling)](https://opentelemetry.io/docs/concepts/sampling/)이라고 합니다. 요청이 시작될 때 버린 트레이스는 나중에 느린 결제로 밝혀져도 찾을 수 없습니다. 전체 소요 시간으로 고르려면 요청이 끝날 때까지 스팬을 모아 둔 뒤 저장 여부를 정합니다.
+트레이스 중 일부만 골라 저장하는 일을 [샘플링(sampling)](https://opentelemetry.io/docs/concepts/sampling/)이라고 합니다. 요청이 시작될 때 버린 트레이스는 나중에 느린 결제로 밝혀져도 찾을 수 없습니다. 전체 소요 시간으로 고르려면 요청이 끝날 때까지 스팬을 모아 둔 뒤 저장 여부를 정합니다. 이 방식은 [테일 샘플링 글](/posts/tail-sampling/)에서 다룹니다.
 
 ## 메트릭에도 ID를 붙이면 어떨까
 
@@ -148,4 +147,4 @@ panels:
 ```
 
 > [!WARNING]
-> 사용자 ID나 `trace_id`는 메트릭 라벨에서 뺍니다. 요청마다 값이 다르면 매번 새 시계열이 생겨 저장 공간이 더 듭니다.
+> 사용자 ID나 `trace_id`는 메트릭 라벨에서 뺍니다. 요청마다 값이 다르면 매번 새 시계열이 생겨 저장 공간이 더 듭니다. 자세한 내용은 [카디널리티 글](/posts/cardinality/)에 있습니다.

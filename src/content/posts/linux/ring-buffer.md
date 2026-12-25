@@ -4,14 +4,14 @@ description: "dmesg에서 부팅 기록이 사라지거나 랜카드가 새 패�
 category: linux
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "커널은 로그를 담는 ring buffer에 자리가 모자라면 가장 오래된 기록부터 덮어씁니다."
   - "랜카드는 받을 자리가 모자라면 새로 온 패킷을 버릴 수 있습니다."
   - "쓰는 쪽이 기다릴 수 있다면 한 칸이 빌 때까지 새 값을 보류할 수도 있습니다."
 tags: [ring buffer, dmesg, printk, RX ring, circ_buf]
 needs: []
-next: [nic-rx-path, ebpf]
+next: [nic-rx-path, ebpf, xdp]
 sources:
   - { t: "Linux 매뉴얼: dmesg(1)", u: "https://man7.org/linux/man-pages/man1/dmesg.1.html" }
   - { t: "리눅스 커널 문서: /dev/kmsg에서 커널 로그 읽기", u: "https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/dev-kmsg" }
@@ -165,7 +165,7 @@ spin_unlock(&consumer_lock);
 
 앞에서 G까지 넣었을 때는 `CIRC_SPACE(5, 6, 8)`이 0입니다. 소비자는 A를 다 읽은 뒤 `smp_store_release()`로 `tail`을 7로 옮깁니다. 생산자가 `READ_ONCE()`로 7을 읽으면 `CIRC_SPACE(5, 7, 8)`은 1입니다.
 
-이때도 `head`는 여전히 5입니다. 생산자는 5번 칸에 H를 쓰고 소비자가 방금 읽은 6번 칸을 비워 둡니다. 6번 칸에 쓰려면 소비자가 B까지 꺼내야 합니다. 그사이에 생산자는 잠금을 풀었다가 다음에 쓸 때 다시 잡습니다. 커널 예제는 이 과정까지 이용해 읽기와 다시 쓰기의 순서를 지킵니다.
+이때도 `head`는 여전히 5입니다. 생산자는 5번 칸에 H를 쓰고 소비자가 방금 읽은 6번 칸을 비워 둡니다. 6번 칸에 쓰려면 소비자가 B까지 꺼내야 합니다. 늘 한 칸이 비어 있으니 생산자는 두 번 써야 소비자가 읽던 칸에 닿고, 그 사이에 잠금을 한 번 풀었다가 다시 잡습니다. [커널 문서](https://docs.kernel.org/core-api/circular-buffers.html)의 생산자 코드에는 이 `spin_unlock()`과 다음 `spin_lock()`이 필요한 순서를 지켜 준다는 주석이 있습니다. 그래서 소비자가 칸을 비웠다는 `tail` 값을 읽는 일이 같은 칸에 새로 쓰는 일보다 먼저 일어납니다.
 
 여덟 칸을 다 쓰고 덮어쓰는 방식에는 별도의 동기화가 필요합니다. 소비자가 6번 칸의 A를 읽는 도중에 생산자가 그 자리에 I를 쓸 수 있기 때문입니다. 실제로 [커널 로그를 읽는 코드](https://github.com/torvalds/linux/blob/v6.12/kernel/printk/printk_ringbuffer.c#L1901-L1943)는 내용을 복사한 뒤 기록의 상태와 일련번호를 다시 확인합니다.
 
@@ -184,4 +184,8 @@ $ sudo dmesg | sed -n '1s/].*/]/p'
 
 첫 줄의 시각만으로 덮어쓰기가 원인이라고 단정할 수는 없습니다. 누군가 커널 로그를 지운 뒤에도 첫 줄이 달라질 수 있습니다.
 
-systemd를 쓰는 서버에서는 [`sudo journalctl -k`](https://man7.org/linux/man-pages/man1/journalctl.1.html)로 이번 부팅 때 커널이 남긴 로그를 찾아봅니다. [`systemd-journald`](https://man7.org/linux/man-pages/man8/systemd-journald.service.8.html)는 커널 로그를 읽어 따로 저장하는 서비스입니다. 이 서비스가 미리 받아 둔 로그가 남아 있다면 디스크를 찾던 때의 기록도 여기서 볼 수 있습니다.
+systemd를 쓰는 서버에서는 [`sudo journalctl -k`](https://man7.org/linux/man-pages/man1/journalctl.1.html)로 이번 부팅 때 커널이 남긴 로그를 찾아봅니다. [`systemd-journald`](https://man7.org/linux/man-pages/man8/systemd-journald.service.8.html)는 커널 로그를 읽어 따로 저장하는 서비스입니다. 이 서비스가 미리 받아 둔 로그가 남아 있다면 디스크를 찾던 때의 기록도 여기서 볼 수 있습니다. `-k`는 따로 정하지 않으면 이번 부팅(`-b 0`)만 보여 줍니다. 서버를 그사이 다시 켰다면 `sudo journalctl -k -b -1`로 직전 부팅을 봅니다. 직전 부팅의 기록은 저널을 디스크(`/var/log/journal`)에 저장하는 서버에만 남습니다.
+
+부팅 때마다 로그가 밀린다면 커널 로그 버퍼를 키웁니다. 부팅 옵션 [`log_buf_len=`](https://www.kernel.org/doc/html/v6.12/admin-guide/kernel-parameters.html)은 printk ring buffer의 크기를 바이트로 정합니다. 값은 2의 거듭제곱이어야 하고, 커널 설정 `LOG_BUF_SHIFT`로 정한 최소 크기보다 커야 합니다. 예를 들어 `log_buf_len=4M`처럼 씁니다.
+
+랜카드 쪽은 서버에서 `ethtool -g <장치>`로 수신 링의 크기를, `ethtool -S <장치>`로 드라이버가 센 버린 패킷 수를 봅니다. 자세한 확인 순서는 [수신 경로 글](/posts/nic-rx-path/)에 있습니다.

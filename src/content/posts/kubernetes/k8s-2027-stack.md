@@ -4,14 +4,14 @@ description: "사진을 올리면 작은 미리보기를 만들어 주는 앱 �
 category: kubernetes
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
-  - "먼저 서로 다른 노드의 파드끼리 통신할 수 있는지 확인합니다."
-  - "2027년에 이 앱을 HTTPS로 공개한다면 클러스터에서 지원하는 Gateway API 컨트롤러와 인증서 발급 방법을 먼저 확인합니다."
-  - "첫 배포부터 오류와 응답 시간을 기록하고, 미리보기가 밀리면 작업을 나눠 맡을 파드와 그 파드를 배치할 노드 중 어느 쪽이 부족한지 봅니다."
+  - "외부에 공개하기 전에 클러스터에서 쓸 Gateway API 컨트롤러와 인증서 발급 방법(클라우드 기능이나 cert-manager)을 정합니다."
+  - "첫 배포부터 Prometheus·Grafana로 오류와 응답 시간을 기록하고, 배포가 잦아지면 Argo CD를 씁니다."
+  - "작업이 밀리면 파드와 노드 중 어느 쪽이 부족한지 먼저 봅니다. 파드는 KEDA로, 노드는 지원하는 클라우드에서 Karpenter로 늘립니다."
 tags: [쿠버네티스, Gateway API, Argo CD, Prometheus, KEDA, Karpenter]
 needs: [reconcile-loop]
-next: [argo-cd-gitops, gateway-api, prometheus-rate, vault-dynamic-secrets]
+next: [argo-cd-gitops, gateway-api, hpa-algorithm, scheduler-filter-score]
 sources:
   - { t: "쿠버네티스의 ingress-nginx 지원 종료 공지", u: "https://kubernetes.io/blog/2026/01/29/ingress-nginx-statement/" }
   - { t: "쿠버네티스 공식 문서, 파드 IP와 서비스 연결 확인", u: "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/" }
@@ -43,7 +43,7 @@ $ kubectl create service clusterip web --tcp=80 --dry-run=client -o yaml
 
 친구의 요청을 받아 내부 서비스로 보낼 게이트웨이를 둡니다. 경로별 규칙을 읽고 게이트웨이를 구성하는 프로그램이 컨트롤러입니다.
 
-2026년 3월에 Ingress 컨트롤러 중 하나인 ingress-nginx의 지원이 끝났습니다. Ingress 규칙은 다른 컨트롤러로 계속 쓸 수 있습니다. 다만 [쿠버네티스의 공지](https://kubernetes.io/blog/2026/01/29/ingress-nginx-statement/)는 그대로 바꿔 끼울 수 있는 대안이 없다고 말합니다. 옮기려면 계획과 작업 시간을 따로 잡아야 합니다. 2027년에 새로 시작한다면 클라우드에서 제공하는 [Gateway API](/posts/gateway-api/) 컨트롤러가 있는지 먼저 봅니다.
+2026년 3월에 Ingress 컨트롤러 중 하나인 ingress-nginx의 지원이 끝났습니다. Ingress 규칙은 다른 컨트롤러로 계속 쓸 수 있습니다. 다만 [쿠버네티스의 공지](https://kubernetes.io/blog/2026/01/29/ingress-nginx-statement/)는 그대로 바꿔 끼울 수 있는 대안이 없다고 말합니다. 옮기려면 계획과 작업 시간을 따로 잡아야 합니다. 2027년에 새로 시작한다면 클라우드에서 제공하는 [Gateway API](/posts/gateway-api/) 컨트롤러가 있는지 먼저 봅니다. 직접 운영하는 클러스터라면 Gateway API를 지원하는 컨트롤러를 따로 설치합니다.
 
 여기서는 게이트웨이가 `example.com`으로 들어온 HTTPS 요청을 받습니다. 첫 화면은 웹 앱이 보여 주고, 사진은 별도 프로그램이 받습니다.
 
@@ -96,7 +96,7 @@ ok
 
 **외부에 공개하기 전에 인증서와 비밀번호를 챙깁니다.** 클라우드에서 HTTPS 인증서를 발급하고 갱신해 준다면 그 기능을 씁니다. 직접 관리할 때는 cert-manager에 발급과 갱신을 맡길 수 있습니다.
 
-사진 저장소의 비밀번호는 배포 설정에 그대로 적지 않습니다. 쿠버네티스에서 민감한 값을 담는 자원이 `Secret`입니다. 비밀번호를 읽을 권한은 사진을 저장하는 앱 등 필요한 곳에만 줍니다.
+사진 저장소의 비밀번호는 배포 설정에 그대로 적지 않습니다. 쿠버네티스에서 민감한 값을 담는 자원이 `Secret`입니다. 다만 [기본 설정](https://kubernetes.io/docs/concepts/configuration/secret/)에서는 암호화하지 않고 base64로만 저장하니 [저장소 암호화](/posts/secret-encryption/)도 확인합니다. 비밀번호를 읽을 권한은 사진을 저장하는 앱 등 필요한 곳에만 줍니다.
 
 게이트웨이에 외부 주소가 생기면 [도메인 설정을 바꾸기 전에](/posts/gateway-api/) 새 주소로 첫 화면과 사진 업로드를 시험합니다. 첫 화면은 `web`이, 사진은 `upload`가 받는지 확인합니다.
 
@@ -112,7 +112,7 @@ ok
 
 요청 기록을 보니 사진을 저장하기까지 걸린 시간은 그대로입니다. 그런데 미리보기가 한참 뒤에야 뜹니다. 이 앱은 사진을 저장하면 대기열에 작업을 하나씩 넣습니다. 미리보기를 만드는 파드가 작업을 꺼내 갑니다.
 
-작업이 쌓이면 KEDA로 대기열 길이에 맞춰 **파드 수**를 조절할 수 있습니다. KEDA 문서의 RabbitMQ 예처럼 파드 하나당 목표를 10건으로 잡습니다. 작업이 30건이면 목표는 30을 10으로 나눈 3개입니다. 이미 하나가 일하고 있으니 두 개를 더 띄워야 합니다.
+작업이 쌓이면 KEDA로 대기열 길이에 맞춰 **파드 수**를 조절할 수 있습니다. KEDA는 대기열 길이를 [HPA](/posts/hpa-algorithm/)에 넘겨 파드 수를 정합니다. KEDA 문서의 RabbitMQ 예처럼 파드 하나당 목표를 10건으로 잡습니다. 작업이 30건이면 목표는 30을 10으로 나눈 3개입니다. 이미 하나가 일하고 있으니 두 개를 더 띄워야 합니다.
 
 ```compare
 title: 대기열에 사진이 쌓인 두 경우
@@ -132,10 +132,10 @@ panels:
 foot: 파드 하나당 10건을 목표로 잡아 파드 수를 1개에서 3개로 늘린 예입니다.
 ```
 
-내 PC에서 `kubectl get pods`로 새 파드가 떴는지 봅니다. `Pending`은 아직 실행 준비를 마치지 못한 상태입니다. 이미지를 내려받는 중일 수도 있습니다.
+내 PC에서 `kubectl get pods`로 새 파드가 떴는지 봅니다. `STATUS`가 `Pending`이면 아직 노드를 배정받지 못한 경우가 많습니다. 이미지를 받는 중이면 `ContainerCreating`으로 보입니다.
 
-내 PC에서 `kubectl describe pod 파드이름`의 `파드이름`을 방금 찾은 이름으로 바꿔 실행합니다. [쿠버네티스 공식 예제](https://kubernetes.io/docs/tasks/configure-pod-container/assign-cpu-resource/)의 `Events`에는 `FailedScheduling`과 `Insufficient cpu`가 함께 나옵니다. CPU가 부족해 파드를 배치하지 못했다는 뜻입니다. 노드별로 이미 배치한 파드와 새 파드의 CPU 요청량을 더해 할당 가능한 양과 비교합니다.
+내 PC에서 `kubectl describe pod 파드이름`의 `파드이름`을 방금 찾은 이름으로 바꿔 실행합니다. [쿠버네티스 공식 예제](https://kubernetes.io/docs/tasks/configure-pod-container/assign-cpu-resource/)의 `Events`에는 `FailedScheduling`과 `Insufficient cpu`가 함께 나옵니다. CPU가 부족해 [스케줄러](/posts/scheduler-filter-score/)가 파드를 배치할 노드를 고르지 못했다는 뜻입니다. 노드별로 이미 배치한 파드와 새 파드의 CPU 요청량을 더해 할당 가능한 양과 비교합니다.
 
-CPU 요청량이 적절해도 기존 노드의 여유가 부족하면 **노드**를 늘릴 차례입니다. Karpenter는 설정한 범위 안에서 파드의 조건에 맞는 노드를 클라우드에 요청합니다.
+CPU 요청량이 적절해도 기존 노드의 여유가 부족하면 **노드**를 늘릴 차례입니다. Karpenter는 설정한 범위 안에서 파드의 조건에 맞는 노드를 클라우드에 요청합니다. 그래서 [Karpenter는 지원하는 클라우드에서 씁니다](https://karpenter.sh/v1.15/concepts/).
 
 노드가 추가되면 내 PC에서 `kubectl get pods`로 다시 확인합니다. 그림의 왼쪽처럼 미리보기 파드 세 개가 모두 `Running`이어도 일이 밀릴 수 있습니다. 대기열에 남은 작업 수가 줄어드는지도 봅니다.

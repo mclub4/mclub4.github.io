@@ -4,20 +4,20 @@ description: "디스크 목록의 ‘fc:’ 표시를 단서로 서버 뒷면에
 category: hardware
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "외부 저장 장치가 FC SAN으로 서버에 내준 공간도 리눅스에서는 디스크로 쓸 수 있습니다."
   - "스위치로 연결한 FC SAN에서는 읽기 명령이 서버의 FC 카드에서 스위치를 거쳐 저장 장치의 타깃 포트로 갑니다."
   - "NetApp ONTAP에서 FC 디스크에 접근할 권한을 줄 때는 서버 쪽 포트 이름(WWPN)을 씁니다."
 tags: [SAN, Fibre Channel, HBA, WWPN, LUN, lsscsi]
 needs: [server-anatomy]
-next: [fc-zoning]
+next: [fc-zoning, lun-masking, san-multipath]
 sources:
   - { t: "lsscsi 개발자 문서 4.2절, FC 디스크와 서버 포트 출력", u: "http://sg.danny.cz/scsi/lsscsi.html" }
   - { t: "SNIA 용어 사전, SCSI 논리 장치와 LUN", u: "https://www.snia.org/sites/default/files/snia-dictionary-pdf/SNIADictionary.pdf#page=179" }
   - { t: "NetApp ONTAP, FC 스위치와 서버 연결 구성도", u: "https://docs.netapp.com/us-en/ontap/pdfs/sidebar/FC_configurations.pdf#page=3" }
   - { t: "NetApp ONTAP, FC 포트 이름과 LUN 접근 설정", u: "https://docs.netapp.com/us-en/ontap/san-admin/san-provisioning-fc-concept.html" }
-  - { t: "리눅스 커널 문서, SCSI FC 포트의 이름과 주소", u: "https://www.kernel.org/dochtml/latest/scsi/scsi_fc_transport.html" }
+  - { t: "리눅스 커널 문서, SCSI FC 포트의 이름과 주소", u: "https://docs.kernel.org/6.12/scsi/scsi_fc_transport.html" }
 ---
 
 [서버 앞면](/posts/server-anatomy/)에 디스크가 두 개 꽂혀 있습니다. 안쪽에 따로 달아 둔 디스크도 없습니다. 그런데 리눅스에서 디스크 목록을 보니 세 개가 나옵니다.
@@ -38,10 +38,12 @@ $ lsscsi -t --list
  node_name=0x20000004cf97e385
  port_name=0x21000004cf97e385
  port_id=0x0b10a3
+ port_state=Online
+ roles=FCP Target
 ...
 ```
 
-`/dev/sde`가 적힌 줄에서 `disk` 바로 옆에 **`fc:`**가 보입니다. 리눅스가 이 디스크에 [SCSI 명령을 보낼 때](https://docs.kernel.org/6.18/driver-api/scsi.html) 파이버 채널(Fibre Channel, FC)이라는 통신 방식을 쓴다는 뜻입니다.
+`/dev/sde`가 적힌 줄에서 `disk` 바로 옆에 **`fc:`**가 보입니다. 리눅스가 이 디스크에 [SCSI 명령을 보낼 때](https://docs.kernel.org/6.12/driver-api/scsi.html) 파이버 채널(Fibre Channel, FC)이라는 통신 방식을 쓴다는 뜻입니다.
 
 ## 서버 뒷면에서 케이블을 따라갑니다
 
@@ -85,7 +87,7 @@ LUN이 0인 디스크에 저장한 사진 한 장을 읽어 봅니다. 디스크
 
 ## 서버 쪽 포트 이름은 어디에 나올까
 
-앞서 본 `port_name`은 스토리지 쪽 포트 이름입니다. FC 망에서 통신에 참여하는 장치를 노드라고 합니다. 노드 하나에 포트가 여러 개 있을 수 있어서 이름을 따로 붙입니다.
+앞서 본 `port_name`은 스토리지 쪽 포트 이름입니다. 같은 출력의 `roles=FCP Target`이 이 포트가 명령을 받는 타깃이라는 표시입니다. FC 망에서 통신에 참여하는 장치를 노드라고 합니다. 노드 하나에 포트가 여러 개 있을 수 있어서 이름을 따로 붙입니다.
 
 | 첫 출력의 항목 | 가리키는 대상 |
 | --- | --- |
@@ -115,3 +117,5 @@ $ lsscsi -H -t --list 3
 예를 들어 NetApp의 스토리지 운영체제인 ONTAP에서는 논리 장치 자체도 LUN이라고 부릅니다. 관리자는 서버 쪽 포트 이름을 모아 이니시에이터 그룹(`igroup`)을 만듭니다. 이 그룹에 LUN을 연결하면 그룹에 속한 포트로 그 LUN에 접근할 권한이 생깁니다.
 
 새 LUN에 연결한 그룹에서 찾을 값은 **서버 쪽 WWPN**입니다. 앞의 출력이라면 `0x50060b00741cc28e`입니다. 새 LUN에 연결한 그룹 어디에도 이 값이 없으면 기존 디스크를 읽던 포트로는 새 디스크를 쓸 수 없습니다.
+
+그룹에 서버 쪽 WWPN을 넣었다고 디스크가 바로 나타나지는 않습니다. 서버가 SCSI 장치를 다시 검색해야 새 LUN이 목록에 나옵니다. 검색 방법은 [LUN 마스킹 글](/posts/lun-masking/)에 있습니다. 새 LUN이 기존 디스크와 다른 타깃 포트에 있다면 스위치가 두 포트의 통신을 막고 있을 수도 있습니다. 이때는 [FC 스위치의 zoning](/posts/fc-zoning/)에 두 WWPN이 같은 zone으로 묶였는지 확인합니다.

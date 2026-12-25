@@ -11,7 +11,7 @@ tldr:
   - "기밀 컴퓨팅으로도 부채널 공격을 모두 막을 수는 없습니다. 서비스 거부나 게스트 내부의 취약점도 막지 못합니다. 하이퍼바이저가 장치와 오가는 데이터를 볼 수 있으므로 VM 안에서 따로 암호화합니다."
 tags: [기밀 컴퓨팅, SEV-SNP, Intel TDX, 원격 증명, attestation, 하이퍼바이저]
 needs: [hypervisor-attack, va-to-pa]
-next: [gpu-sharing]
+next: [dpu]
 sources:
   - { t: "리눅스 6.12 문서, 기밀 컴퓨팅 위협 모델", u: "https://github.com/torvalds/linux/blob/v6.12/Documentation/security/snp-tdx-threat-model.rst" }
   - { t: "리눅스 6.12 문서, Intel TDX", u: "https://github.com/torvalds/linux/blob/v6.12/Documentation/arch/x86/tdx.rst" }
@@ -118,7 +118,7 @@ TDX 모듈은 측정값을 두 종류의 레지스터에 나눠 기록합니다.
 
 ## 기밀 VM에서 증명 보고서를 받는 방법
 
-클라우드의 기밀 VM 안에서 메모리 암호화 기능을 확인합니다. `-t`는 줄 앞의 시각을 생략합니다. 아래는 리눅스 6.12의 [SEV 코드](https://github.com/torvalds/linux/blob/v6.12/arch/x86/mm/mem_encrypt.c)에 나온 SEV-SNP 게스트의 출력 형식입니다.
+기밀 VM 안에서 메모리 암호화 기능을 봅니다. `-t`는 줄 앞의 시각을 뺍니다. 아래는 SEV-SNP 게스트의 출력 형식입니다. 리눅스 6.12에서 첫 줄은 [`mem_encrypt.c`](https://github.com/torvalds/linux/blob/v6.12/arch/x86/mm/mem_encrypt.c#L45-L83), 둘째 줄은 [`coco/sev/core.c`](https://github.com/torvalds/linux/blob/v6.12/arch/x86/coco/sev/core.c#L2537-L2551)가 출력합니다.
 
 ```console
 $ sudo dmesg -t | grep -E 'Memory Encryption Features|SEV: Status'
@@ -126,24 +126,24 @@ Memory Encryption Features active: AMD SEV SEV-ES SEV-SNP
 SEV: Status: SEV SEV-ES SEV-SNP
 ```
 
-TDX 게스트라면 첫 줄 끝에 `Intel TDX`가 나옵니다. 둘째 줄에는 활성화한 기능에 따라 이름이 더 붙을 수 있습니다.
+TDX 게스트라면 첫 줄 끝에 `Intel TDX`가 나오고 `SEV: Status`는 없습니다. SEV-SNP 게스트의 둘째 줄에는 켜진 기능에 따라 이름이 더 붙을 수 있습니다.
 
-리눅스 6.7부터는 SEV-SNP와 TDX 모두 configfs의 [TSM 보고서 인터페이스](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/configfs-tsm)에서 보고서를 받을 수 있습니다. 파일과 디렉터리로 커널 기능을 설정하는 파일 시스템인 configfs가 `/sys/kernel/config`에 마운트되어 있어야 합니다.
+리눅스 6.7부터는 SEV-SNP와 TDX 모두 configfs의 [TSM 보고서 인터페이스](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/configfs-tsm)에서 보고서를 받을 수 있습니다. 파일과 디렉터리로 커널 기능을 설정하는 configfs가 `/sys/kernel/config`에 마운트돼 있어야 합니다.
 
-ABI 문서에는 `inblob`에 최대 64바이트까지 넣을 수 있다고 나옵니다. 하지만 리눅스 6.12의 SEV-SNP와 TDX 드라이버는 정확히 64바이트를 요구합니다. 길이가 다르면 `outblob`을 읽을 때 `EINVAL` 오류가 납니다.
+ABI 문서에는 `inblob`에 최대 64바이트를 넣을 수 있다고 나옵니다. 하지만 리눅스 6.12의 SEV-SNP와 TDX 드라이버는 정확히 64바이트를 요구합니다. 길이가 다르면 `outblob`을 읽을 때 `EINVAL` 오류가 납니다.
 
-운영 환경에서는 키 서버가 보낸 nonce를 64바이트에 맞춰 넣습니다. 여기서는 무작위 값을 씁니다. 같은 VM 안에서 빈 작업 폴더를 만들고 보고서를 받습니다.
+운영 환경에서는 키 서버가 보낸 nonce를 64바이트에 맞춰 넣고, 여기서는 무작위 값을 씁니다. 같은 VM 안에서 빈 작업 폴더를 만들고 보고서를 받습니다.
 
 ```bash
-work=$(mktemp -d /tmp/tsm.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-head -c 64 /dev/urandom > nonce.bin
-report=/sys/kernel/config/tsm/report/$(basename "$work")
-sudo mkdir "$report" || exit 1
-sudo cat "$report/provider"
-sudo tee "$report/inblob" < nonce.bin > /dev/null
-sudo cat "$report/outblob" > report.bin
-sudo rmdir "$report"
+work=$(mktemp -d /tmp/tsm.XXXXXXXX) && cd "$work" &&
+head -c 64 /dev/urandom > nonce.bin &&
+report=/sys/kernel/config/tsm/report/$(basename "$work") &&
+sudo mkdir "$report" && {
+  sudo cat "$report/provider"
+  sudo tee "$report/inblob" < nonce.bin > /dev/null
+  sudo cat "$report/outblob" > report.bin
+  sudo rmdir "$report"
+}
 ```
 
 `provider`는 보고서 형식을 알려 줍니다. ABI 문서에 따르면 SEV-SNP에서 `sev_guest`, TDX에서 `tdx_guest`입니다. `report.bin`을 키 서버로 보내면 키 서버가 앞서 설명한 순서로 검증합니다.

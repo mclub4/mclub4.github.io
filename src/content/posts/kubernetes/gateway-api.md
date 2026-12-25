@@ -49,7 +49,7 @@ spec:
 
 `backend` 아래에 서비스 이름 `shop-v1`과 포트 번호 `80`이 보입니다. 경로마다 다른 서비스를 고를 수는 있습니다. 그런데 **같은 경로**의 요청을 두 서비스에 나눠 보낼 비율은 Ingress 표준에 없습니다.
 
-Ingress 규칙을 읽고 적용하는 프로그램이 Ingress 컨트롤러입니다. 가령 `ingress-nginx`에서는 새 버전용 Ingress를 하나 더 만들고 아래 두 줄을 붙였습니다.
+Ingress 규칙을 읽고 적용하는 프로그램이 Ingress 컨트롤러입니다. 가령 `ingress-nginx`에서는 지금까지 새 버전용 Ingress를 하나 더 만들고 아래 두 줄을 붙여 썼습니다.
 
 ```yaml
 metadata:
@@ -58,7 +58,7 @@ metadata:
     nginx.ingress.kubernetes.io/canary-weight: "10"
 ```
 
-이렇게 덧붙이는 정보를 annotation이라고 합니다. `canary`는 일부 요청만 받는다는 표시입니다. 전체 가중치가 기본값인 100이면 `canary-weight`의 10은 10%입니다. 다른 컨트롤러는 이 설정을 지원하지 않을 수 있습니다.
+`canary`는 일부 요청만 받는다는 표시입니다. 전체 가중치가 기본값인 100이면 `canary-weight`의 10은 10%입니다. 다른 컨트롤러는 이 설정을 지원하지 않을 수 있습니다.
 
 ## 왜 지금 컨트롤러를 바꿀까
 
@@ -78,7 +78,7 @@ metadata:
 
 예시는 Gateway API 1.7 기준입니다. 시험 클러스터에는 Gateway API 자원 정의(CRD)와 컨트롤러가 설치돼 있어야 합니다.
 
-네임스페이스는 클러스터 안에서 자원을 구분하는 공간입니다. 먼저 HTTPS용 Gateway `public`과 두 서비스가 모두 `shop` 네임스페이스에 있다고 해 봅니다.
+먼저 HTTPS용 Gateway `public`과 두 서비스가 모두 `shop` 네임스페이스에 있다고 해 봅니다.
 
 ```yaml
 apiVersion: gateway.networking.k8s.io/v1
@@ -194,7 +194,7 @@ spec:
 
 기존 컨트롤러는 그대로 두고 새 Gateway에 별도 주소를 줍니다. 도메인 이름을 IP 주소로 바꿔 주는 DNS는 아직 손대지 않습니다. 기존 Ingress의 annotation과 새 설정을 대조해 로그인 검사 같은 규칙이 빠졌는지 봅니다.
 
-상품 화면이 한 번 열려도 `shop-v1`만 응답했을 수 있습니다. `shop-v2` 참조만 막히면 Gateway는 그쪽으로 갈 요청에 HTTP 500을 반환합니다. 이 규칙에 맞는 요청의 약 10%입니다.
+상품 화면이 한 번 열렸다고 시험을 끝내면 안 됩니다. 그 응답은 `shop-v1`이 보냈을 수 있습니다. `shop-v2` 참조만 막히면 Gateway는 그쪽으로 갈 요청에 HTTP 500을 반환합니다. 이 규칙에 맞는 요청의 약 10%입니다.
 
 내 PC에서 Gateway를 조회합니다. Gateway API 명세의 형식을 따른 출력 예시입니다.
 
@@ -235,7 +235,7 @@ status:
 
 `parents`에서 `infra`의 `public`을 찾습니다. `Accepted`는 규칙을 받아들였는지 알려 줍니다. 참조가 유효해져 `ResolvedRefs`도 `True`로 바뀌었습니다.
 
-세 조건이 모두 `True`인지 봅니다. 각 조건의 `observedGeneration`이 해당 자원의 `metadata.generation`과 같아야 최신 상태입니다.
+Gateway의 `Programmed`, HTTPRoute의 `Accepted`와 `ResolvedRefs`, 이 세 조건이 모두 `True`인지 봅니다. 각 조건의 `observedGeneration`이 해당 자원의 `metadata.generation`과 같아야 최신 상태입니다.
 
 ```seq
 title: DNS를 바꾼 뒤에도 이전 주소로 요청이 올 수 있습니다

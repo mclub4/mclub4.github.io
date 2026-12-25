@@ -11,7 +11,7 @@ tldr:
   - "HPA로 파드 수를 자동 조절할 때는 HPA가 replicas를 맡은 뒤에 Deployment 매니페스트에서 replicas를 뺍니다. 그 전에 빼면 파드 수가 기본값인 1로 줄어들 수 있습니다."
 tags: [Server-Side Apply, managedFields, kubectl apply, HPA, 쿠버네티스, 충돌]
 needs: [reconcile-loop]
-next: [helm-crd-lifecycle]
+next: [helm-crd-lifecycle, argo-cd-gitops, hpa-algorithm]
 sources:
   - { t: "쿠버네티스 공식 문서, Server-Side Apply와 필드 관리자", u: "https://kubernetes.io/docs/reference/using-api/server-side-apply/" }
   - { t: "쿠버네티스 공식 문서, 클라이언트 쪽 apply가 변경을 계산하는 규칙", u: "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/declarative-config/" }
@@ -35,11 +35,12 @@ $ kubectl create namespace ssa-lab
 namespace/ssa-lab created
 ```
 
+`ssa-lab`이 이미 있다는 오류가 나오면 실습을 멈춥니다.
+
 같은 터미널에서 빈 작업 폴더를 만들고 그 안에 `web.yaml`을 저장합니다. 이처럼 쿠버네티스 객체의 설정을 적은 파일을 매니페스트라고 합니다. HPA는 파드 수를 자동으로 조절하는 컨트롤러입니다. 뒤에서 HPA가 CPU 사용률을 계산할 때 CPU 요청량(`requests`)을 씁니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > web.yaml <<'YAML'
 apiVersion: apps/v1
 kind: Deployment
@@ -248,7 +249,9 @@ $ kubectl -n ssa-lab get deployment web -o jsonpath='{.spec.replicas}{"\n"}'
 
 [공식 문서](https://kubernetes.io/docs/reference/using-api/server-side-apply/#transferring-ownership)에는 HPA가 파드 수를 바꿀 때까지 기다리지 않고 `replicas`를 넘기는 방법도 나옵니다. 먼저 `replicas`만 담은 파일에 현재 값을 적습니다. 이 파일을 적용할 때 `handover-to-hpa` 같은 임시 관리자 이름을 지정합니다. 그러면 임시 관리자도 `replicas`를 함께 맡으므로 `kubectl`이 관리를 그만둬도 파드 수가 기본값으로 돌아가지 않습니다.
 
-클라이언트 쪽 apply를 계속 쓴다면 `kubectl apply edit-last-applied`로 주석에서 `replicas`를 먼저 지웁니다. 그런 다음 파일에서도 `replicas`를 뺍니다. Argo CD로 배포할 때도 같은 문제가 생길 수 있습니다. 이 경우는 [Argo CD 글](/posts/argo-cd-gitops/)에서 다룹니다.
+클라이언트 쪽 apply를 계속 쓴다면 `kubectl apply edit-last-applied`로 주석에서 `replicas`를 먼저 지운 뒤 파일에서도 뺍니다. Argo CD로 배포할 때 생기는 같은 문제는 [Argo CD 글](/posts/argo-cd-gitops/)에서 다룹니다.
 
 > [!WARNING]
 > 파이프라인에서 매번 `--force-conflicts`를 붙이면 충돌 메시지가 나오지 않습니다. 클라이언트 쪽 apply처럼 HPA나 다른 사람이 정한 값을 알림 없이 덮어씁니다. 충돌 메시지를 보고 어느 값이 맞는지 판단합니다. 덮어쓰기로 했다면 그때만 이 옵션을 붙입니다.
+
+실습을 마치면 내 PC에서 `kubectl delete namespace ssa-lab`으로 Deployment와 HPA를 함께 지웁니다.

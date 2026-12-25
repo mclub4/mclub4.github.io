@@ -4,7 +4,7 @@ description: "같은 폴더를 쓰는데도 앱이 설정 파일을 못 찾을 �
 category: kubernetes
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "설정 파일은 앱과 함께 쓰는 `emptyDir`에 두고, 파일 작성과 검사는 `initContainers`에 적은 일반 초기화 컨테이너 두 개에 맡깁니다."
   - "첫 번째가 성공으로 끝나야 두 번째가 시작하고, 두 번째도 성공으로 끝나야 앱이 뜹니다."
@@ -61,7 +61,7 @@ steps:
 
 프로그램이 끝날 때 결과를 알리는 숫자를 종료 코드라고 합니다. 0이면 성공입니다.
 
-파드를 실행할 서버에서 컨테이너를 띄우는 프로그램이 kubelet입니다. 일반 초기화 컨테이너가 0으로 끝나면 kubelet은 그 컨테이너의 `Ready`를 `true`로 표시합니다. 이 파드가 처음 뜰 때는 두 표시가 다 있어야 초기화 완료(`Initialized`)로 판단합니다.
+파드를 실행할 서버에서 컨테이너를 띄우는 프로그램이 kubelet입니다. kubelet은 앞 컨테이너가 종료 코드 0으로 끝나야 다음 컨테이너를 띄웁니다.
 
 kubelet은 `lang` 파일을 열어 보지 않습니다. `write`가 빈 파일만 만들고 0으로 끝나도 `check`를 실행합니다. 이때 `check`가 실패를 알려야 앱이 빈 파일을 읽지 않습니다.
 
@@ -74,8 +74,7 @@ kubelet은 `lang` 파일을 열어 보지 않습니다. `write`가 빈 파일만
 내 PC의 같은 창에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 [공식 예제](https://kubernetes.io/docs/concepts/workloads/pods/init-containers/#init-containers-in-use)를 응용한 아래 설정을 `greeting.yaml`로 저장합니다. 각 컨테이너에서 [파이썬](https://hub.docker.com/_/python/tags?name=slim)이 `args` 아래 코드를 실행합니다. `# initContainers:`는 주석이라 셋 다 `containers`에 속합니다. 첫 실행만 보려고 `Never`로 자동 재시작을 끕니다.
@@ -132,11 +131,13 @@ spec:
 내 PC의 작업 폴더에서 [`--dry-run=server`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/)로 설정만 검사한 뒤 파드를 만듭니다.
 
 ```bash
-kubectl create --dry-run=server -f greeting.yaml || exit 1
-kubectl create -f greeting.yaml || exit 1
+kubectl create --dry-run=server -f greeting.yaml &&
+  kubectl create -f greeting.yaml
 ```
 
-같은 창에서 `kubectl get pod greeting`으로 [파드 상태](/posts/pod-status/)를 봅니다. `STATUS`가 `Error`나 `Completed`로 바뀌면 맨 위의 로그 명령 두 개를 실행합니다. `write`가 먼저 다 썼다면 첫 실행부터 `안녕하세요`가 나올 수도 있습니다.
+앞 명령에서 오류가 나면 거기서 멈춥니다.
+
+같은 창에서 `kubectl get pod greeting`으로 [파드 상태](/posts/pod-status/)를 봅니다. `STATUS`가 `Error`나 `Completed`로 바뀌면 맨 위의 로그 명령 두 개를 실행합니다. `write`가 먼저 다 썼다면 첫 실행부터 `안녕하세요`가 나올 수도 있습니다. `check`의 기록에는 파일이 없다는 Python 오류가 나올 수 있습니다.
 
 내 PC에서 `greeting.yaml`의 `# initContainers:` 줄을 고칩니다. `#`과 그 뒤 공백 하나를 지워 `containers:`와 들여쓰기를 맞춥니다. 이제 `app`이 위에 적혀 있어도 `write`와 `check`가 먼저 성공해야 합니다.
 
@@ -146,6 +147,21 @@ kubectl create -f greeting.yaml || exit 1
 
 `Always`나 `OnFailure`라면 kubelet이 실패한 초기화 컨테이너를 다시 실행합니다. 가령 `write`가 `kr`을 쓰고 성공했는데 `check`가 이 값을 거부했습니다. 이때 **`check`만 다시 실행합니다.** 아무리 검사해도 `kr`은 그대로입니다.
 
+```compare
+title: check가 실패했을 때 restartPolicy에 따라
+panels:
+  - t: Never
+    tone: red
+    steps:
+      - check 실패 | 파드가 실패로 끝납니다
+      - app | 뜨지 않습니다
+  - t: Always 또는 OnFailure
+    tone: orange
+    steps:
+      - check 실패 | check만 다시 실행합니다
+      - write | 다시 실행하지 않아 파일은 그대로입니다
+```
+
 `write`가 실패하면 같은 파드의 [`emptyDir`](https://kubernetes.io/docs/reference/storage/volume-types/#emptydir)에 앞서 쓴 글자가 남을 수 있습니다. `k`까지 쓰고 멈춘 파일에 `ko`를 이어 쓰면 `kko`가 됩니다. 그래서 위 코드에서는 [`write_text`](https://docs.python.org/3.15/library/pathlib.html#pathlib.Path.write_text)로 처음부터 다시 씁니다.
 
 ## 두 작업의 종료 코드와 인사말을 확인합니다
@@ -153,11 +169,13 @@ kubectl create -f greeting.yaml || exit 1
 내 PC의 같은 작업 폴더에서 수정한 설정을 검사합니다. 앞에서 직접 만든 실습 파드만 지우고 새 파드를 만듭니다.
 
 ```bash
-kubectl create --dry-run=client -f greeting.yaml || exit 1
-kubectl delete pod greeting || exit 1
-kubectl create --dry-run=server -f greeting.yaml || exit 1
-kubectl create -f greeting.yaml || exit 1
+kubectl create --dry-run=client -f greeting.yaml &&
+  kubectl delete pod greeting &&
+  kubectl create --dry-run=server -f greeting.yaml &&
+  kubectl create -f greeting.yaml
 ```
+
+여기서도 앞 명령에서 오류가 나면 거기서 멈춥니다.
 
 같은 창에서 `kubectl get pod greeting`에 `Completed`가 뜨면 초기화 기록을 봅니다. [공식 문서의 출력 형식](https://kubernetes.io/docs/tasks/debug/debug-application/debug-init-containers/#getting-details-about-init-containers)에 맞춰 두 작업이 성공한 예를 줄여 썼습니다.
 

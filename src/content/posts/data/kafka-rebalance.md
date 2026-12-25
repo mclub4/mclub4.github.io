@@ -4,7 +4,7 @@ description: "담당이 그대로인 파티션을 반납했다가 다시 받는 
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Kafka 4.4 자바 컨슈머가 모두 기본 방식으로 구독하면 새 멤버가 들어올 때 읽기가 잠시 끊깁니다. 기존 멤버가 다시 맡을 파티션까지 반납하기 때문입니다."
   - "Classic 그룹에서 모두 협력적 재할당을 쓰면 담당이 바뀌는 파티션만 반납합니다. 그래도 그룹 전체가 다시 모여야 합니다."
@@ -42,7 +42,7 @@ sources:
 
 컨슈머 그룹이 파티션을 다시 나누는 과정을 리밸런싱이라고 합니다. [다음 `poll()` 호출이 늦어져도](/posts/kafka-poll/) 리밸런싱이 일어날 수 있습니다. 여기서는 A와 B가 모두 제때 주문을 읽고 있었습니다. C가 같은 그룹에 들어오면서 리밸런싱이 시작됐습니다.
 
-파티션을 반납하고 다시 받는 규칙을 리밸런싱 프로토콜이라고 합니다. 앞의 예에서 세 컨슈머는 `subscribe()`로 주문 토픽 하나만 구독합니다. 그룹 프로토콜로는 Kafka 4.4 자바 컨슈머의 기본값인 Classic을 씁니다.
+여기서는 두 가지를 나눠 봅니다. 그룹 프로토콜(Classic 또는 Consumer)은 누가 파티션을 나누는지 정합니다. 반납 방식(일괄 반납 또는 협력적 재할당)은 언제 파티션을 내려놓는지 정합니다. 앞의 예에서 세 컨슈머는 `subscribe()`로 주문 토픽 하나만 구독합니다. 그룹 프로토콜로는 Kafka 4.4 자바 컨슈머의 기본값인 Classic을 씁니다.
 
 Classic에서는 컨슈머 중 하나가 리더를 맡아 파티션을 나눕니다. 그룹을 관리하는 Kafka 서버를 코디네이터라고 합니다. 코디네이터는 멤버들의 구독 정보를 모아 리더에게 건넵니다. 리더가 각자 맡을 파티션을 정하면 코디네이터가 그 결과를 멤버들에게 돌려줍니다.
 
@@ -79,7 +79,7 @@ panels:
 
 A는 새 목록에 0번만 남은 걸 보고 1번을 반납합니다. 이어서 A가 다시 참여를 요청하면 리밸런싱이 한 번 더 일어납니다. 이제 1번을 맡고 있다고 알리는 멤버가 없으니 C가 1번을 받습니다.
 
-B는 그사이에도 2번 파티션에서 주문을 읽을 수 있습니다. 다만 두 번째 배정 때도 B가 그룹에 다시 참여해야 합니다. 이번에는 B의 참여가 늦다고 해 봅니다. **A가 1번을 이미 반납했어도 C가 B를 기다릴 수 있습니다.**
+B는 그사이에도 2번 파티션에서 주문을 읽을 수 있습니다. 다만 Classic에서는 리밸런스마다 모든 멤버가 다시 참여해야 리더가 배정을 계산합니다. 그래서 두 번째 배정 때도 B가 그룹에 다시 참여해야 합니다. 이번에는 B의 참여가 늦다고 해 봅니다. **A가 1번을 이미 반납했어도 C가 B를 기다릴 수 있습니다.**
 
 ## Consumer 프로토콜에서는 누구를 기다릴까
 
@@ -87,7 +87,7 @@ C가 1번을 받으려면 A의 반납을 기다려야 합니다. 이때 B가 다
 
 Kafka가 [4.0부터 정식 지원하는 Consumer 프로토콜](https://kafka.apache.org/blog/2025/03/18/apache-kafka-4.0.0-release-announcement/)에서는 코디네이터가 직접 파티션을 나눕니다. C가 들어오면 코디네이터는 최종적으로 누가 어느 파티션을 맡을지 정합니다. 이를 목표 할당이라고 합니다.
 
-멤버는 코디네이터에 하트비트라는 신호를 주기적으로 보냅니다. 맡은 파티션이 바뀌면 하트비트에 현재 목록을 담습니다. 코디네이터는 배정을 바꿀 때 하트비트 응답에 새 파티션 목록을 담습니다.
+멤버는 코디네이터에 하트비트라는 신호를 주기적으로 보내고, 맡은 파티션이 바뀌면 현재 목록을 담습니다. 코디네이터는 하트비트 응답에 새 파티션 목록을 담습니다.
 
 ```seq
 title: A가 1번을 반납하면 C가 1번을 받습니다
@@ -112,9 +112,9 @@ A가 0번만 맡고 있다고 알리면 코디네이터는 C의 다음 하트비
 
 ## 서버가 지원해도 그룹은 Classic일 수 있습니다
 
-Kafka 4.0부터 서버는 기본으로 Consumer 프로토콜을 지원합니다. 먼저 [서버 설정](https://kafka.apache.org/44/configuration/broker-configs/#group.coordinator.rebalance.protocols)에서 `group.coordinator.rebalance.protocols`를 봅니다. 서버가 허용하는 프로토콜 목록입니다. Kafka 4.4의 기본값은 `classic,consumer,streams`입니다. 이 중 `streams`는 Kafka Streams용입니다. Kafka는 4.3에서 이 설정을 폐기 예정으로 지정했습니다. 5.0에서는 이 설정을 제거합니다. 목록에 `consumer`가 있으면 다음으로 클러스터의 `group.version`을 확인합니다.
+먼저 [서버 설정](https://kafka.apache.org/44/configuration/broker-configs/#group.coordinator.rebalance.protocols) `group.coordinator.rebalance.protocols`에 `consumer`가 있는지 봅니다. 4.4의 기본값에는 들어 있고, 이 설정은 5.0에서 없어질 예정입니다. 목록에 `consumer`가 있으면 다음으로 클러스터의 `group.version`을 확인합니다.
 
-내 PC에서 Kafka 4.4가 실행 중이라고 가정합니다. `localhost:9092`에서 인증 없이 조회할 수 있어야 합니다. Kafka 4.4 설치 폴더에서 기능 버전을 조회합니다. 아래는 [조회 도구 소스](https://github.com/apache/kafka/blob/4.4.0/tools/src/main/java/org/apache/kafka/tools/FeatureCommand.java#L248-L256)의 출력 형식에 맞춘 예입니다. `awk`로 기능 이름과 확정된 버전만 골랐습니다.
+내 PC에서 Kafka 4.4가 실행 중이고 `localhost:9092`에서 인증 없이 조회할 수 있다고 가정합니다. 설치 폴더에서 기능 버전을 조회합니다. 아래는 [조회 도구 소스](https://github.com/apache/kafka/blob/4.4.0/tools/src/main/java/org/apache/kafka/tools/FeatureCommand.java#L248-L256)의 출력 형식에 맞춘 예입니다. `awk`로 기능 이름과 확정된 버전만 골랐습니다.
 
 ```console
 $ bin/kafka-features.sh --bootstrap-server localhost:9092 describe \
@@ -148,3 +148,18 @@ range Stable 3
 세 대가 모두 참여해 배정이 끝난 상태(`Stable`)입니다. 첫 열의 `range`는 `RangeAssignor`를 뜻합니다. 세 대 모두 `CooperativeStickyAssignor`만 쓴다면 이 자리에 [`cooperative-sticky`](https://github.com/apache/kafka/blob/4.4.0/clients/src/main/java/org/apache/kafka/clients/consumer/CooperativeStickyAssignor.java#L56)가 나옵니다.
 
 Classic에서는 자바 컨슈머마다 `partition.assignment.strategy`에 지원하는 할당 전략을 나열합니다. Kafka 4.4의 기본 목록에는 두 전략이 모두 들어 있습니다. 세 대 모두 기본값을 쓰면 그룹은 목록 맨 앞의 `RangeAssignor`를 선택합니다. 그래서 B도 2번을 반납했다가 다시 받았습니다. 그룹이 `cooperative-sticky`를 선택해도 컨슈머마다 반납 방식이 다를 수 있습니다. 목록에 `RangeAssignor`가 남아 있는 컨슈머는 [맡은 파티션을 전부 반납합니다](https://github.com/apache/kafka/blob/4.4.0/clients/src/main/java/org/apache/kafka/clients/consumer/internals/ConsumerCoordinator.java#L250-L271).
+
+## 협력적 재할당으로 바꿉니다
+
+세 대가 기본 목록을 쓰고 있다면 각 컨슈머 설정에 `partition.assignment.strategy=org.apache.kafka.clients.consumer.CooperativeStickyAssignor`를 넣습니다. 그리고 한 대씩 다시 시작합니다. 한 대를 다시 시작할 때마다 앞의 `--state` 명령으로 `Stable`과 멤버 수 3을 확인한 뒤 다음 대로 넘어갑니다. [3.0 업그레이드 안내](https://kafka.apache.org/36/getting-started/upgrade/)는 기본 목록에서 `RangeAssignor`를 빼는 이 한 번의 롤링 재시작으로 바꿀 수 있다고 적었습니다. `RangeAssignor`만 적어 둔 그룹이라면 두 전략을 함께 넣고 한 번, `RangeAssignor`를 빼고 한 번, 두 번에 나눠 다시 시작합니다.
+
+세 대를 모두 다시 시작한 뒤 같은 설치 폴더에서 그룹 상태를 다시 조회합니다. 아래도 앞과 같은 출력 형식에 따른 예입니다.
+
+```console
+$ bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --describe --group inventory --state | awk 'NF {print $(NF-2), $(NF-1), $NF}'
+ASSIGNMENT-STRATEGY STATE #MEMBERS
+cooperative-sticky Stable 3
+```
+
+되돌릴 때는 넣은 설정 줄을 지우고 같은 방법으로 한 대씩 다시 시작합니다. 다음에 컨슈머를 늘리면 B의 로그에 `orders-2`를 반납하는 줄이 더는 찍히지 않아야 합니다.

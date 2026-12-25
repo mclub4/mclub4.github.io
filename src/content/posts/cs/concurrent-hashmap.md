@@ -72,7 +72,7 @@ msgs:
 
 [`get()`](https://github.com/openjdk/jdk/blob/jdk-25-ga/src/java.base/share/classes/java/util/concurrent/ConcurrentHashMap.java#L946-L964)에는 `synchronized`가 없습니다. `tabAt()`이 `Unsafe.getReferenceAcquire()`로 첫 노드를 읽습니다. 노드의 `hash`와 `key`는 `final`이라 한 번 정하면 바꿀 수 없습니다. 값 `val`과 다음 노드를 가리키는 `next`는 `volatile` 필드입니다.
 
-그림에서 A는 `key`와 `val`을 채운 뒤 CAS로 노드 `a`를 칸에 넣습니다. `get`은 이 칸을 **acquire** 방식으로 읽습니다. CAS나 **release** 쓰기로 넣은 노드를 이렇게 읽으면 미리 채워 둔 필드 값도 보입니다.
+그림에서 A는 `key`와 `val`을 채운 뒤 CAS로 노드 `a`를 칸에 넣습니다. `get`은 이 칸을 **acquire** 방식으로 읽습니다. CAS나 **release** 쓰기로 넣은 노드를 이렇게 읽으면 미리 채워 둔 필드 값도 보입니다. release 쓰기는 그 앞의 쓰기가 모두 끝난 뒤에 보이게 하는 쓰기이고, acquire 읽기는 그 뒤의 읽기가 앞으로 당겨지지 않게 하는 읽기입니다.
 
 스레드 B는 `volatile` 필드인 `a.next`에 노드 `b`를 연결합니다. `get`이 `a.next`에서 `b`를 읽으면 B가 미리 채운 값도 보입니다. 기존 값을 바꾸는 `e.val = value`도 `volatile` 쓰기입니다.
 
@@ -137,8 +137,7 @@ panels:
 JDK 25가 설치된 내 PC의 터미널에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 다음 코드를 `Counter.java`로 저장합니다. 스레드 4개로 구성한 풀에 작업 4개를 맡깁니다. 각 작업은 같은 키에 10만 번씩 1을 더합니다.
@@ -172,7 +171,7 @@ $ java Counter.java
 400000
 ```
 
-`merge` 한 줄을 두 줄로 바꿔 봅니다. 먼저 `Integer old = counts.get("web-01");`로 값을 읽습니다. 다음 줄에는 `counts.put("web-01", old == null ? 1 : old + 1);`을 씁니다. 그림처럼 한 번 더한 값이 사라지면 결과는 400000보다 작아집니다.
+`merge` 한 줄을 두 줄로 바꿔 봅니다. 먼저 `Integer old = counts.get("web-01");`로 값을 읽습니다. 다음 줄에는 `counts.put("web-01", old == null ? 1 : old + 1);`을 씁니다. 그림처럼 한 번 더한 값이 사라지면 결과가 400000보다 작아질 수 있습니다.
 
 > [!WARNING]
 > `compute`나 `merge`에 넘긴 함수가 오래 걸리면 같은 칸을 갱신하려는 다른 스레드도 기다릴 수 있습니다. 함수는 짧게 작성하고 함수 안에서 같은 맵을 수정하지 않습니다. `compute`는 재귀 호출로 갱신이 끝나지 않는 상황을 감지하면 `IllegalStateException`을 던집니다.

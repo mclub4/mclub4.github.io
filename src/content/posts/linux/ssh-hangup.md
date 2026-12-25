@@ -4,7 +4,7 @@ description: "백그라운드로 보낸 작업에 SIGHUP이 어떻게 전달되�
 category: linux
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "터미널에서 명령 뒤에 `&`를 붙이면 작업은 같은 터미널에 연결된 채 백그라운드에서 실행됩니다."
   - "대화형 Bash가 연결이 끊겼다는 신호(`SIGHUP`)를 받고 종료하면 백그라운드 작업에도 이 신호가 전달될 수 있습니다."
@@ -28,26 +28,26 @@ SSH로 서버에 접속해서 큰 폴더를 다른 디스크로 복사합니다.
 
 ```console
 $ sleep 3 & jobs; ps -o pid,sid,tty,comm -p "$$,$!"
-[1] 18
+[1] 4318
 [1]+  Running                 sleep 3 &
     PID     SID TT       COMMAND
-     17      17 pts/1    bash
-     18      17 pts/1    sleep
+   4217    4217 pts/1    bash
+   4318    4217 pts/1    sleep
 $ wait "$!"
 [1]+  Done                    sleep 3
 ```
 
 `&`를 붙이면 Bash는 `sleep`이 끝나기 전에 다음 명령인 `jobs`를 실행합니다. 이렇게 뒤에서 돌아가는 작업을 백그라운드 작업이라고 합니다. `jobs`는 **지금 이 Bash가 관리하는 작업 목록**을 보여 줍니다. 여기서는 1번 작업이 실행 중입니다.
 
-`ps`로는 실행 중인 프로그램, 즉 프로세스를 살펴봤습니다. `$$`는 지금 쓰는 Bash의 프로세스 번호(PID)인 17입니다. `$!`는 방금 백그라운드로 보낸 `sleep`의 PID인 18입니다. 마지막 줄의 `wait`는 이 프로세스가 끝날 때까지 기다립니다.
+`ps`로는 실행 중인 프로그램, 즉 프로세스를 살펴봤습니다. `$$`는 지금 쓰는 Bash의 프로세스 번호(PID)인 4217입니다. `$!`는 방금 백그라운드로 보낸 `sleep`의 PID인 4318입니다. 마지막 줄의 `wait`는 이 프로세스가 끝날 때까지 기다립니다.
 
 두 줄에서 **SID와 TT가 같습니다.** 리눅스는 여러 작업을 세션이라는 단위로 묶습니다. `SID`는 세션 번호입니다. 이 세션에 연결된 터미널을 제어 터미널이라고 합니다. `TT`에 나온 `pts/1`이 그 터미널입니다.
 
 ## 터미널을 닫으면 누가 신호를 보낼까
 
-SSH로 터미널을 열면 서버 쪽에도 소프트웨어로 만든 가상 터미널이 생깁니다. 위 예에서 세션을 만든 프로세스는 Bash입니다. Bash의 PID와 세션 번호가 둘 다 17인 이유입니다.
+SSH로 터미널을 열면 서버 쪽에도 소프트웨어로 만든 가상 터미널이 생깁니다. 위 예에서 세션을 만든 프로세스는 Bash입니다. Bash의 PID와 세션 번호가 둘 다 4217인 이유입니다.
 
-이제 `sleep` 자리에 복사 작업이 있다고 해 봅니다. 접속이 끊겨 서버 쪽 가상 터미널이 닫히면 [리눅스 커널](https://codebrowser.dev/linux/linux/drivers/tty/tty_jobctrl.c.html#185)이 Bash에 `SIGHUP`을 보냅니다. 터미널 연결이 끊겼다는 신호입니다.
+이제 `sleep` 자리에 복사 작업이 있다고 해 봅니다. 접속이 끊겨 서버 쪽 가상 터미널이 닫히면 [리눅스 커널](https://github.com/torvalds/linux/blob/v6.12/drivers/tty/tty_jobctrl.c#L185-L236)이 Bash에 `SIGHUP`을 보냅니다. 터미널 연결이 끊겼다는 신호입니다.
 
 ```seq
 title: 대화형 Bash가 SIGHUP을 받고 종료하는 경우
@@ -75,9 +75,8 @@ msgs:
 복사처럼 키보드 입력이 필요 없는 작업은 처음부터 `SIGHUP`을 무시하게 할 수 있습니다. 먼저 이 신호를 받으면 끝나는 복사 스크립트를 만듭니다. 서버의 같은 Bash에서 아래 블록을 통째로 실행합니다.
 
 ```bash
-work=$(mktemp -d /tmp/ssh-hangup.XXXXXXXX) || exit 1
-cd "$work" || exit 1
-echo hello >original
+work=$(mktemp -d /tmp/ssh-hangup.XXXXXXXX) && cd "$work" &&
+echo hello >original &&
 cat >copy.sh <<'EOF'
 echo start
 kill -HUP "$$"
@@ -129,5 +128,7 @@ hello
 
 실제로 오래 걸리는 복사를 맡기고 바로 다음 명령을 치려면 `&`까지만 씁니다. `wait "$!"`까지 쓰면 복사가 끝날 때까지 기다리게 됩니다.
 
+실습을 마치면 같은 Bash에서 `cd ~ && rm -r -- "$work"`로 작업 폴더를 지웁니다.
+
 > [!WARNING]
-> 서버가 로그아웃 때 프로세스를 따로 종료할 수도 있습니다. 로그인을 관리하는 systemd-logind에서 내 계정에 `KillUserProcesses=yes`를 적용한 경우가 그 예입니다. 이때는 `nohup`이나 `tmux`를 써도 로그아웃할 때 해당 세션에 속한 프로세스가 종료될 수 있습니다. Ubuntu 24.04와 Fedora 45에서는 이 설정의 기본값이 `no`입니다.
+> 서버가 로그아웃 때 프로세스를 따로 종료할 수도 있습니다. 로그인을 관리하는 systemd-logind에서 내 계정에 `KillUserProcesses=yes`를 적용한 경우가 그 예입니다. 이때는 `nohup`이나 `tmux`를 써도 로그아웃할 때 해당 세션에 속한 프로세스가 종료될 수 있습니다. [Ubuntu 26.04](https://manpages.ubuntu.com/manpages/resolute/man5/logind.conf.5.html)와 [Debian 13](https://manpages.debian.org/trixie/systemd/logind.conf.5.en.html)에서는 이 설정의 기본값이 `no`입니다.

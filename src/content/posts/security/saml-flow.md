@@ -52,8 +52,7 @@ Chrome 개발자 도구의 Network 탭에서 Preserve log를 켜고 로그인합
 리디렉트로 보낸 값은 DEFLATE로 압축한 뒤 base64로 바꾸고 URL 인코딩한 것입니다. POST로 보낸 값은 base64만 적용합니다. 내 PC의 터미널에서 두 값을 풀어 볼 스크립트를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > decode.py <<'EOF'
 import base64, sys, urllib.parse, zlib
 raw = base64.b64decode(urllib.parse.unquote(open(sys.argv[1]).read().strip()))

@@ -4,7 +4,7 @@ description: "같은 설정을 환경 변수와 볼륨, subPath로 전달하고 
 category: kubernetes
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "ConfigMap을 고쳐도 실행 중인 컨테이너의 환경 변수와 `subPath`로 연결한 파일은 자동으로 바뀌지 않습니다."
   - "ConfigMap 볼륨을 폴더째 연결하면 시간이 지나 파일에 새 값이 반영됩니다."
@@ -42,18 +42,20 @@ blue
 
 실습에는 리눅스 노드에서 파드를 실행할 수 있는 [쿠버네티스 v1.38.0](https://kubernetes.io/releases/1.38/) 클러스터를 씁니다. 내 PC의 새 Bash에서 `kubectl config current-context`로 접속 대상을 확인합니다. 실습용 클러스터가 맞을 때만 진행합니다.
 
-네임스페이스는 클러스터 안에서 자원 이름을 구분하는 공간입니다. 앞서 본 `-n cm-demo`는 이 공간을 지정하는 옵션입니다. 내 PC의 같은 Bash에서 실습용 네임스페이스를 만듭니다. 이미 있거나 만들 권한이 없으면 여기서 멈춥니다.
+네임스페이스는 클러스터 안에서 자원 이름을 구분하는 공간입니다. 앞서 본 `-n cm-demo`는 이 공간을 지정하는 옵션입니다. 내 PC의 같은 Bash에서 실습용 네임스페이스를 만듭니다. 이미 있거나 만들 권한이 없으면 오류가 나므로 여기서 멈춥니다.
 
 ```bash
-kubectl create namespace cm-demo || exit 1
+kubectl create namespace cm-demo
 ```
 
 볼륨은 컨테이너 안의 경로에 연결해서 쓰는 저장 공간입니다. ConfigMap을 볼륨으로 쓸 때 경로를 따로 지정하지 않으면 항목 이름이 파일 이름이 됩니다. `subPath`를 쓰면 볼륨 안에서 파일 하나만 골라 연결할 수도 있습니다.
 
-[nginx 이미지](https://github.com/nginx/docker-nginx/blob/0f97ccfcfb9b2c1947583e741d33ee2535953ffa/stable/debian/Dockerfile)에는 응답을 확인할 `curl`도 들어 있습니다. 같은 PC의 Bash에서 다음 설정으로 ConfigMap과 파드를 만들고 파드가 준비될 때까지 기다립니다.
+[nginx 이미지](https://github.com/nginx/docker-nginx/blob/0f97ccfcfb9b2c1947583e741d33ee2535953ffa/stable/debian/Dockerfile)에는 응답을 확인할 `curl`도 들어 있습니다. 같은 PC의 Bash에서 다음 설정으로 ConfigMap과 파드를 만들고 파드가 준비될 때까지 기다립니다. 괄호로 묶은 하위 셸은 만들기에 실패하면 기다리지 않고 끝납니다.
 
 ```bash
-kubectl -n cm-demo create -f - <<'YAML' || exit 1
+(
+set -e
+kubectl -n cm-demo create -f - <<'YAML'
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -88,7 +90,8 @@ spec:
     - name: settings
       configMap: {name: colors}
 YAML
-kubectl -n cm-demo wait --for=condition=Ready pod/web
+kubectl -n cm-demo wait --for=condition=Ready pod/web --timeout=120s
+)
 ```
 
 `env`로 넘긴 환경 변수 `AT_START`와 두 파일에 같은 설정이 들어갑니다. 이 중 nginx가 읽는 곳은 **`-c`로 지정한 `/config/site`**입니다. 나머지 둘은 비교용입니다.
@@ -97,7 +100,7 @@ kubectl -n cm-demo wait --for=condition=Ready pod/web
 
 ## 기다리면 어느 파일이 바뀔까
 
-파드가 뜬 노드에서 컨테이너를 관리하는 프로그램이 `kubelet`입니다. 기본 설정에서 `kubelet`은 쿠버네티스 API 서버의 변경 알림을 받아 설정 사본을 갱신합니다. 볼륨의 파일은 주기적으로 파드 상태를 점검할 때 바꿉니다. 알림이 오는 데 걸린 시간에 다음 점검까지 기다리는 시간이 더해질 수 있습니다.
+파드가 뜬 노드에서 컨테이너를 관리하는 프로그램이 `kubelet`입니다. 기본 설정에서 `kubelet`은 쿠버네티스 API 서버의 변경 알림을 받아 설정 사본을 갱신합니다. 볼륨의 파일은 주기적으로 파드 상태를 점검할 때 바꿉니다. 알림이 오는 데 걸린 시간에 다음 점검까지 기다리는 시간이 더해질 수 있습니다. 점검 주기(`syncFrequency`)의 [기본값은 1분](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/kubelet/apis/config/v1beta1/defaults.go#L76-L78)이므로 길면 1분 남짓 걸립니다.
 
 내 PC에서 아래 첫 명령으로 `/config/site`를 확인합니다. 아직 `blue`라면 잠시 뒤에 다시 확인합니다. `green`이 보이면 같은 PC에서 나머지 명령으로 파일과 환경 변수, 응답을 비교합니다. 그사이 컨테이너는 재시작 없이 계속 실행 중입니다. 아래 출력은 [쿠버네티스의 갱신 규칙](https://kubernetes.io/docs/concepts/configuration/configmap/#mounted-configmaps-are-updated-automatically)과 [nginx의 동작](https://nginx.org/en/docs/beginners_guide.html#control)을 따른 예시입니다.
 
@@ -161,9 +164,13 @@ nginx: configuration file /config/site test is successful
 kubectl -n cm-demo exec web -- nginx -c /config/site -s reload
 ```
 
+이 명령은 파드 하나에만 적용됩니다. 파드가 여럿이면 파드마다 같은 명령을 보내야 하고, 나중에 새로 뜨는 파드는 처음부터 새 설정을 읽습니다.
+
 nginx가 새 설정을 적용하면 새로 띄운 프로세스가 요청을 받습니다. 내 PC에서 처음과 같은 명령으로 같은 파드에 다시 요청합니다. nginx 공식 문서의 설정 갱신 동작과 `return` 문법을 따른 응답 예시입니다.
 
 ```console
 $ kubectl -n cm-demo exec web -- curl -fsS http://localhost/
 green
 ```
+
+실습이 끝나면 내 PC에서 `kubectl delete namespace cm-demo`로 실습 자원을 지웁니다.

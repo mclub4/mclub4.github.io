@@ -4,14 +4,14 @@ description: "뒤늦게 끝난 집계 작업이 다음 작업의 락을 지우�
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "만료된 락과 같은 키를 다른 작업이 쓰고 있으면 뒤늦게 보낸 `DEL`이 그 작업의 락을 풉니다."
   - "락을 요청할 때마다 다른 값을 넣고, Redis 8.4부터는 `DELEX`의 `IFEQ`로 내 값과 일치할 때만 키를 지웁니다."
   - "옛 결과가 새 결과를 덮어쓰지 못하게 하려면 저장소에서 락을 얻은 순번을 비교해 이미 기록한 순번보다 작은 요청을 거절합니다."
 tags: [Redis, 분산 락, SET NX, DELEX, Lua, 펜싱 토큰]
 needs: [redis-expiry, redis-failover, redis-exec]
-next: [pg-deadlock]
+next: [skip-locked, pg-deadlock]
 sources:
   - { t: "Redis 공식 문서, 한 대에서 락을 얻고 풀 때 쓰는 값", u: "https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/" }
   - { t: "Redis SET, 키가 없을 때만 저장하는 조건과 만료 시간", u: "https://redis.io/docs/latest/commands/set/" }
@@ -26,7 +26,7 @@ sources:
 
 세 서버의 집계 작업을 차례로 A, B, C라고 부르겠습니다. 잠금(락)을 얻는 방법은 셋 다 같습니다. Redis에 `demo:lock`이라는 키를 만드는 데 성공한 작업만 표를 셉니다. 누가 락을 얻었는지 구별하려고 A는 `a`를, B는 `b`를, C는 `c`를 넣습니다.
 
-내 PC에서 기본 설정으로 실행 중인 빈 실습용 [Redis Open Source 8.12.2](https://github.com/redis/redis/releases/tag/8.12.2) 한 대를 씁니다. 같은 버전의 명령줄 도구 [`redis-cli`](https://redis.io/docs/latest/develop/tools/cli/)도 준비합니다. 한 터미널에서 세 작업이 Redis에 보낼 명령만 순서대로 입력합니다.
+내 PC에서 기본 설정으로 실행 중인 빈 실습용 [Redis Open Source 8.12.2](https://github.com/redis/redis/releases/tag/8.12.2) 한 대를 씁니다. 같은 버전의 명령줄 도구 [`redis-cli`](https://redis.io/docs/latest/develop/tools/cli/)도 준비합니다. `redis-cli`는 주소를 적지 않으면 [`127.0.0.1`의 6379번 포트](https://github.com/redis/redis/blob/8.12.2/src/redis-cli.c#L11444-L11445)에 접속합니다. 개발에 쓰는 Redis가 이 주소에 있으면 그 서버에 `demo:lock`을 쓰게 되니 실습 전용 서버인지 먼저 확인합니다. 한 터미널에서 세 작업이 Redis에 보낼 명령만 순서대로 입력합니다.
 
 내 PC의 Bash에서 A의 명령을 보냅니다. 출력은 [`SET` 공식 문서](https://redis.io/docs/latest/commands/set/)의 성공 응답입니다.
 
@@ -39,7 +39,14 @@ OK
 
 이번에는 A가 표를 다 세고 잠시 멈췄다고 해 봅니다. A가 락을 얻은 지 30초가 넘으면 B가 같은 키로 락을 요청합니다. B가 `OK`를 받아야 다음 단계로 넘어갑니다.
 
-같은 PC의 Bash에서 다음 명령을 30초 안에 실행합니다. 아래는 [`SET`](https://redis.io/docs/latest/commands/set/), [`GET`](https://redis.io/docs/latest/commands/get/), [`DEL`](https://redis.io/docs/latest/commands/del/)의 응답을 [터미널 표시 형식](https://github.com/redis/redis/blob/8.12.2/src/redis-cli.c#L1906-L1937)에 맞춰 적은 예시입니다.
+A의 명령을 보낸 뒤 30초 넘게 기다립니다. 같은 PC의 Bash에서 남은 수명을 밀리초로 확인합니다. [`PTTL` 문서](https://redis.io/docs/latest/commands/pttl/)대로 키가 없으면 `-2`가 나옵니다.
+
+```console
+$ redis-cli PTTL demo:lock
+(integer) -2
+```
+
+`-2`가 나오면 A의 락이 만료된 것입니다. 양수가 나오면 조금 더 기다렸다가 다시 확인합니다. 그다음 아래 명령을 30초 안에 모두 실행합니다. 아래는 [`SET`](https://redis.io/docs/latest/commands/set/), [`GET`](https://redis.io/docs/latest/commands/get/), [`DEL`](https://redis.io/docs/latest/commands/del/)의 응답을 [터미널 표시 형식](https://github.com/redis/redis/blob/8.12.2/src/redis-cli.c#L1906-L1937)에 맞춰 적은 예시입니다.
 
 ```console
 $ redis-cli SET demo:lock b NX PX 30000
@@ -89,7 +96,7 @@ A가 `GET`으로 `"a"`를 읽었을 때만 `DEL`을 보내도록 바꿔 봅니�
 
 Redis 8.4부터 [`DELEX demo:lock IFEQ a`](https://redis.io/docs/latest/commands/delex/)로 지금 값이 `a`일 때만 키를 지울 수 있습니다. A는 처음에 보관해 둔 `a`를 보냅니다.
 
-앞에서 C가 락을 얻은 뒤 30초가 넘도록 기다립니다. B가 락을 얻는 장면부터 다시 시작합니다. 같은 PC의 Bash에서 아래 명령을 30초 안에 실행합니다. 출력 예시는 [Redis 8.12.2의 조건부 삭제 시험](https://github.com/redis/redis/blob/8.12.2/tests/unit/type/string.tcl#L1111-L1120)과 [`SET` 조건이 맞지 않을 때의 응답](https://redis.io/docs/latest/commands/set/)을 바탕으로 만들었습니다.
+앞에서 C가 락을 얻은 뒤 `redis-cli PTTL demo:lock`이 `-2`를 돌려줄 때까지 기다립니다. B가 락을 얻는 장면부터 다시 시작합니다. 같은 PC의 Bash에서 아래 명령을 30초 안에 실행합니다. 출력 예시는 [Redis 8.12.2의 조건부 삭제 시험](https://github.com/redis/redis/blob/8.12.2/tests/unit/type/string.tcl#L1111-L1120)과 [`SET` 조건이 맞지 않을 때의 응답](https://redis.io/docs/latest/commands/set/)을 바탕으로 만들었습니다.
 
 ```console
 $ redis-cli SET demo:lock b NX PX 30000
@@ -155,7 +162,14 @@ A가 표를 다 셌을 때는 청팀이 앞섰습니다. A는 전광판이 읽�
 
 앞의 `SET`은 순번을 발급하지 않습니다. 락을 얻은 다음 별도로 번호를 받으면 그사이에 멈췄던 A가 B보다 큰 번호를 받을 수도 있습니다. 그래서 락을 관리하는 서비스가 [락을 줄 때 순번도 함께 정합니다](https://research.google.com/archive/chubby-osdi06.pdf#page=4). [주 서버가 바뀌어도](/posts/redis-failover/) 순번은 계속 커져야 합니다.
 
-작업은 결과를 쓸 때 그 순번을 함께 보냅니다. 저장소는 같은 투표에 이미 기록한 순번보다 작은 번호가 오면 쓰기를 거절합니다. 순번을 비교하고 결과와 순번을 바꾸는 일은 한 번에 처리합니다.
+작업은 결과를 쓸 때 그 순번을 함께 보냅니다. 저장소는 같은 투표에 이미 기록한 순번보다 작은 번호가 오면 쓰기를 거절합니다. 순번을 비교하고 결과와 순번을 바꾸는 일은 한 번에 처리합니다. 저장소가 PostgreSQL이라면 비교와 쓰기를 한 문장에 담습니다.
+
+```sql
+UPDATE board SET team = $1, token = $2
+WHERE vote_id = $3 AND token < $2;
+```
+
+바뀐 행이 0개면 더 큰 순번이 이미 기록된 것이므로 작업은 결과를 버립니다. 행이 없을 때도 0개가 나오니 투표를 시작할 때 순번 0으로 행을 만들어 둡니다. 순번을 발급하는 쪽으로는 ZooKeeper의 `zxid`나 노드 버전을 쓸 수 있다고 [Kleppmann의 글](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html)이 적었습니다.
 
 ```compare
 title: B가 백팀을 저장한 뒤 A의 요청이 도착하면

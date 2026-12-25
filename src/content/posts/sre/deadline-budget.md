@@ -4,7 +4,7 @@ description: "재고 조회 한 건을 따라가며 다음 서버에 넘길 시�
 category: sre
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "앱의 마감 시각과 취소 신호가 전달되지 않으면 재고 서버는 앱이 포기한 뒤에도 자신이 정한 30초까지 DB 응답을 기다릴 수 있습니다."
   - "요청 전체의 마감 시각을 한 번 정하고, 다음 호출에는 남은 시간과 그 호출의 제한 시간 중 짧은 쪽을 줍니다."
@@ -33,8 +33,7 @@ sources:
 파이썬 3.6 이상이 설치된 내 리눅스 PC의 Bash에서 빈 작업 폴더를 만들고 파일을 저장합니다.
 
 ```bash
-work=$(mktemp -d /tmp/deadline.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/deadline.XXXXXXXX) && cd "$work" &&
 cat > budget.py <<'PY'
 import sys
 
@@ -96,7 +95,7 @@ Go로 HTTP 요청을 보내는 경우를 봅니다. [`Dialer.Timeout`](https://p
 
 [`ResponseHeaderTimeout`](https://pkg.go.dev/net/http#Transport)은 요청을 다 보낸 뒤 응답 머리글이 올 때까지 기다리는 시간입니다. 머리글을 받은 뒤 본문을 읽는 데는 이 제한이 적용되지 않습니다.
 
-앞에서 앱이 정한 3초는 요청 전체에 걸린 제한입니다. 연결을 맺는 시간도, 응답 본문을 다 읽는 시간도 포함합니다.
+앞에서 앱이 정한 3초는 요청 전체에 걸린 제한입니다. Go에서는 [`http.Client.Timeout`](https://pkg.go.dev/net/http#Client)이나 요청에 넘긴 `context.WithTimeout`으로 정합니다. 연결을 맺는 시간도, 응답 본문을 다 읽는 시간도 포함합니다.
 
 낮 12시 정각에 보낸 요청이라면 12시 00분 03초까지만 기다립니다. 이처럼 **기다리기를 끝낼 시각**을 마감 시각(deadline)이라고 합니다.
 
@@ -132,8 +131,7 @@ Go에서는 `Context`에 요청의 마감 시각과 취소 신호를 담습니�
 Go가 설치된 내 리눅스 PC의 Bash에서 새 작업 폴더를 만들고 파일을 저장합니다.
 
 ```bash
-work=$(mktemp -d /tmp/cancel.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/cancel.XXXXXXXX) && cd "$work" &&
 cat > cancel.go <<'GO'
 package main
 
@@ -176,4 +174,21 @@ Go의 표준 패키지 `database/sql`에서 `db.Query`는 내부적으로 `conte
 
 Go 1.8부터는 `db.QueryContext(ctx, query)`를 쓸 수 있습니다. 첫 번째 자리에 요청에서 받은 `Context`를, 두 번째 자리에 조회문을 넣습니다. Go와 DB 사이에서 통신을 맡은 프로그램을 드라이버라고 합니다. 드라이버가 취소를 지원하지 않으면 이 함수도 실행 중인 조회가 끝날 때까지 기다립니다.
 
-처음에 본 32초는 재고 서버가 기다릴 수 있는 마지막 시각입니다. DB가 언제 일을 멈췄는지는 이 숫자로 알 수 없습니다. 재고 서버 로그에서 취소 신호를 받은 시각을 찾습니다. DB 실행 기록에서 같은 조회가 그때 취소됐는지, 한참 뒤에야 정상적으로 끝났는지 확인합니다.
+처음에 본 32초는 재고 서버가 기다릴 수 있는 마지막 시각입니다. DB가 언제 일을 멈췄는지는 이 숫자로 알 수 없습니다. 재고 서버 로그에서 취소 신호를 받은 시각을 찾습니다. 그다음 DB 서버 로그에서 같은 조회가 그때 취소됐는지 봅니다.
+
+DB가 PostgreSQL이고 드라이버가 취소를 서버에 전했다면, 서버 로그에 다음 줄이 남습니다. [PostgreSQL 19 소스](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/tcop/postgres.c#L3518-L3545)에 있는 오류 문구입니다.
+
+```text
+ERROR:  canceling statement due to user request
+```
+
+이 줄의 시각이 재고 서버가 취소 신호를 받은 시각과 가까우면 취소가 DB까지 닿은 것입니다. 이 줄이 없고 [`log_min_duration_statement`](https://www.postgresql.org/docs/19/runtime-config-logging.html)로 남긴 실행 시간 기록에 그 조회가 한참 뒤에 끝났다고 나오면, 취소는 DB에 닿지 않았습니다.
+
+앱이 취소를 놓쳐도 DB가 스스로 멈추게 하려면 서버 쪽 [`statement_timeout`](https://www.postgresql.org/docs/19/runtime-config-client.html#GUC-STATEMENT-TIMEOUT)을 씁니다. 시험 DB 서버에서 재고 서버의 계정 `app`에만 먼저 겁니다. 이 설정은 그 서버의 모든 DB에 적용됩니다. 관리자 계정의 `psql`에서 지금 값을 확인한 뒤 바꿉니다.
+
+```sql
+SELECT rolconfig FROM pg_roles WHERE rolname = 'app';
+ALTER ROLE app SET statement_timeout = '5s';
+```
+
+처음 조회 결과에 `statement_timeout`이 이미 있으면 그 값을 적어 둡니다. 새 값은 `app`이 새로 맺는 연결부터 적용됩니다. 5초를 넘긴 조회는 `ERROR:  canceling statement due to statement timeout`으로 멈춥니다. 되돌릴 때는 `ALTER ROLE app RESET statement_timeout;`을 실행하거나 적어 둔 값으로 다시 `SET` 합니다.

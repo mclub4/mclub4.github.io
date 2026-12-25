@@ -1,16 +1,16 @@
 ---
 title: "malloc은 성공했는데 왜 나중에 OOM으로 죽을까"
-description: "같은 16KiB를 써도 위치에 따라 RAM 사용량이 달라지는 이유를 ps로 확인합니다."
+description: "malloc이 성공해도 RAM은 처음 쓸 때 잡히는 이유를 ps로 보고, 오버커밋 모드별 한도를 확인합니다."
 category: linux
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "리눅스는 오버커밋 설정에 따라 RAM과 스왑을 합친 양보다 큰 `malloc` 요청도 허용할 수 있습니다."
   - "프로그램은 가상 주소를 먼저 받고, 커널은 보통 새 페이지에 처음 쓸 때 RAM을 연결합니다."
   - "그때 커널이 메모리를 확보하지 못하면 OOM killer가 프로세스를 끝낼 수 있습니다."
 tags: [malloc, 오버커밋, RSS, 페이지 폴트, OOM killer, Redis]
-needs: [free-memory]
+needs: [free-memory, page-fault]
 next: [fork-cow]
 sources:
   - { t: "리눅스 매뉴얼(man-pages 6.9.1), malloc과 OOM killer", u: "https://manpages.debian.org/trixie/manpages-dev/malloc.3.en.html" }
@@ -43,7 +43,7 @@ $ python3 measure.py
 
 ## 1바이트를 써도 한 페이지가 필요합니다
 
-커널은 메모리를 페이지라는 단위로 나눠 관리합니다. 시험 서버에서 기본 페이지 크기를 확인합니다. 아래는 한 페이지가 4KiB일 때 [`getconf`의 출력 형식](https://sourceware.org/git/?p=glibc.git;a=blob;f=posix/getconf.c;hb=glibc-2.44)을 따른 예입니다.
+커널은 메모리를 페이지라는 단위로 나눠 관리합니다. 시험 서버에서 기본 페이지 크기를 확인합니다. 아래는 한 페이지가 4KiB일 때 [`getconf`의 출력 형식](https://sourceware.org/git/?p=glibc.git;a=blob;f=posix/getconf.c;hb=glibc-2.43)을 따른 예입니다.
 
 ```console
 $ getconf PAGESIZE
@@ -77,15 +77,14 @@ rows:
 
 커널이 [RSS 통계](https://www.kernel.org/doc/html/v6.12/filesystems/proc.html)를 갱신하기까지 시차도 있습니다. 처음 몇 페이지를 쓴 뒤에는 `ps`에 변화가 안 보일 수 있습니다.
 
-큰 페이지를 자동으로 쓰는 [THP](/posts/thp/)가 이 영역에 적용되면 결과가 달라질 수 있습니다. 처음 쓸 때 커널이 2MiB짜리 페이지를 내주면 16KiB만 연달아 써도 RSS가 크게 늘 수 있습니다.
+큰 페이지를 자동으로 쓰는 [THP](/posts/thp/)가 이 영역에 적용되면 결과가 달라질 수 있습니다. `cat /sys/kernel/mm/transparent_hugepage/enabled`에서 대괄호가 `[always]`에 있는 서버가 그렇습니다. 처음 쓸 때 커널이 2MiB짜리 페이지를 내주면 16KiB만 연달아 써도 첫 반복문 뒤에 RSS가 2MiB 가까이 늘 수 있습니다.
 
 ## 쓰는 간격만 바꿔서 직접 재 봅니다
 
 파이썬이 쓸 메모리 외에 64MiB를 더 쓸 여유가 있어야 합니다. 파이썬 3과 procps의 `ps`가 설치된 리눅스 시험 서버에서 빈 작업 폴더를 만듭니다.
 
-```console
-$ work=$(mktemp -d) || exit 1
-$ cd "$work" || exit 1
+```bash
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 아래 코드를 `measure.py`로 저장합니다. 파이썬에서 C 함수를 부를 때 쓰는 모듈이 `ctypes`입니다. `p[i]`는 받은 공간의 맨 앞에서 `i`바이트만큼 떨어진 자리입니다.
@@ -122,7 +121,7 @@ show("페이지마다 쓴 뒤")
 libc.free(p)
 ```
 
-시험 서버의 같은 폴더에서 `python3 measure.py`를 실행해 앞의 네 줄과 비교합니다. 첫 반복문에서 `i`는 0, 1, 2 순서로 늘어납니다. 기본 페이지가 4KiB라면 둘째 반복문에서는 0, 4096, 8192 순서입니다. 페이지 크기가 다르면 쓰는 간격과 횟수도 달라집니다.
+시험 서버의 같은 폴더에서 `python3 measure.py`를 실행해 앞의 네 줄과 비교합니다. 첫 반복문에서 `i`는 0, 1, 2 순서로 늘어납니다. 기본 페이지가 4KiB라면 둘째 반복문에서는 0, 4096, 8192 순서입니다. 페이지 크기가 다르면 쓰는 간격과 횟수도 달라집니다. 측정을 마치면 같은 셸에서 `cd ~ && rm -r -- "$work"`로 작업 폴더를 지웁니다.
 
 ## 16GiB 서버에서 32GiB를 예약할 수 있을까
 

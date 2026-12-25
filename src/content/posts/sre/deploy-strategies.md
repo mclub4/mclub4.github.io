@@ -11,7 +11,7 @@ tldr:
   - "카나리는 일부 사용자나 요청만 새 버전으로 보내고, 문제가 없는지 확인한 뒤에 범위를 넓힙니다."
 tags: [배포, 롤링, 블루그린, 카나리, 롤백]
 needs: []
-next: [graceful-shutdown-502, slo-error-budget]
+next: [graceful-shutdown-502, slo-error-budget, backfill-race]
 sources:
   - { t: "Argo Rollouts 배포 방식 비교", u: "https://argo-rollouts.readthedocs.io/en/stable/concepts/" }
   - { t: "Argo Rollouts 카나리의 서버 수와 요청 비율", u: "https://argo-rollouts.readthedocs.io/en/stable/features/canary/" }

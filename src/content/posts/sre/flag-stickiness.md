@@ -4,7 +4,7 @@ description: "같은 계정으로 결제 화면을 두 번 열어도 앱이 Unle
 category: sre
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "요청의 10%를 새 버전으로 보내도 같은 계정이 계속 새 화면을 본다는 보장은 없습니다."
   - "Unleash의 점진적 공개에서 `stickiness`가 `default`이면 사용자 ID가 빠진 요청은 세션 ID로, 둘 다 빠진 요청은 무작위 값으로 판정합니다."
@@ -34,12 +34,11 @@ sources:
 
 Unleash가 앱 개발용으로 제공하는 라이브러리(SDK)에는 이 규칙을 판정하는 코드가 들어 있습니다. 여기서는 SDK 내부의 `isEnabled` 함수를 직접 호출해 봅니다. Unleash 서버에 연결할 필요는 없습니다.
 
-내 PC에 [Node.js 26 LTS](https://nodejs.org/en/about/previous-releases)와 패키지 설치 도구인 npm을 준비합니다. 같은 PC의 새 Bash 셸에서 빈 작업 폴더를 만듭니다. 그 안에 [SDK 6.12.2](https://github.com/Unleash/unleash-node-sdk/releases/tag/v6.12.2)를 설치하고 확인용 파일을 만듭니다.
+내 PC에 [Node.js 24 LTS](https://nodejs.org/en/about/previous-releases)와 패키지 설치 도구인 npm을 준비합니다. 같은 PC의 새 Bash 셸에서 빈 작업 폴더를 만듭니다. 그 안에 [SDK 6.12.2](https://github.com/Unleash/unleash-node-sdk/releases/tag/v6.12.2)를 설치하고 확인용 파일을 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-npm install --prefix . --no-save --ignore-scripts unleash-client@6.12.2 || exit 1
+work=$(mktemp -d) && cd "$work" &&
+npm install --prefix . --no-save --ignore-scripts unleash-client@6.12.2 &&
 cat > check.cjs <<'EOF'
 const Rollout = require('unleash-client/lib/strategy/flexible-rollout-strategy').default
 const [stickiness, rollout, input] = process.argv.slice(2)
@@ -49,7 +48,9 @@ console.log(rule.isEnabled({ stickiness, rollout, groupId }, JSON.parse(input)))
 EOF
 ```
 
-`check.cjs` 뒤에 ID를 고르는 방식(`stickiness`), 공개 비율, 앱이 넘기는 정보를 차례로 적습니다. `groupId`는 ID와 함께 계산에 쓰는 이름입니다. 예시의 이름과 ID는 Unleash 공통 시험에서 가져왔습니다.
+`check.cjs` 뒤에 ID를 고르는 방식(`stickiness`), 공개 비율, 앱이 넘기는 정보를 차례로 적습니다. `groupId`는 ID와 함께 계산에 쓰는 이름입니다. 예시의 이름과 ID는 Unleash 공통 시험에서 가져왔습니다. SDK 6.12.2는 Node.js 20 이상을 요구합니다.
+
+`unleash-client/lib/strategy/...`는 패키지가 공개한 API가 아니라 내부 파일 경로입니다. 6.12.2에서는 불러올 수 있지만 SDK 버전을 바꾸면 경로가 없어질 수 있으니, 시험할 때는 버전을 고정합니다.
 
 내 PC의 같은 작업 폴더에서 두 요청의 결과를 차례로 확인합니다. 아래는 [공통 시험의 기댓값](https://github.com/Unleash/client-specification/blob/v6.1.0/specifications/10-flexible-rollout-strategy.json#L95-L125)과 [SDK의 ID 선택 순서](https://github.com/Unleash/unleash-node-sdk/blob/v6.12.2/src/strategy/flexible-rollout-strategy.ts#L21-L46)를 바탕으로 만든 출력 예시입니다.
 

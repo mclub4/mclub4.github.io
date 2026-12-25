@@ -4,14 +4,14 @@ description: "원래 파일을 지우고 같은 자리에 새 파일을 두면 �
 category: linux
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "하드 링크는 같은 파일에 붙인 또 하나의 이름이라서 원래 이름을 지워도 그 파일을 열 수 있습니다."
   - "심볼릭 링크는 경로를 저장하므로 그 경로에 파일이 없으면 링크가 깨집니다."
   - "심볼릭 링크에 적힌 상대 경로는 링크가 있는 폴더를 기준으로 읽습니다."
 tags: [하드 링크, 심볼릭 링크, inode, ln, readlink]
 needs: [directories]
-next: [readonly-overwritten, vfs-lookup]
+next: [readonly-overwritten, vfs-lookup, deleted-but-full]
 sources:
   - { t: "Linux 매뉴얼: link(2)", u: "https://man7.org/linux/man-pages/man2/link.2.html" }
   - { t: "Linux 매뉴얼: symlink(7)", u: "https://man7.org/linux/man-pages/man7/symlink.7.html" }
@@ -24,13 +24,12 @@ sources:
 
 ## 두 링크로 같은 파일을 읽어 봅니다
 
-리눅스 PC의 터미널에서 빈 작업 폴더를 만듭니다. 그 안에 배포 폴더(`deploy`)와 백업 폴더(`backup`)를 만듭니다. 배포할 파일에는 버전만 한 줄 적어 둡니다.
+리눅스 PC의 터미널에서 빈 작업 폴더를 만듭니다. 오류가 나면 거기서 멈춥니다. 그 안에 배포 폴더(`deploy`)와 백업 폴더(`backup`)를 만듭니다. 배포할 파일에는 버전만 한 줄 적어 둡니다.
 
-```console
-$ work=$(mktemp -d /tmp/links.XXXXXX) || exit 1
-$ cd "$work" || exit 1
-$ mkdir deploy backup
-$ echo v1 > deploy/app
+```bash
+work=$(mktemp -d /tmp/links.XXXXXX) && cd "$work" &&
+  mkdir deploy backup &&
+  echo v1 > deploy/app
 ```
 
 작업 폴더에서 `ln`으로 하드 링크를, `ln -s`로 심볼릭 링크를 만듭니다. 두 명령 모두 마지막에 새 링크의 이름을 씁니다.
@@ -141,3 +140,5 @@ $ ls -li deploy/app backup/app deploy/current
 ```
 
 `current`는 손대지 않았는데 이번에는 `v2`가 나옵니다. `deploy/app` 자리에 새 파일 `4047259`가 들어왔기 때문입니다. `backup/app`으로는 여전히 처음 파일 `4047241`을 읽습니다.
+
+실습이 끝나면 같은 셸에서 `cd / && rm -r -- "$work"`로 작업 폴더를 지웁니다.

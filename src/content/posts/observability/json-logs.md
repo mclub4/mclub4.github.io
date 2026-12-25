@@ -4,7 +4,7 @@ description: "여러 주문의 로그가 뒤섞였을 때 JSON Lines로 남긴 �
 category: observability
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "주문 서비스에서 요청마다 다른 번호(`request_id`)를 붙이고 접수부터 처리 결과까지 같은 번호를 기록합니다."
   - "오류 로그에서 이 번호를 읽고, 심각도와 관계없이 번호가 정확히 같은 줄만 고르면 한 요청의 처리 과정이 보입니다."
@@ -29,8 +29,7 @@ sources:
 파이썬 3이 설치된 리눅스 PC에서 Bash를 엽니다. 빈 작업 폴더를 만들고 그 안에 예시 로그를 저장합니다.
 
 ```bash
-work=$(mktemp -d /tmp/json-logs.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/json-logs.XXXXXXXX) && cd "$work" &&
 cat > demo.txt <<'EOF'
 14:00:00 INFO order r7 주문 접수
 14:00:00 INFO order r70 주문 접수

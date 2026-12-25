@@ -4,7 +4,7 @@ description: "옛 앱이 책의 전체 쪽수를 마지막으로 읽은 쪽으�
 category: sre
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "proto3 바이너리에서 같은 메시지의 `int32` 필드 번호를 다른 `int32` 필드에 쓰면 옛 앱은 새 값을 예전 뜻으로 읽습니다."
   - "삭제한 번호는 `reserved`로 예약하고 새 필드에는 그 메시지에서 쓴 적 없는 번호를 줍니다."
@@ -30,13 +30,12 @@ sources:
 
 메시지 형식을 적는 파일이 `.proto`입니다. 여기서는 `proto3` 문법을 씁니다. `int32`는 부호가 있는 32비트 정수입니다. `= 1`의 1은 필드 번호입니다.
 
-Protobuf 컴파일러 [protoc](https://protobuf.dev/installation/)를 쓰면 앱 없이도 두 형식을 비교할 수 있습니다. 이 예에서는 `protoc` 37.1을 씁니다. `set -C`는 `>`로 기존 파일을 덮어쓰는 실수를 막습니다. 내 리눅스 PC의 새 Bash 셸에서 빈 작업 폴더를 만들고 두 파일을 저장합니다.
+Protobuf 컴파일러 [protoc](https://protobuf.dev/installation/)를 쓰면 앱 없이도 두 형식을 비교할 수 있습니다. 이 예에서는 `protoc` 37.1을 씁니다. `set -C`는 `>`로 기존 파일을 덮어쓰는 실수를 막습니다. 이 설정은 그 셸에 계속 남으므로, 실습을 처음부터 다시 할 때는 새 작업 폴더에서 시작합니다. 내 리눅스 PC의 새 Bash 셸에서 빈 작업 폴더를 만들고 두 파일을 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-set -C
-cat > old.proto <<'EOF'
+work=$(mktemp -d) && cd "$work" &&
+set -C &&
+cat > old.proto <<'EOF' &&
 syntax = "proto3";
 message Book {
   int32 last_page = 1;
@@ -114,7 +113,7 @@ $ protoc --encode=Book old.proto <<< 'last_page: 150' | protoc --decode=Book new
 1: 150
 ```
 
-이름 자리에 번호가 찍히면 읽는 쪽의 정의에 없는 필드입니다. `protoc`가 쓰는 C++ 구현은 [3.5.0부터](https://github.com/protocolbuffers/protobuf/releases/tag/v3.5.0) proto3에서 모르는 필드도 기본으로 보관합니다.
+이름 자리에 번호가 찍히면 읽는 쪽의 정의에 없는 필드입니다. `protoc`가 쓰는 C++ 구현은 [3.5.0부터](https://github.com/protocolbuffers/protobuf/releases/tag/v3.5.0) proto3에서 모르는 필드도 기본으로 보관합니다. 옛 앱이 다른 언어의 런타임을 쓴다면 보관을 시작한 버전이 다를 수 있으니 그 런타임의 릴리스 노트를 확인합니다.
 
 출력에 150이 남아 있어도 앱에서 꺼내는 값은 다릅니다. 두 앱의 정수 필드에는 `optional`이 없습니다. 필드가 빠져도, 보낸 쪽이 0을 넣어도 앱은 0을 읽습니다.
 

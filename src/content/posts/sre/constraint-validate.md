@@ -4,14 +4,14 @@ description: "PostgreSQL에서 주문 테이블에 외래 키를 먼저 걸고, 
 category: sre
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "PostgreSQL 19에서 파티션을 쓰지 않는 주문 테이블에 외래 키를 추가한다고 가정합니다. `NOT VALID`를 붙이면 새 주문을 넣거나 상품 코드를 바꿀 때부터 검사합니다."
   - "외래 키를 추가하는 동안에는 주문과 상품 두 테이블에 쓸 수 없습니다. 그래서 기존 주문을 검사하기 전에 외래 키 추가를 먼저 커밋합니다."
   - "이후 별도 트랜잭션에서 실행하는 `VALIDATE CONSTRAINT`의 테이블 잠금은 두 테이블의 일반적인 쓰기와 충돌하지 않습니다."
 tags: [PostgreSQL, 외래 키, NOT VALID, VALIDATE CONSTRAINT, 테이블 잠금]
-needs: [deploy-strategies, pg-snapshot]
-next: []
+needs: [deploy-strategies, pg-snapshot, concurrent-index]
+next: [flag-stickiness]
 sources:
   - { t: "PostgreSQL 19 매뉴얼, 제약 조건을 추가하고 검증할 때의 잠금", u: "https://www.postgresql.org/docs/19/sql-altertable.html" }
   - { t: "PostgreSQL 17 매뉴얼, NOT VALID를 쓸 수 있는 제약 조건", u: "https://www.postgresql.org/docs/17/sql-altertable.html" }
@@ -68,7 +68,7 @@ ERROR:  insert or update on table "orders" violates foreign key constraint "orde
 DETAIL:  Key (code)=(pen) is not present in table "products".
 ```
 
-`DETAIL`에 나온 대로 상품 목록에 `pen`이 없어 B는 저장되지 않습니다. 이미 저장한 주문 A의 상품 코드를 바꿀 때도 새 코드가 상품 목록에 있어야 합니다. 다만 A의 주문 번호만 바꾸면 상품 코드는 그대로이므로 [PostgreSQL은 검사를 건너뜁니다](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/ri_triggers.c#L1588-L1601).
+`DETAIL`에 나온 대로 상품 목록에 `pen`이 없어 B는 저장되지 않습니다. 이미 저장한 주문 A의 상품 코드를 바꿀 때도 새 코드가 상품 목록에 있어야 합니다. 다만 A의 주문 번호만 바꾸면 상품 코드는 그대로이므로, A를 같은 트랜잭션에서 넣은 것이 아니라면 [PostgreSQL은 검사를 건너뜁니다](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/ri_triggers.c#L1588-L1601).
 
 ## 지난 주문을 검사하기 전에 잠금을 풉니다
 
@@ -177,8 +177,6 @@ WHERE conrelid = 'orders'::regclass AND conname = 'order_product';
 SELECT id, code FROM orders ORDER BY id;
 ```
 
-공식 문서의 검증 규칙과 `psql`의 CSV 형식을 따른 출력 예시입니다.
-
 ```csv
 convalidated
 t
@@ -188,3 +186,9 @@ B,pen
 ```
 
 주문 A는 그대로 있고 B가 새로 들어왔습니다. 상품을 복구한 뒤 검증까지 성공해서 `convalidated`가 `f`에서 `t`로 바뀌었습니다.
+
+실습을 마치면 `\q`로 `psql`을 끝내고, 내 PC의 터미널에서 실습용 데이터베이스를 지웁니다.
+
+```bash
+dropdb -h localhost fk_lab
+```

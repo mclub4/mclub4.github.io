@@ -11,12 +11,12 @@ tldr:
   - "kubelet은 v1.29까지 숫자로 시작하는 키를 건너뛰고 경고 이벤트를 남겼습니다. v1.30부터는 경고 없이 해당 키를 환경 변수 이름으로 씁니다."
 tags: [envFrom, ConfigMap, Secret, 환경 변수, secretKeyRef, kubelet]
 needs: [secret-mount]
-next: [configmap-reload, eso-refresh]
+next: [configmap-reload, eso-flow]
 sources:
   - { t: "쿠버네티스 API v0.38.0 소스, envFrom 필드 설명", u: "https://github.com/kubernetes/api/blob/v0.38.0/core/v1/types.go#L3298-L3306" }
   - { t: "쿠버네티스 v1.38.0 소스, kubelet이 환경 변수를 만드는 순서", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/kubelet/kubelet_pods.go#L838-L1036" }
   - { t: "쿠버네티스 PR #123385, kubelet의 envFrom 키 이름 검사 제거", u: "https://github.com/kubernetes/kubernetes/pull/123385" }
-  - { t: "KEP-4369, 환경 변수 이름에 특수 문자 허용", u: "https://github.com/kubernetes/enhancements/blob/master/keps/sig-node/4369-allow-special-characters-environment-variable/kep.yaml" }
+  - { t: "KEP-4369, 환경 변수 이름에 특수 문자 허용", u: "https://github.com/kubernetes/enhancements/blob/f14d7a29aef265cbe175e3fc7108366015163004/keps/sig-node/4369-allow-special-characters-environment-variable/kep.yaml" }
   - { t: "쿠버네티스 공식 문서, ConfigMap으로 파드 설정하기", u: "https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/" }
 ---
 
@@ -24,13 +24,12 @@ sources:
 
 ## 같은 키를 두 곳에 넣어 봅니다
 
-`envFrom`은 ConfigMap이나 Secret의 모든 키와 값을 컨테이너에 환경 변수로 넘깁니다. 키 이름이 곧 환경 변수 이름입니다. Secret과 `secretKeyRef`는 [앞 글](/posts/secret-mount/)에서 다뤘습니다.
+ConfigMap은 설정 값을, Secret은 비밀번호 같은 민감한 값을 키와 값 쌍으로 담는 쿠버네티스 자원입니다. `envFrom`은 ConfigMap이나 Secret의 모든 키와 값을 컨테이너에 환경 변수로 넘깁니다. 키 이름이 곧 환경 변수 이름입니다. Secret과 `secretKeyRef`는 [앞 글](/posts/secret-mount/)에서 다뤘습니다.
 
 내 PC에서 `kubectl config current-context`로 실습용 클러스터(쿠버네티스 v1.38.0)를 선택했는지 확인합니다. 빈 작업 폴더를 만들고 설정 파일을 씁니다. 비밀번호는 모두 예시입니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > orders.yaml <<'YAML'
 apiVersion: v1
 kind: ConfigMap
@@ -66,12 +65,15 @@ spec:
 YAML
 ```
 
-네임스페이스는 클러스터 안에서 리소스를 구분하는 공간입니다. 같은 작업 폴더에서 새 네임스페이스를 만들고 `orders.yaml`을 적용합니다. 이미 있는 이름이면 멈춥니다.
+네임스페이스는 클러스터 안에서 리소스를 구분하는 공간입니다. 같은 작업 폴더에서 새 네임스페이스를 만들고 `orders.yaml`을 적용합니다. 괄호로 묶은 하위 셸은 이미 있는 이름이라 만들기에 실패하면 거기서 멈춥니다.
 
 ```bash
-kubectl create namespace envfrom-demo || exit 1
-kubectl -n envfrom-demo create -f orders.yaml || exit 1
-kubectl -n envfrom-demo wait --for=condition=Ready pod/orders --timeout=120s
+(
+  set -e
+  kubectl create namespace envfrom-demo
+  kubectl -n envfrom-demo create -f orders.yaml
+  kubectl -n envfrom-demo wait --for=condition=Ready pod/orders --timeout=120s
+)
 ```
 
 ## 환경 변수 이름과 비밀번호 길이만 확인합니다
@@ -120,7 +122,7 @@ steps:
 
 kubelet은 값을 덮어써도 이벤트를 남기지 않습니다. API 서버도 파드 설정을 검사할 때 ConfigMap의 키는 확인하지 않습니다. 그래서 `kubectl get events`를 실행해도 값을 덮어쓴 기록은 나오지 않습니다.
 
-배포 전에는 내 PC에서 두 곳의 키 이름을 비교합니다. `go-template`은 `kubectl` 공식 문서에 나오는 출력 형식입니다. 여기서는 키 이름만 뽑아 정렬한 뒤 `uniq -d`로 두 번 이상 나온 줄만 출력합니다. 출력은 위 두 객체에서 나와야 하는 값입니다.
+배포 전에는 내 PC에서 두 곳의 키 이름을 비교합니다. `-o go-template`은 kubectl 출력을 Go 템플릿 문법으로 원하는 모양으로 바꾸는 옵션입니다. 여기서는 키 이름만 뽑아 정렬한 뒤 `uniq -d`로 두 번 이상 나온 줄만 출력합니다. 출력은 위 두 객체에서 나와야 하는 값입니다.
 
 ```console
 $ kubectl -n envfrom-demo get configmap/app-config secret/db-login \
@@ -186,3 +188,5 @@ ConfigMap과 Secret의 키에는 영문자, 숫자, `-`, `_`, `.`를 쓸 수 있
 
 > [!WARNING]
 > `db.host`는 v1.29까지도, `1st-key`는 v1.30부터 환경 변수 이름으로 쓸 수 있습니다. 하지만 셸에서 `$db.host`라고 써도 `db.host`의 값을 읽을 수 없습니다. 이때도 경고 이벤트는 남지 않습니다. 키 이름은 영문자나 `_`로 시작하고 영문자, 숫자, `_`만 씁니다.
+
+실습이 끝나면 내 PC에서 `kubectl delete namespace envfrom-demo`로 실습 자원을 지우고 `rm -r -- "$work"`로 작업 폴더도 지웁니다.

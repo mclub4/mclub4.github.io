@@ -40,16 +40,16 @@ TCP 연결 하나에 속한 패킷들을 한 흐름으로 봅니다. 한 흐름�
 
 IPv6는 `net.ipv6.fib_multipath_hash_policy`로 따로 설정합니다. 정책 0은 주소와 프로토콜 정보 외에 흐름 레이블(flow label)도 씁니다. IPv6 헤더에서 흐름을 구분하는 값입니다.
 
-백업 예에서는 양쪽 IPv4 주소가 고정돼 있습니다. 기본 정책을 쓰면 TCP 연결을 열 개로 늘려도 모두 같은 회선으로 나갑니다.
+백업 예에서는 양쪽 IPv4 주소가 고정돼 있습니다. 기본 정책을 쓰면 TCP 연결을 열 개로 늘려도 모두 같은 회선으로 나갑니다. 반대로 정책 1로 바꿔도 백업 도구가 TCP 연결 하나만 쓰면 한 회선만 씁니다. 백업 도구가 연결을 여러 개 열어야 정책 1의 효과가 납니다.
 
 IPv4 다중 경로를 지원하는 리눅스 실습 서버에 네트워크 네임스페이스를 만듭니다. 장치와 경로를 따로 관리하는 공간입니다. `ecmp-lab`이 이미 있으면 첫 줄에서 멈춥니다. 커널의 [다중 경로 시험 코드](https://github.com/torvalds/linux/blob/v6.12/tools/testing/selftests/net/fib_tests.sh#L2524-L2533)처럼 가상 장치(dummy) 두 개에 다음 홉을 하나씩 지정합니다.
 
 ```bash
-sudo ip netns add ecmp-lab || exit 1
-sudo ip -n ecmp-lab link add d0 up type dummy
-sudo ip -n ecmp-lab link add d1 up type dummy
-sudo ip -n ecmp-lab addr add 192.0.2.10/26 dev d0
-sudo ip -n ecmp-lab addr add 192.0.2.70/26 dev d1
+sudo ip netns add ecmp-lab &&
+sudo ip -n ecmp-lab link add d0 up type dummy &&
+sudo ip -n ecmp-lab link add d1 up type dummy &&
+sudo ip -n ecmp-lab addr add 192.0.2.10/26 dev d0 &&
+sudo ip -n ecmp-lab addr add 192.0.2.70/26 dev d1 &&
 sudo ip -n ecmp-lab route add 198.51.100.0/24 \
   nexthop via 192.0.2.1 dev d0 nexthop via 192.0.2.65 dev d1
 ```

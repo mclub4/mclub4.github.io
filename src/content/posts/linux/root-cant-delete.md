@@ -4,7 +4,7 @@ description: "sudo rm이 남긴 오류 문구와 lsattr 출력으로 파일을 �
 category: linux
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "`sudo rm`이 `Operation not permitted`로 끝나면 `lsattr`로 파일과 바로 위 폴더의 `i`, `a`를 확인합니다."
   - "파일이나 폴더에 둘 중 하나라도 붙어 있으면 root도 그 파일을 지울 수 없습니다."
@@ -27,10 +27,9 @@ sources:
 서버에서 빈 작업 폴더를 만들고 시험 파일에 삭제를 막는 속성(`i`)을 붙입니다. 준비 중에 오류가 나면 여기서 멈춥니다.
 
 ```bash
-work=$(mktemp -d "$PWD/attr.XXXXXXXX") || exit 1
-cd "$work" || exit 1
-touch old.conf || exit 1
-sudo chattr +i old.conf || exit 1
+work=$(mktemp -d "$PWD/attr.XXXXXXXX") && cd "$work" &&
+touch old.conf &&
+sudo chattr +i old.conf
 ```
 
 시험 서버의 같은 셸에서 파일을 지워 봅니다. `$PWD`가 앞서 만든 작업 폴더(`$work`)와 같을 때만 삭제를 시도합니다. 아래는 GNU `rm` 소스와 errno(3)의 오류 문구를 따른 영어 출력 예시입니다.
@@ -106,6 +105,8 @@ $ lsattr -d old.conf .
 $ [ "$PWD" = "$work" ] && sudo rm old.conf && echo '삭제 성공'
 삭제 성공
 ```
+
+실습을 마치면 같은 셸에서 `cd ~ && rmdir -- "$work"`로 빈 작업 폴더를 지웁니다.
 
 ## 어느 명령에서 어떤 오류가 났을까
 

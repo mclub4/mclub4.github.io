@@ -6,9 +6,9 @@ level: 3
 date: 2026-12-25
 checked: 2026-12-25
 tldr:
-  - "받기 큐가 하나면 보통 인터럽트를 받은 CPU에 받기 softirq가 몰립니다. `ethtool -l`로 채널 수를 확인하고, 랜카드가 지원하면 `-L`로 늘립니다."
-  - "RSS는 헤더의 해시로 받기 큐를, RPS는 흐름의 해시로 IP와 TCP 처리를 맡을 CPU를 고릅니다. RSS 설정이 그대로면 한 TCP 연결로 받는 패킷은 같은 큐로 갑니다."
-  - "RFS는 앱이 최근에 소켓을 쓴 CPU를 우선합니다. XPS는 보내는 CPU나 받기 큐를 기준으로 보내기 큐를 고릅니다."
+  - "수신 큐가 하나면 보통 인터럽트를 받은 CPU에 수신 softirq가 몰립니다. `ethtool -l`로 채널 수를 확인하고, 랜카드가 지원하면 `-L`로 늘립니다."
+  - "RSS는 헤더의 해시로 수신 큐를, RPS는 흐름의 해시로 IP와 TCP 처리를 맡을 CPU를 고릅니다. RSS 설정이 그대로면 한 TCP 연결로 받는 패킷은 같은 큐로 갑니다."
+  - "RFS는 앱이 최근에 소켓을 쓴 CPU를 우선합니다. XPS는 보내는 CPU나 수신 큐를 기준으로 송신 큐를 고릅니다."
 tags: [RSS, RPS, RFS, XPS, softirq, ethtool]
 needs: [nic-rx-path]
 next: [tc-qdisc, xdp]
@@ -22,7 +22,9 @@ sources:
 
 CPU가 8개인 서버에서 파일을 받습니다. `top`에서 CPU별 사용률을 보니 한 CPU만 `si`가 높습니다. `si`는 softirq 처리에 쓴 시간의 비율입니다. 나머지 일곱 개는 거의 놀고 있는데 전송 속도는 더 오르지 않습니다.
 
-## CPU7에서 받기 softirq가 가장 자주 실행됐습니다
+먼저 파일을 몇 개의 TCP 연결로 받는지 봅니다. 연결이 하나면 패킷은 한 흐름이라 수신 큐(rx queue)를 늘리고 RPS를 켜도 여러 CPU가 나눠 처리하지 않습니다. 그때는 여러 연결로 나눠 받는 방법을 찾아야 합니다. 아래는 연결이 여럿인데도 한 CPU에 몰릴 때 보는 순서입니다.
+
+## CPU7에서 수신 softirq가 가장 자주 실행됐습니다
 
 랜카드는 인터럽트로 패킷 도착을 알립니다. 받은 패킷은 softirq에서 처리합니다. 커널이 인터럽트 처리기에서 미뤄 둔 일을 나중에 실행하는 방식입니다. [랜카드가 받은 패킷은 어디서 사라질까](/posts/nic-rx-path/)에서 이 과정을 설명합니다.
 
@@ -35,13 +37,13 @@ $ watch -n1 'grep -E "CPU|NET_RX|NET_TX" /proc/softirqs'
       NET_RX:         96       1615    789         46     31   1735       1315 470798
 ```
 
-`NET_RX`는 받기 softirq, `NET_TX`는 보내기 softirq입니다. 숫자는 부팅 후 각 CPU가 처리기를 실행한 [누적 횟수](https://github.com/torvalds/linux/blob/v6.12/kernel/softirq.c#L551)입니다. 패킷 수와는 다릅니다.
+`NET_RX`는 수신 softirq, `NET_TX`는 송신 softirq입니다. 숫자는 부팅 후 각 CPU가 처리기를 실행한 [누적 횟수](https://github.com/torvalds/linux/blob/v6.12/kernel/softirq.c#L551)입니다. 패킷 수와는 다릅니다.
 
 CPU7의 `NET_RX`는 47만 번이 넘고 나머지는 많아야 1,735번입니다. 지금도 CPU7에 일이 몰리는지 보려면 파일을 받는 동안 각 CPU의 `NET_RX`가 얼마나 늘어나는지 비교합니다.
 
-## 랜카드가 받기 큐를 하나만 씁니다
+## 랜카드가 수신 큐를 하나만 씁니다
 
-받기 큐는 패킷을 담을 메모리 공간을 관리하는 링 모양의 목록입니다. 보통 큐마다 인터럽트가 따로 있어 여러 CPU가 나눠 받을 수 있습니다.
+수신 큐는 패킷을 담을 메모리 공간을 관리하는 링 모양의 목록입니다. 보통 큐마다 인터럽트가 따로 있어 여러 CPU가 나눠 받을 수 있습니다.
 
 [ethtool 매뉴얼](https://man7.org/linux/man-pages/man8/ethtool.8.html)은 인터럽트 하나와 그 인터럽트를 일으키는 큐들을 묶어 채널이라고 부릅니다. 서버에서 채널 수를 봅니다. Red Hat 문서의 XPS 절에 나온 출력입니다.
 
@@ -60,16 +62,16 @@ Other:		0
 Combined:	1
 ```
 
-`Combined`는 받기와 보내기를 함께 맡는 채널입니다. 이 랜카드는 최대 4개를 지원하지만 지금은 1개만 씁니다.
+`Combined`는 수신과 송신을 함께 맡는 채널입니다. 이 랜카드는 최대 4개를 지원하지만 지금은 1개만 씁니다.
 
-여기서는 채널마다 받기 큐와 보내기 큐가 하나씩 있다고 가정합니다. 다른 CPU에 일을 넘기지 않으면 보통 인터럽트를 받은 CPU가 패킷을 처리합니다.
+여기서는 채널마다 수신 큐와 송신 큐가 하나씩 있다고 가정합니다. 다른 CPU에 일을 넘기지 않으면 보통 인터럽트를 받은 CPU가 패킷을 처리합니다.
 
-## RSS는 패킷 헤더를 보고 받기 큐를 고릅니다
+## RSS는 패킷 헤더를 보고 수신 큐를 고릅니다
 
-RSS(Receive Side Scaling)를 켜면 랜카드가 패킷을 여러 받기 큐에 나눠 보냅니다. [리눅스 6.12 문서](https://github.com/torvalds/linux/blob/v6.12/Documentation/networking/scaling.rst)의 예에서는 Toeplitz 함수로 헤더의 네 값을 섞어 해시라는 숫자를 만듭니다.
+RSS(Receive Side Scaling)를 켜면 랜카드가 패킷을 여러 수신 큐에 나눠 보냅니다. [리눅스 6.12 문서](https://github.com/torvalds/linux/blob/v6.12/Documentation/networking/scaling.rst)의 예에서는 Toeplitz 함수로 헤더의 네 값을 섞어 해시라는 숫자를 만듭니다.
 
 ```flow
-title: 랜카드가 받기 큐를 고르는 순서
+title: 랜카드가 수신 큐를 고르는 순서
 desc: 흔한 RSS 구현의 예입니다. 표 크기와 해시 함수는 랜카드마다 다릅니다.
 steps:
   - t: 헤더 네 값
@@ -81,7 +83,7 @@ steps:
   - t: 간접 테이블
     d: 128칸, 칸마다 큐 번호
     tone: blue
-  - t: 받기 큐
+  - t: 수신 큐
     d: 큐의 인터럽트를 받은 CPU가 처리
     tone: green
 ```
@@ -93,8 +95,8 @@ steps:
 > [!WARNING]
 > 드라이버에 따라 통신이 잠깐 끊길 수 있습니다. 원격 접속에 쓰는 랜카드라면 콘솔을 준비하고 점검 시간에 바꿉니다. `ethtool -L`로 바꾼 값은 재부팅하면 사라집니다.
 
-```console
-$ sudo ethtool -L enp1s0 combined 4
+```bash
+sudo ethtool -L enp1s0 combined 4
 ```
 
 서버에서 `ethtool -l enp1s0`을 다시 실행합니다. `Current hardware settings`에 `Combined: 4`가 보이면 간접 테이블을 확인합니다.
@@ -117,11 +119,11 @@ RX flow hash indirection table for enp1s0 with 4 RX ring(s):
 
 ## 큐가 모자라면 RPS가 CPU를 고릅니다
 
-CPU는 8개인데 받기 큐는 최대 4개입니다. 이럴 때 RPS(Receive Packet Steering)가 도움이 될 수 있습니다.
+CPU는 8개인데 수신 큐는 최대 4개입니다. 이럴 때 RPS(Receive Packet Steering)가 도움이 될 수 있습니다.
 
 RPS를 켜면 커널이 흐름의 해시로 IP와 TCP 처리를 맡을 CPU를 고릅니다. 인터럽트를 받은 CPU는 커널이 고른 CPU의 대기열(backlog)에 패킷을 넣습니다.
 
-받기 큐마다 `rps_cpus` 파일에 CPU 비트맵을 씁니다. 맨 오른쪽 비트가 CPU0이고 그 왼쪽이 CPU1입니다. 쓸 CPU의 비트를 1로 바꿉니다. 기본값 0이면 RPS가 꺼져 있습니다.
+수신 큐마다 `rps_cpus` 파일에 CPU 비트맵을 씁니다. 맨 오른쪽 비트가 CPU0이고 그 왼쪽이 CPU1입니다. 쓸 CPU의 비트를 1로 바꿉니다. 기본값 0이면 RPS가 꺼져 있습니다.
 
 커널 문서는 인터럽트를 받는 CPU와 같은 메모리 영역의 CPU를 권합니다. NUMA는 CPU가 가까운 메모리에 더 빨리 접근하는 구조입니다. 서버에서 랜카드가 속한 NUMA 노드를 봅니다. Red Hat 문서의 출력입니다.
 
@@ -136,7 +138,7 @@ NUMA node1 CPU(s):  4-7
 
 노드 0에는 랜카드와 CPU 0~3이 있습니다. 인터럽트를 받는 CPU는 `/proc/interrupts`에서 따로 확인합니다. 이 네 CPU만 쓰고 각각 큐를 하나씩 맡았다면 대개 RPS가 필요 없습니다.
 
-이번에는 받기 큐가 하나뿐인 서버에서 노드 0의 CPU가 인터럽트를 받는다고 가정합니다. CPU 0~3을 쓰려면 오른쪽 네 비트를 켭니다. 2진수 `1111`은 16진수 `f`입니다. [커널 소스](https://github.com/torvalds/linux/blob/v6.12/net/core/net-sysfs.c#L834-L854)의 출력 형식을 따른 예시입니다.
+이번에는 수신 큐가 하나뿐인 서버에서 노드 0의 CPU가 인터럽트를 받는다고 가정합니다. CPU 0~3을 쓰려면 오른쪽 네 비트를 켭니다. 2진수 `1111`은 16진수 `f`입니다. [커널 소스](https://github.com/torvalds/linux/blob/v6.12/net/core/net-sysfs.c#L834-L854)의 출력 형식을 따른 예시입니다.
 
 ```console
 $ echo f | sudo tee /sys/class/net/enp1s0/queues/rx-0/rps_cpus
@@ -155,7 +157,7 @@ RPS는 앱이 어디서 실행되는지 따지지 않습니다. 앱은 CPU5에�
 
 RFS(Receive Flow Steering)는 앱이 `recvmsg()`나 `sendmsg()` 등을 호출한 CPU를 표에 기록합니다. 이 예에서 커널은 패킷 처리를 CPU5로 옮기려 합니다. 순서를 지키려고 보통 CPU2의 대기열에서 같은 흐름의 패킷이 다 빠질 때까지 기다립니다.
 
-받기 큐가 4개인 서버로 돌아갑니다. RFS를 켜려면 전체 표와 큐별 표의 크기를 정합니다. 전체 항목 수(`rps_sock_flow_entries`)는 커널 문서의 예대로 32768로 잡습니다. 큐마다 똑같이 나누면 큐별 항목 수(`rps_flow_cnt`)는 `32768 ÷ 4 = 8192`입니다.
+수신 큐가 4개인 서버로 돌아갑니다. RFS를 켜려면 전체 표와 큐별 표의 크기를 정합니다. 전체 항목 수(`rps_sock_flow_entries`)는 커널 문서의 예대로 32768로 잡습니다. 큐마다 똑같이 나누면 큐별 항목 수(`rps_flow_cnt`)는 `32768 ÷ 4 = 8192`입니다.
 
 서버에서 전체 표와 첫 큐의 표 크기를 설정합니다. [sysctl 소스](https://gitlab.com/procps-ng/procps/-/raw/master/src/sysctl.c)와 `tee`의 출력 형식을 따른 예시입니다.
 
@@ -170,7 +172,7 @@ $ echo 8192 | sudo tee /sys/class/net/enp1s0/queues/rx-0/rps_flow_cnt
 
 ## 보낼 때는 XPS가 큐를 고릅니다
 
-XPS(Transmit Packet Steering)는 보내는 CPU나 받기 큐를 기준으로 보내기 큐를 고릅니다. CPU마다 큐를 따로 두면 여러 CPU가 한 큐의 잠금을 두고 다툴 일이 없습니다.
+XPS(Transmit Packet Steering)는 보내는 CPU나 수신 큐를 기준으로 송신 큐를 고릅니다. CPU마다 큐를 따로 두면 여러 CPU가 한 큐의 잠금을 두고 다툴 일이 없습니다.
 
 Red Hat 문서에 따르면 ixgbe, i40e, mlx5 같은 드라이버는 XPS를 자동으로 설정합니다. 그렇지 않으면 서버에서 직접 설정합니다.
 
@@ -194,9 +196,9 @@ $ cat /sys/class/net/enp1s0/queues/tx-{0,1,2,3}/xps_cpus
 
 커널은 보통 첫 패킷을 보낼 때 큐 번호를 소켓에 저장합니다. 같은 큐를 계속 쓰면 패킷 순서가 뒤바뀔 가능성이 줄어듭니다.
 
-[리눅스 6.12의 TCP 코드](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_output.c)에서는 재전송 큐가 비면 [보내기 큐를 다시 고를 수 있습니다](https://github.com/torvalds/linux/blob/v6.12/net/core/dev.c#L4264-L4290). 커널과 랜카드에 전송을 기다리는 데이터 패킷이 없다고 판단할 때도 마찬가지입니다. 이때는 확인 응답을 다 받기 전에도 큐를 바꿀 수 있습니다.
+[리눅스 6.12의 TCP 코드](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_output.c)에서는 재전송 큐가 비면 [송신 큐를 다시 고를 수 있습니다](https://github.com/torvalds/linux/blob/v6.12/net/core/dev.c#L4264-L4290). 커널과 랜카드에 전송을 기다리는 데이터 패킷이 없다고 판단할 때도 마찬가지입니다. 이때는 확인 응답을 다 받기 전에도 큐를 바꿀 수 있습니다.
 
-`/sys` 파일과 `sysctl -w`로 바꾼 값을 계속 쓰려면 재부팅 후 다시 적용해야 합니다.
+`/sys` 파일과 `sysctl -w`로 바꾼 값을 계속 쓰려면 재부팅 후 다시 적용해야 합니다. 되돌릴 때는 바꾸기 전에 `cat`으로 읽어 둔 값을 같은 파일에 씁니다. [커널 문서](https://github.com/torvalds/linux/blob/v6.12/Documentation/networking/scaling.rst)에 따르면 `rps_cpus`는 0(끔)이 기본값이고 RFS도 설정하기 전에는 꺼져 있습니다. `xps_cpus`의 처음 값은 드라이버마다 다르므로 꼭 읽어 둡니다.
 
 ## 큐를 늘려도 한 CPU만 바쁘다면 연결 수를 봅니다
 
@@ -207,7 +209,7 @@ RSS와 XPS는 큐를 고르고 RPS와 RFS는 패킷을 처리할 CPU를 고릅�
 | RSS | 랜카드 | 헤더 해시와 간접 테이블 | `ethtool -L`, `-X` |
 | RPS | 커널 | 흐름 해시와 CPU 목록 | `rx-N/rps_cpus` |
 | RFS | 커널 | 앱이 최근에 소켓을 쓴 CPU | `rps_sock_flow_entries`, `rx-N/rps_flow_cnt` |
-| XPS | 커널 | 보내는 CPU(이 예) 또는 받기 큐 | `tx-N/xps_cpus`(CPU 기준) |
+| XPS | 커널 | 보내는 CPU(이 예) 또는 수신 큐 | `tx-N/xps_cpus`(CPU 기준) |
 
 큰 파일을 TCP 연결 하나로 받으면 데이터는 한 흐름으로 들어옵니다. RSS 설정이 그대로면 그 흐름은 한 큐로 갑니다. RPS로 IP와 TCP 처리를 다른 CPU에 넘겨도 그 일을 여러 CPU가 나눠 맡지는 않습니다.
 

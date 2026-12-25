@@ -28,16 +28,36 @@ kubebuilder는 controller-runtime 라이브러리로 컨트롤러의 기본 코�
 
 ## CRD를 등록하면 새 API 경로가 생깁니다
 
+준비물은 [kubebuilder 빠른 시작 문서](https://github.com/kubernetes-sigs/kubebuilder/blob/v4.16.0/docs/book/src/quick-start.md)에 있습니다. 내 PC에 Go(v1.24.6 이상), `make`, kubectl, kubebuilder v4.16.0 실행 파일을 설치합니다. kind 같은 시험용 클러스터도 준비합니다.
+
 내 PC의 빈 폴더에서 예제와 같은 명령으로 프로젝트와 API 뼈대를 만듭니다. 리소스와 컨트롤러를 만들지 물으면 모두 `y`로 답합니다.
 
 ```bash
-work=$(mktemp -d "$HOME/memcached-operator-XXXXXX") || exit 1
-cd "$work" || exit 1
-kubebuilder init --domain=example.com --repo=example.com/memcached
+work=$(mktemp -d "$HOME/memcached-operator-XXXXXX") && cd "$work" &&
+kubebuilder init --domain=example.com --repo=example.com/memcached &&
 kubebuilder create api --group cache --version v1alpha1 --kind Memcached
 ```
 
-`api/v1alpha1`의 [`memcached_types.go`](https://github.com/kubernetes-sigs/kubebuilder/blob/v4.16.0/docs/book/src/getting-started/testdata/project/api/v1alpha1/memcached_types.go)를 예제와 같이 수정합니다. `spec.size`는 원하는 파드 수, `status.conditions`는 컨트롤러가 확인한 상태입니다.
+`api/v1alpha1`의 [`memcached_types.go`](https://github.com/kubernetes-sigs/kubebuilder/blob/v4.16.0/docs/book/src/getting-started/testdata/project/api/v1alpha1/memcached_types.go)에서 두 구조체를 예제와 같이 고칩니다. `spec.size`는 원하는 파드 수, `status.conditions`는 컨트롤러가 확인한 상태입니다. 예제의 설명 주석은 뺐습니다.
+
+```go
+type MemcachedSpec struct {
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=3
+	// +kubebuilder:validation:ExclusiveMaximum=false
+	// +optional
+	Size *int32 `json:"size,omitempty"`
+}
+
+type MemcachedStatus struct {
+	// +listType=map
+	// +listMapKey=type
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+```
+
+`// +kubebuilder:`로 시작하는 줄은 CRD의 검사 규칙이 됩니다. 같은 파일의 `Memcached` 구조체 위에 있는 `+kubebuilder:subresource:status`는 그대로 둡니다.
 
 프로젝트 폴더에서 `make generate`로 객체 복사 코드를 만듭니다. `make manifests`는 Go 주석을 읽어 CRD YAML을 만듭니다. 설명과 `conditions` 세부 항목 등은 생략했습니다.
 
@@ -105,33 +125,11 @@ $ kubectl apply -f too-big.yaml
 
 사용자는 `spec`에 원하는 상태를 적고 컨트롤러는 `status`에 결과를 씁니다.
 
-`subresources.status`를 켜면 [상태 전용 경로](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#status-subresource)가 생깁니다. 기본 경로로는 `status`를 바꿀 수 없습니다. `/status`로는 `status`만 바꿀 수 있습니다.
+`subresources.status`를 켜면 [상태 전용 경로](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#status-subresource)가 생깁니다. 기본 경로로 보낸 `status` 변경은 오류 없이 무시됩니다. `/status`로는 `status`만 바꿀 수 있습니다.
 
-이 예제에서 `metadata.generation`은 `spec`이 바뀔 때만 증가합니다. 이전 값과 비교하면 변경 여부를 알 수 있습니다.
+`metadata.generation`은 `metadata`와 `status`를 뺀 부분이 바뀔 때 증가합니다. 이 예제에서는 그 부분이 `spec`뿐입니다. 이전 값과 비교하면 변경 여부를 알 수 있습니다.
 
-## 저장 버전은 하나만 지정합니다
-
-`served: true`인 버전으로 API를 호출할 수 있습니다. `storage: true`는 한 버전에만 지정합니다. API 서버는 객체를 만들거나 갱신할 때 이 버전으로 etcd에 저장합니다.
-
-`v1`을 추가한 예시입니다. 스키마를 생략했으므로 실습에 적용하지 않습니다.
-
-```yaml
-  versions:
-  - name: v1alpha1
-    served: true
-    storage: false
-  - name: v1
-    served: true
-    storage: true
-  conversion:
-    strategy: None
-```
-
-[변환 방식](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/)이 `None`이면 API 서버는 `apiVersion`을 바꾸되 필드 이름은 유지합니다. 설정에 따라 스키마에 없는 필드는 사라질 수 있습니다. 값을 다른 필드로 옮기려면 API 서버가 호출하는 변환 프로그램인 웹훅이 필요합니다.
-
-저장 버전을 바꿔도 기존 객체는 그대로입니다. 수동으로 옮길 때는 모든 객체를 다시 저장한 뒤 CRD의 `status.storedVersions`에서 이전 버전을 뺍니다.
-
-모든 클라이언트가 `v1`을 쓰면 `v1alpha1`의 `served`를 `false`로 바꿉니다. 저장 버전 목록에서 `v1alpha1`이 빠졌는지 확인한 뒤 `spec.versions`에서도 지웁니다.
+CRD에 버전을 더할 때도 `storage: true`는 한 버전에만 둡니다. API 서버가 etcd에 저장할 때 쓰는 버전입니다. 버전을 옮기는 절차는 [공식 문서](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/)에 있습니다.
 
 ## 컨트롤러는 무엇을 다시 읽을까요?
 
@@ -267,3 +265,5 @@ if memcached.DeletionTimestamp.IsZero() {
 
 > [!WARNING]
 > 컨트롤러를 먼저 내리면 finalizer가 남아 [네임스페이스 삭제가 멈출 수 있습니다](/posts/finalizer-stuck/). 커스텀 리소스를 모두 지운 뒤 컨트롤러를 내리고 마지막에 CRD를 지우는 편이 안전합니다.
+
+실습도 이 순서로 정리합니다. 앞에서 Memcached를 지웠으면 `make run` 터미널에서 Ctrl+C로 컨트롤러를 멈춥니다. 그다음 같은 폴더에서 `make uninstall`로 CRD를 지웁니다.

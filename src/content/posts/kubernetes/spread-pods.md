@@ -4,7 +4,7 @@ description: "영역이 세 곳인데도 스케줄러가 한 곳만 세는 이�
 category: kubernetes
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "복제 수를 3으로 정해도 노드 세 대에 나뉜다는 보장은 없습니다."
   - "영역 분산을 `DoNotSchedule`, `maxSkew: 1`로 정해도 `minDomains`를 생략하고 집계할 영역이 하나뿐이면 세 파드가 한 노드에 들어갈 수 있습니다."
@@ -44,19 +44,20 @@ node-000000
 
 실습에는 [쿠버네티스 v1.38.0](https://kubernetes.io/releases/1.38/)과 [KWOK](https://kwok.sigs.k8s.io/docs/design/architecture/)을 씁니다. KWOK은 가상 노드와 파드의 상태를 흉내 냅니다. 파드를 놓을 곳은 실제 쿠버네티스 스케줄러가 고릅니다. 앱을 실행하지 않으므로 배치까지만 확인할 수 있습니다.
 
-Docker가 실행 중인 내 리눅스 PC에 [kwokctl](https://kwok.sigs.k8s.io/docs/user/installation/)과 `kubectl` v1.38.0을 준비합니다. 새 Bash에서 빈 폴더를 만들고 [접속 설정 파일](https://kwok.sigs.k8s.io/docs/generated/kwokctl_create_cluster/)도 여기에 따로 둡니다. 클러스터 이름에 폴더 이름 뒷부분을 붙여 다른 실습과 구분합니다. 이후 명령은 같은 셸에서 실행합니다.
+Docker가 실행 중인 내 리눅스 PC에 [kwokctl v0.8.0](https://github.com/kubernetes-sigs/kwok/releases/tag/v0.8.0)과 `kubectl` v1.38.0을 준비합니다. 새 Bash에서 빈 폴더를 만들고 [접속 설정 파일](https://kwok.sigs.k8s.io/docs/generated/kwokctl_create_cluster/)도 여기에 따로 둡니다. 클러스터 이름에 폴더 이름 뒷부분을 붙여 다른 실습과 구분합니다. 이후 명령은 같은 셸에서 실행합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-export KUBECONFIG="$work/config"
-lab="spread-${work##*.}"
-lab=${lab,,}
+work=$(mktemp -d) && cd "$work" &&
+export KUBECONFIG="$work/config" &&
+lab="spread-${work##*.}" &&
+lab=${lab,,} &&
 KWOK_KUBE_VERSION=v1.38.0 kwokctl create cluster --runtime=docker \
-  --name "$lab" --kubeconfig "$KUBECONFIG" || exit 1
-kwokctl scale node --name "$lab" --replicas 4 || exit 1
-kubectl wait --for=condition=Ready nodes --all || exit 1
+  --name "$lab" --kubeconfig "$KUBECONFIG" &&
+kwokctl scale node --name "$lab" --replicas 4 &&
+kubectl wait --for=condition=Ready nodes --all
 ```
+
+`${work##*.}`는 폴더 경로에서 마지막 점 뒤의 글자만 남기고, `${lab,,}`는 Bash에서 그 값을 모두 소문자로 바꿉니다. `mktemp`가 붙이는 무작위 글자에는 대문자도 섞이기 때문입니다.
 
 노드 이름은 끝자리로 줄여 부르겠습니다. 내 PC에서 0번과 1번은 a 영역에, 2번은 b 영역에, 3번은 c 영역에 둡니다. 주문 앱의 웹 파드를 받을 수 있다는 표시로 0번에만 `pool=web`을 붙입니다.
 

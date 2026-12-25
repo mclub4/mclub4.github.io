@@ -4,7 +4,7 @@ description: "웹 서버에서 DB 쪽 게이트웨이와 DB 서버로 각각 요
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "한 L3 스위치가 두 VLAN의 게이트웨이를 맡으면 그 스위치가 목적지 IP를 보고 패킷을 내보낼 VLAN을 고릅니다."
   - "이 구성에서 DB 쪽 게이트웨이로 보낸 ping 요청은 스위치가 직접 받으므로 DB 쪽 랜선을 지나지 않습니다."
@@ -33,12 +33,25 @@ sources:
 
 같은 VLAN 안에서 목적지 MAC 주소를 보고 프레임을 전달하는 일을 스위칭이라고 합니다. 목적지 IP를 보고 패킷을 보낼 경로를 고르는 일은 라우팅입니다. 두 일을 다 할 수 있는 장비가 **L3 스위치**입니다.
 
-스위치에서 VLAN 하나를 대표하는 가상 인터페이스를 SVI라고 합니다. 여기서는 두 SVI에 각각 표의 게이트웨이 주소를 줬습니다. 두 인터페이스 모두 동작 중이고 스위치에서 IP 라우팅을 켰습니다.
+스위치에서 VLAN 하나를 대표하는 가상 인터페이스를 SVI라고 합니다. 여기서는 두 SVI에 각각 표의 게이트웨이 주소를 줬습니다. 두 인터페이스 모두 동작 중이고 스위치에서 IP 라우팅을 켰습니다. 시험 스위치에서 같은 구성을 만들 때는 설정 모드(`configure terminal`)에서 아래 줄을 입력합니다.
 
-스위치의 라우팅 표에서 두 주소를 찾아봅니다. Cisco Catalyst 9300(IOS XE 17.18.x)의 관리자 콘솔에서 다음 명령을 입력합니다. 아래는 [Cisco의 VLAN 간 라우팅 문서](https://www.cisco.com/c/en/us/support/docs/lan-switching/inter-vlan-routing/41260-189.html)에 나온 출력 형식에 주소와 VLAN 번호를 맞춘 예시입니다.
+```text
+ip routing
+interface Vlan10
+ ip address 192.0.2.1 255.255.255.0
+ no shutdown
+interface Vlan20
+ ip address 198.51.100.1 255.255.255.0
+ no shutdown
+end
+```
+
+SVI는 처음 만들면 꺼져 있어서 `no shutdown`으로 켭니다. 시험을 마치고 되돌릴 때는 설정 모드에서 `no interface Vlan10`과 `no interface Vlan20`을 입력합니다. 원래 `ip routing`이 없던 스위치라면 `no ip routing`도 입력합니다.
+
+스위치의 라우팅 표에서 두 주소를 찾아봅니다. 리눅스 셸이 아니라 Cisco Catalyst 9300(IOS XE 17.18.x)의 관리자 콘솔에서 `switch#` 프롬프트 뒤에 다음 명령을 입력합니다. 아래는 [Cisco의 VLAN 간 라우팅 문서](https://www.cisco.com/c/en/us/support/docs/lan-switching/inter-vlan-routing/41260-189.html)에 나온 출력 형식에 주소와 VLAN 번호를 맞춘 예시입니다.
 
 ```console
-$ show ip route
+switch# show ip route
 ...
 C        192.0.2.0/24 is directly connected, Vlan10
 L        192.0.2.1/32 is directly connected, Vlan10
@@ -120,7 +133,7 @@ From 192.0.2.1 icmp_seq=1 Time to live exceeded
 
 스위치가 전달하려고 TTL을 1 줄이면 `1 - 1 = 0`입니다. `From` 뒤에 보이는 주소는 웹 서버 쪽 게이트웨이입니다. 스위치가 패킷을 버리고 웹 서버에 TTL이 다 됐다고 알렸습니다.
 
-웹 서버의 같은 셸에서 DB로 보내는 요청의 TTL만 2로 올립니다. 앞과 같은 iputils 송수신 통계 형식을 따른 예시입니다.
+웹 서버의 같은 셸에서 DB로 보내는 요청의 TTL만 2로 올립니다. 출력은 첫 `ping`과 같은 형식입니다.
 
 ```console
 $ LC_ALL=C ping -n -c 1 -t 2 198.51.100.20

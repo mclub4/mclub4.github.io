@@ -4,14 +4,14 @@ description: "SSH 서버가 로그인을 거절하기까지 반 초가 더 걸�
 category: security
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "안드레스 프로인트의 SSH 접속 시험에서 로그인 거절까지 약 0.5초가 더 걸렸습니다."
   - "일부 리눅스 배포판에서는 SSH 서버가 libsystemd를 거쳐 압축 라이브러리 liblzma를 불러왔습니다."
   - "xz 5.6.0과 5.6.1 배포용 tar 파일로 특정 조건에서 빌드한 liblzma에는 함수 위치를 찾는 데 오래 걸리는 백도어가 있었습니다."
 tags: [xz, liblzma, SSH, 백도어, 공급망 공격, CVE-2024-3094]
 needs: []
-next: [npm-whitespace, use-after-free]
+next: [npm-whitespace, use-after-free, patch-backport]
 sources:
   - { t: "안드레스 프로인트의 최초 공개 메일", u: "https://openwall.com/lists/oss-security/2024/03/29/4" }
   - { t: "Russ Cox가 정리한 xz 사건 일지", u: "https://research.swtch.com/xz-timeline" }
@@ -131,4 +131,6 @@ $ sudo awk '$6 ~ /\/liblzma\.so\./ {print $6; exit}' "/proc/$pid/maps"
 이 예에서는 파일 이름 끝에 `5.6.0`이 보입니다. 오류 없이 아무것도 나오지 않으면 그 시점에 해당 프로세스에서 조건에 맞는 경로를 찾지 못했다는 뜻입니다.
 
 > [!WARNING]
-> 파일 이름만으로 백도어가 있는지 판단할 수 없습니다. 배포판의 CVE-2024-3094 보안 공지와 설치한 패키지 버전을 대조합니다. 영향을 받는다면 공지에 따라 수정판을 적용한 뒤 위 두 명령을 다시 실행합니다. 예를 들어 [데비안의 수정판](https://security-tracker.debian.org/tracker/CVE-2024-3094)으로 되돌린 뒤 `sshd`가 새 파일을 불러왔다면 경로 끝이 `liblzma.so.5.4.5`로 바뀝니다.
+> 파일 이름만으로 백도어가 있는지 판단할 수 없습니다. 배포판의 CVE-2024-3094 보안 공지와 설치한 패키지 버전을 대조합니다. 영향을 받는다면 공지에 따라 수정판을 적용합니다. 실행 중인 `sshd`는 옛 파일을 계속 쓰므로 `sudo systemctl restart ssh.service`로 다시 시작해야 새 `liblzma`를 불러옵니다. 원격으로 작업한다면 SSH 세션을 하나 더 열어 둔 채 다시 시작하고, 새 접속이 되는지 확인합니다.
+>
+> 그다음 위 두 명령을 다시 실행합니다. 예를 들어 [데비안의 수정판](https://security-tracker.debian.org/tracker/CVE-2024-3094)으로 되돌렸다면 경로 끝이 `liblzma.so.5.4.5`로 바뀝니다. 5.6.0이나 5.6.1을 불러온 `sshd`가 인터넷에 열려 있었다면 수정판 적용으로 끝내지 말고 침해 여부를 조사합니다.

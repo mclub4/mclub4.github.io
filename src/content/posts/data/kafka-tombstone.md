@@ -4,14 +4,14 @@ description: "Kafka가 삭제 표시를 지운 뒤에는 같은 로그를 처음
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "`compact` 정책에서 Kafka는 한 파티션 안에서 같은 키의 옛 값을 정리하고, 보관 기한이 지난 삭제 표시도 지울 수 있습니다."
   - "삭제 표시를 놓치면 남은 로그를 처음부터 다시 읽어도 기존 명단에 탈퇴한 회원이 남을 수 있습니다."
   - "`compact`만 쓰는 토픽에서 빈 명단을 채울 때는 로그를 처음부터 끝까지 읽는 시간이 `delete.retention.ms`보다 짧아야 합니다."
 tags: [Kafka, 로그 압축, compaction, tombstone, delete.retention.ms, 오프셋]
 needs: [kafka]
-next: [tx-outbox]
+next: [kafka-commit-gap, tx-outbox]
 sources:
   - { t: "Apache Kafka 4.4, 로그 정리와 오프셋, 삭제 표시", u: "https://kafka.apache.org/44/design/design/#log-compaction" }
   - { t: "Apache Kafka 4.4, 토픽별 정리 정책과 삭제 표시 보관 시간", u: "https://kafka.apache.org/44/configuration/topic-configs/" }
@@ -44,7 +44,7 @@ cleanup.policy=compact
 delete.retention.ms=86400000
 ```
 
-첫 줄의 `compact`는 같은 키에 새 값이 생기면 옛 값을 지워도 된다는 뜻입니다. 이 작업을 로그 압축(log compaction)이라고 합니다. [gzip으로 압축한 파일](/posts/compression-tradeoff/)은 풀면 원래 내용이 돌아오지만 여기서 지운 옛 값은 다시 읽을 수 없습니다.
+첫 줄의 `compact`는 같은 키에 새 값이 생기면 옛 값을 지워도 된다는 뜻입니다. 이 작업을 로그 압축(log compaction)이라고 합니다. 여기서 지운 옛 값은 다시 읽을 수 없습니다.
 
 > [!WARNING]
 > 아래 예는 처음부터 `cleanup.policy=compact`만 쓴 토픽입니다. 기본 정책인 `delete`도 함께 쓰면 시간이나 용량 제한에 따라 오래된 로그 파일을 통째로 지웁니다. 그 파일에만 등급이 적힌 회원은 탈퇴하지 않았어도 명단에서 빠질 수 있습니다.
@@ -119,7 +119,7 @@ events:
 foot: "compact 정책에서 클리너가 3번을 처음 처리한 때를 첫 정리로 표시했습니다."
 ```
 
-보관 기한이 지나도 클리너가 그 구간을 다시 정리할 때까지 3번은 남습니다. 새 기록이 뜸해서 다음 정리가 늦어지면 삭제 표시도 그만큼 오래 남습니다.
+보관 기한이 지나도 클리너가 그 구간을 다시 정리할 때까지 3번은 남습니다. 새 기록이 뜸해서 다음 정리가 늦어지면 삭제 표시도 그만큼 오래 남습니다. 클리너는 지금 쓰는 로그 파일(세그먼트)을 정리하지 않습니다. 이 파일은 [`segment.ms`](https://kafka.apache.org/44/configuration/topic-configs/)(기본 7일)가 지나야 닫힙니다. 정리되지 않은 기록이 `min.cleanable.dirty.ratio`(기본 0.5)만큼 쌓여야 정리를 시작합니다.
 
 ## 빈 명단에서 시작해도 삭제 표시를 놓칠 수 있습니다
 
@@ -131,7 +131,7 @@ foot: "compact 정책에서 클리너가 3번을 처음 처리한 때를 첫 정
 
 ## 새 명단을 따로 만듭니다
 
-이제 0번과 4번만 남았다고 해 봅니다. 프로그램이 멈췄을 때 저장한 명단에는 A와 B가 있습니다. 이 명단에 0번부터 다시 반영하면 A의 등급을 다시 쓰고 C를 추가합니다. 아무리 빨리 읽어도 B는 그대로입니다.
+처음 장면의 매장으로 돌아갑니다. 이 매장의 명단에는 A와 B가 있습니다. 로그는 정리가 끝나 0번과 4번만 남았습니다. 앞 절의 새 매장은 2번까지 읽고 멈췄다가 이어 읽었지만, 이번에는 0번부터 끊지 않고 읽습니다. 기존 명단에 반영하면 A의 등급을 다시 쓰고 C를 추가합니다. 아무리 빨리 읽어도 B는 그대로입니다.
 
 이번에는 빈 명단에도 같은 기록을 반영하고 두 결과를 비교합니다. 아래 코드는 Kafka에 접속하지 않고 첫 그림의 마지막 줄을 입력으로 씁니다. `replay`는 등급을 명단에 적고, 삭제 표시(`None`)를 만나면 해당 회원을 뺍니다. 두 번째 호출의 `{}`가 빈 명단입니다.
 

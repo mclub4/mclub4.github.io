@@ -78,15 +78,14 @@ steps:
 `--allow-empty`를 쓰면 파일을 바꾸지 않고도 커밋을 남길 수 있습니다. Git 2.28 이상이 설치된 내 PC에서 새 Bash 창을 엽니다. 아래 명령으로 임시 폴더에 승인 규칙 없이 커밋 이력만 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-git init -q -b main || exit 1
-git config --local user.name app
-git config --local user.email app@example.com
-git commit -q --allow-empty -m A
-git tag v1.0
-git switch -q -c work
-git commit -q --allow-empty -m B
+work=$(mktemp -d) && cd "$work" &&
+git init -q -b main &&
+git config --local user.name app &&
+git config --local user.email app@example.com &&
+git commit -q --allow-empty -m A &&
+git tag v1.0 &&
+git switch -q -c work &&
+git commit -q --allow-empty -m B &&
 git tag v1.1
 ```
 
@@ -143,7 +142,9 @@ v1.1
 
 과제는 끝나면 통째로 지울 수 있는 가상 머신(VM)에서 풉니다. 가상 머신은 내 컴퓨터 안에 따로 만든 컴퓨터입니다. 클라우드에 새 개발 환경을 만들어 써도 됩니다. 어느 쪽이든 회사 내부망에 연결하지 않습니다. 회사 계정으로 로그인하지 않고, 평소 쓰는 홈 폴더도 공유하지 않습니다.
 
-업무와 개인 용도로 쓰는 기기를 나눕니다. 개인 PC에서 회사 PC에 원격으로 접속할 수 있는지도 확인합니다. 1Password는 사고 뒤 회사 PC가 외부에서 들어오는 원격 접속을 받지 못하게 막았습니다.
+업무와 개인 용도로 쓰는 기기를 나눕니다. 개인 PC에서 회사 PC에 원격으로 접속할 수 있는지도 세 곳에서 확인합니다. 리눅스 회사 PC에서는 `sudo ss -tlnp 'sport = :22'`로 22번 포트에서 접속을 기다리는 프로그램이 있는지 봅니다. macOS라면 시스템 설정의 공유 화면에서 원격 로그인이 꺼져 있는지 봅니다. 회사 PC의 `~/.ssh/authorized_keys`에 개인 PC의 공개 키가 있는지, 개인 PC의 `~/.ssh/config`에 회사 PC가 등록돼 있는지도 봅니다.
+
+1Password는 사고 뒤 회사 PC가 외부에서 들어오는 원격 접속을 받지 못하게 막았습니다.
 
 ## 배포 태그와 배포 권한을 따로 관리합니다
 

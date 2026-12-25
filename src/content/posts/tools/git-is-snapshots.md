@@ -27,11 +27,12 @@ sources:
 
 Git을 설치한 내 PC의 Bash에서 빈 연습용 저장소를 만듭니다. 예시는 Git 2.98 기준입니다. Git 2.44 미만이면 `--ref-format` 옵션을 뺍니다. 이후 명령도 같은 터미널에서 차례로 실행합니다.
 
-```console
-$ work=$(mktemp -d) || exit 1
-$ cd "$work" || exit 1
-$ git init -q -b main --ref-format=files --object-format=sha1 || exit 1
+```bash
+work=$(mktemp -d) && cd "$work" &&
+  git init -q -b main --ref-format=files --object-format=sha1 && pwd
 ```
+
+마지막에 새 폴더의 경로가 나오지 않았다면 어느 단계가 실패한 것이므로 여기서 멈춥니다.
 
 커밋에는 작성자 이름과 이메일이 들어갑니다. 내 PC의 연습용 저장소에만 예시 값을 설정하고 확인합니다. 출력은 Git 매뉴얼의 형식을 따랐습니다.
 
@@ -46,11 +47,11 @@ app@example.com
 
 `git add`는 파일의 현재 내용을 다음 커밋에 넣도록 준비합니다. `git commit`은 준비한 내용을 기록합니다. 내 PC의 연습용 저장소에서 첫 메뉴를 기록합니다.
 
-```console
-$ echo tea > drink.txt
-$ echo cake > food.txt
-$ git add drink.txt food.txt
-$ git commit -qm '메뉴 작성'
+```bash
+echo tea > drink.txt
+echo cake > food.txt
+git add drink.txt food.txt
+git commit -qm '메뉴 작성'
 ```
 
 내 PC의 연습용 저장소에서 편집기로 `drink.txt`의 `tea`를 `coffee`로 바꿉니다. 마지막 줄바꿈은 남겨 둡니다. 이번에는 음료만 준비해 커밋하고 기록을 봅니다. 출력은 Git 매뉴얼 형식에 맞춘 예시입니다.
@@ -142,12 +143,11 @@ a655bf04343f99405b5ef7d7af895220922eb72c
 > [!WARNING]
 > 아래 명령은 연습용 저장소에서만 실행합니다. `--hard`는 작업 중인 파일도 덮어씁니다. 커밋하지 않은 수정 내용은 커밋 기록에서 찾을 수 없습니다.
 
-내 PC에서 연습용 폴더가 맞는지 확인합니다. `git status --short`로 변경 사항을 확인합니다. 출력이 없을 때만 `git reset --hard`를 실행해 첫 메뉴로 돌아갑니다. 출력 예시는 Git 공식 입문서 형식을 따릅니다.
+내 PC에서 연습용 폴더가 맞는지, `git status --short`로 변경 사항이 없는지 확인합니다. `연습용 폴더` 한 줄만 나왔을 때만 `git reset --hard`를 실행해 첫 메뉴로 돌아갑니다. 출력 예시는 Git 공식 입문서 형식을 따릅니다.
 
 ```console
-$ [ "$PWD" = "$work" ] || exit 1
-$ changes=$(git status --short) || exit 1
-$ [ -z "$changes" ] || exit 1
+$ [ "$PWD" = "$work" ] && echo 연습용 폴더 && git status --short
+연습용 폴더
 $ git reset --hard HEAD~1
 HEAD is now at 33410fd 메뉴 작성
 $ git log --oneline --no-decorate

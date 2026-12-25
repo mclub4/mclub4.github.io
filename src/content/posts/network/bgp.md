@@ -4,14 +4,14 @@ description: "페이스북의 DNS 서버가 멀쩡히 돌고 있는데도 전 �
 category: network
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "인터넷을 이루는 망들은 BGP로 경로를 주고받고, 같은 대역으로 가는 경로가 여럿이면 각자 정책에 따라 고릅니다."
   - "목적지 주소가 경로표의 여러 대역에 속하면 라우터는 그중 가장 좁은 대역의 경로를 씁니다."
   - "목적지까지 가는 마지막 경로마저 사라지면 서버가 계속 돌아가도 바깥에서는 닿을 수 없습니다."
 tags: [BGP, AS_PATH, 프리픽스, 경로 선택, DNS]
 needs: [subnet-cidr]
-next: [dns-ttl, k8s-2027-stack, bgp-session-auth]
+next: [ecmp-hash, bgp-session-auth, dns-ttl, k8s-2027-stack]
 sources:
   - { t: "Cloudflare가 밖에서 본 페이스북 장애", u: "https://blog.cloudflare.com/october-2021-facebook-outage/" }
   - { t: "Meta가 밝힌 10월 4일 장애 원인", u: "https://engineering.fb.com/2021/10/05/networking-traffic/outage-details/" }
@@ -71,7 +71,7 @@ foot: 화살표는 광고가 오는 방향입니다. 망 D로 보낼 데이터�
 
 그림에서 각 망은 광고를 이웃 망으로 넘길 때 자기 AS 번호를 맨 앞에 붙입니다. 이 번호 목록이 `AS_PATH`입니다. 번호 대신 그림의 글자로 적으면 위쪽에서 받은 경로는 `A D`, 아래쪽은 `B C D`입니다.
 
-우리 망에서 B를 우선해서 쓰기로 정했다면 아래쪽을 고릅니다. 두 경로의 우선순위가 같고 다른 조건도 같으면 `AS_PATH`가 짧은 `A D`를 고릅니다. 이쪽이 실제로 더 빠른지는 `AS_PATH`만 봐서는 모릅니다.
+우리 망에서 B를 우선해서 쓰기로 정했다면 아래쪽을 고릅니다. 이 우선순위가 `LOCAL_PREF` 값입니다. [FRR의 경로 선택](https://docs.frrouting.org/en/latest/bgp.html#route-selection)은 weight와 `LOCAL_PREF`를 먼저 비교하고, 이 값들이 같을 때 `AS_PATH`가 짧은 `A D`를 고릅니다. 이쪽이 실제로 더 빠른지는 `AS_PATH`만 봐서는 모릅니다.
 
 ## 라우터가 고른 경로는 어디서 볼까
 

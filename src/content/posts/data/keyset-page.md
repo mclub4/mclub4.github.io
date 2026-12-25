@@ -4,7 +4,7 @@ description: "PostgreSQL에서 오래된 주문 두 건을 찾을 때 인덱스�
 category: data
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "PostgreSQL은 인덱스 순서대로 읽어도 `OFFSET`만큼 앞의 행을 하나씩 세고 건너뛰므로 뒤쪽 페이지일수록 일이 늘어납니다."
   - "다음 페이지를 찾을 때 마지막 주문의 생성 시각만 쓰면 같은 시각에 들어온 다른 주문을 놓칠 수 있습니다."
@@ -92,7 +92,7 @@ SELECT created_at, id FROM page_orders
 ORDER BY created_at DESC, id DESC LIMIT 2 OFFSET 10002;
 ```
 
-다음은 PostgreSQL이 `by_time` 인덱스를 순서대로 읽는 실행 계획을 선택한 예입니다. 출력은 PostgreSQL 19 [실행 계획의 형식](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/commands/explain.c#L1850-L1858)을 따랐습니다.
+다음은 PostgreSQL이 `by_time` 인덱스를 순서대로 읽는 실행 계획을 선택한 예상 결과입니다. 출력은 PostgreSQL 19 [실행 계획의 형식](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/commands/explain.c#L1850-L1858)을 따랐습니다. 서버 설정에 따라 `Sort`와 `Seq Scan`으로 된 계획이 나올 수도 있습니다. 그래도 `Limit`이 아래 단계에서 10,004행을 받는 점은 같습니다. `ANALYZE`를 붙였으므로 `...` 자리에는 인덱스만으로 답하지 못해 표를 직접 확인한 횟수인 `Heap Fetches` 줄도 나옵니다.
 
 ```text
 Limit (actual rows=2.00 loops=1)

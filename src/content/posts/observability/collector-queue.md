@@ -4,7 +4,7 @@ description: "로그 세 건을 한 번에 보내고 OpenTelemetry Collector의 
 category: observability
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "앱이 수집기에서 받은 성공 응답만으로는 저장소에 로그가 도착했는지 알 수 없습니다."
   - "Collector의 전송 큐에 넣지 못한 로그와 재시도 끝에 전송을 포기한 로그는 서로 다른 지표에 잡힙니다."
@@ -26,14 +26,7 @@ sources:
 
 앱에 답한 쪽은 로그를 모아 저장소로 보내는 수집기입니다. 여기서는 OpenTelemetry Collector를 씁니다. 앱은 로그를 주고받는 규약인 OTLP에 맞춰 수집기에 HTTP 요청을 보냅니다. 이때 [성공 응답이 보장하는 범위](https://opentelemetry.io/docs/specs/otlp/)는 앱에서 수집기까지입니다.
 
-아래 실습에서 세 건을 보낸 뒤 수집기 자체에 남는 오류부터 봅니다. 내 PC의 Bash에서 수집기 로그를 읽습니다. `$relay`에는 수집기 컨테이너 ID가 들어 있습니다. 출력은 [전송 큐 소스](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.167.0/exporter/exporterhelper/internal/queue/queue.go#L38-L42)에 나오는 오류 문구입니다.
-
-```console
-$ docker logs "$relay" 2>&1 | grep -o 'sending queue is full' | head -n 1
-sending queue is full
-```
-
-저장소로 보낼 로그를 잠시 담아 두는 전송 큐가 꽉 찼다는 뜻입니다. 그런데 로그는 이 큐에 들어가기 전에도 수집기 안에 잠깐 머뭅니다.
+아래 실습에서 세 건을 보내면 수집기 자체의 로그에 `sending queue is full`이 남습니다. 저장소로 보낼 로그를 잠시 담아 두는 전송 큐가 꽉 찼다는 뜻입니다. 그런데 로그는 이 큐에 들어가기 전에도 수집기 안에 잠깐 머뭅니다.
 
 수집기에서 앱의 요청을 받는 부분을 리시버(receiver)라고 합니다. 리시버는 로그를 가공하는 프로세서(processor)에 세 건을 넘깁니다. 여기서 쓰는 `batch` 프로세서는 로그를 메모리에 모아 묶음으로 만듭니다. 이 묶음을 받아 저장소로 보내는 부분이 익스포터(exporter)입니다.
 
@@ -44,16 +37,15 @@ sending queue is full
 저장소 역할을 할 두 번째 수집기를 나중에 띄워서 받는 쪽이 멈춘 상황을 만듭니다. 두 컨테이너 모두 [Collector Contrib v0.167.0](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0)을 씁니다.
 
 > [!NOTE]
-> [v0.167.0부터](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.167.0/CHANGELOG.md#L26-L29) 기존 `batch` 프로세서는 지원 중단(deprecated) 상태입니다. 이 프로세서를 쓰면 수집기가 시작할 때 설정을 바꾸라는 경고가 뜹니다. 여기서는 큐에 넣기 전에 로그를 묶던 구성에서 생기는 문제를 재현합니다.
+> `batch` 프로세서는 [v0.167.0부터](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.167.0/CHANGELOG.md#L26-L29) 지원 중단(deprecated)이라 시작할 때 경고가 뜹니다. 여기서는 이 프로세서로 큐에 넣기 전에 묶던 구성의 문제를 재현합니다.
 
 Docker와 `curl`, `jq`가 있는 내 리눅스 PC에서 새 Bash를 엽니다. 빈 작업 폴더를 만들고 이후 명령도 이 셸에서 실행합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
-내 PC의 작업 폴더에 다음 설정을 `relay.yaml`로 저장합니다. 앱에서 오는 로그는 4318번 포트로 받습니다. 8888번 포트에서는 수집기 자체의 지표를 읽습니다. 익스포터 이름은 [v0.144.0부터](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.167.0/CHANGELOG.md#L1038-L1040) `otlphttp`에서 `otlp_http`로 바뀌었습니다.
+내 PC의 작업 폴더에 다음 설정을 `relay.yaml`로 저장합니다. 앱에서 오는 로그는 4318번 포트로 받습니다. 8888번 포트에서는 수집기 자체의 지표를 읽습니다. 익스포터 이름 `otlp_http`는 [v0.144.0부터](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.167.0/CHANGELOG.md#L1038-L1040) 씁니다.
 
 ```yaml
 receivers:
@@ -100,20 +92,20 @@ service:
 
 큐의 단위는 `requests`입니다. 여기서 요청 한 건은 **익스포터가 받은 한 묶음**입니다. 앱이 HTTP 요청 한 번에 로그 세 건을 보내면 프로세서가 두 건과 한 건으로 나눕니다. 두 묶음에 한 칸씩 필요한데 `queue_size`는 1로 정했습니다.
 
-같은 `requests` 단위라도 [익스포터에서만 로그를 묶는 구성](https://opentelemetry.io/blog/2026/collector-batching-migration/#queue-capacity-after-migration)에서는 순서가 달라집니다. 먼저 큐에 넣고 나중에 묶습니다. 앱이 보낸 세 건이 한 요청으로 익스포터에 도착하면 큐 한 칸에 다 들어갑니다.
+[익스포터에서만 로그를 묶는 구성](https://opentelemetry.io/blog/2026/collector-batching-migration/#queue-capacity-after-migration)은 먼저 큐에 넣고 나중에 묶으므로, 한 요청으로 온 세 건이 큐 한 칸에 다 들어갑니다.
 
 내 PC의 작업 폴더에서 첫 수집기를 띄웁니다. 설정 파일의 내용을 [환경 변수](https://opentelemetry.io/docs/collector/configuration/) `CONF`에 담아 건넵니다. Docker가 내 PC에서 고른 빈 포트 두 개를 `docker port`로 확인합니다.
 
 ```bash
 image=otel/opentelemetry-collector-contrib:0.167.0
 relay=$(docker run -d --rm -p 127.0.0.1::4318 -p 127.0.0.1::8888 \
-  -e "CONF=$(cat relay.yaml)" "$image" --config=env:CONF) || exit 1
-input=$(docker port "$relay" 4318/tcp) || exit 1
-metrics=$(docker port "$relay" 8888/tcp) || exit 1
+  -e "CONF=$(cat relay.yaml)" "$image" --config=env:CONF) &&
+input=$(docker port "$relay" 4318/tcp) &&
+metrics=$(docker port "$relay" 8888/tcp) &&
 curl -fsS --retry 5 --retry-connrefused "http://$metrics/metrics" -o /dev/null
 ```
 
-마지막 명령으로 지표를 읽을 수 있으면 내 PC의 같은 셸에서 함수를 두 개 만듭니다. `send_logs`는 인수마다 로그를 한 건씩 만들어 [OTLP의 JSON 형식](https://github.com/open-telemetry/opentelemetry-proto/blob/v1.9.0/examples/logs.json)으로 보냅니다. `queue_stats`는 지표의 이름과 값만 남깁니다. 실습에서는 익스포터가 하나라서 라벨은 뺐습니다. 누적 건수가 0인 줄도 뺍니다.
+마지막 명령으로 지표를 읽을 수 있으면 내 PC의 같은 셸에서 함수를 두 개 만듭니다. `send_logs`는 인수마다 로그를 한 건씩 만들어 [OTLP의 JSON 형식](https://github.com/open-telemetry/opentelemetry-proto/blob/v1.12.0/examples/logs.json)으로 보냅니다. `queue_stats`는 지표의 이름과 값만 남깁니다. 실습에서는 익스포터가 하나라서 라벨은 뺐습니다. 누적 건수가 0인 줄도 뺍니다.
 
 ```bash
 send_logs() {
@@ -175,7 +167,12 @@ foot: "이 예에서는 `block_on_overflow: false`라 자리가 날 때까지 �
 
 익스포터가 이미 A와 B를 꺼내 갔는데도 왜 빈칸이 없을까요? [v0.120.0부터](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.167.0/CHANGELOG.md#L1841-L1842) 큐 크기를 계산할 때 전송 중인 요청도 셉니다. [메모리 큐](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.167.0/exporter/exporterhelper/internal/queue/memory_queue.go#L190-L206)에서는 요청 처리가 끝나야 자리가 납니다.
 
-1초 뒤 프로세서가 C를 넘길 때도 큐는 꽉 차 있습니다. 익스포터가 C를 거절해서 `enqueue_failed_log_records`가 1입니다. **큐에 들어가지 못한 C는 재시도 대상에도 들지 않습니다.** 내 PC의 같은 셸에서 맨 처음의 `docker logs` 명령으로 이때 남은 오류를 확인합니다.
+1초 뒤 프로세서가 C를 넘길 때도 큐는 꽉 차 있습니다. 익스포터가 C를 거절해서 `enqueue_failed_log_records`가 1입니다. **큐에 들어가지 못한 C는 재시도 대상에도 들지 않습니다.** 내 PC의 같은 셸에서 수집기 로그를 읽어 이때 남은 오류를 확인합니다. 출력은 [전송 큐 소스](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.167.0/exporter/exporterhelper/internal/queue/queue.go#L38-L42)에 나오는 오류 문구입니다.
+
+```console
+$ docker logs "$relay" 2>&1 | grep -o 'sending queue is full' | head -n 1
+sending queue is full
+```
 
 ## 큐가 비었는데도 도착하지 않은 두 건
 

@@ -4,12 +4,12 @@ description: "새 서버에 IP가 생긴 뒤에도 SSH로 접속하기까지 시
 category: linux
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "OpenStack은 가상 머신을 띄울 호스트를 고르고, 이 예에서는 부팅 전에 새 포트에 고정 IP를 배정합니다."
   - "QEMU와 KVM을 쓰는 호스트에서는 가상 머신 한 대가 QEMU 프로세스 하나로 보입니다."
   - "IP가 보이고 상태가 `ACTIVE`여도 게스트는 아직 DHCP로 주소를 받거나 SSH 서비스를 시작하는 중일 수 있습니다."
-tags: [OpenStack, 가상 머신, QEMU, KVM, cloud-init, virtio]
+tags: [OpenStack, 가상 머신, QEMU, KVM, cloud-init, VM exit]
 needs: []
 next: [hypervisor-attack, container-is-a-process, iommu-sriov]
 sources:
@@ -72,45 +72,11 @@ msgs:
 
 화면에 뜬 주소는 Nova가 Neutron에서 받아 둔 값입니다. 게스트가 그 주소로 아직 한 번도 통신한 적이 없어도 화면에 표시할 수 있습니다.
 
-## 디스크를 통째로 복사하면 오래 걸리지 않을까
+## 호스트가 QEMU를 띄우고 vCPU를 돌립니다
 
-버튼을 누르기 전에 고른 리눅스 이미지는 운영체제를 미리 설치해 둔 디스크 원본입니다. 호스트에 부팅 디스크를 만들 때는 이미지 보관 서비스인 Glance에서 원본을 내려받습니다. 같은 이미지가 호스트에 남아 있으면 다시 받을 필요가 없습니다.
+`nova-compute`는 vCPU 수와 메모리 크기, 연결할 디스크와 랜카드를 XML 형식으로 적습니다. 가상 머신을 관리하는 도구인 libvirt에 이 설정을 넘기면 libvirt가 QEMU를 실행합니다. 처음에 `ps`로 본 스레드가 이때 생깁니다. 부팅 디스크는 이미지 보관 서비스 Glance의 원본이나, Cinder가 관리하는 볼륨(가상 머신에 붙였다 뗄 수 있는 디스크)으로 만듭니다.
 
-같은 호스트에 서버를 한 대 더 만들 때는 복사할 분량도 줄일 수 있습니다. 두 서버의 디스크 파일을 qcow2 형식으로 만들고 같은 원본을 참조하게 합니다. 각 서버는 데이터를 쓸 때 바뀐 부분을 자기 파일에 따로 저장합니다. 이 방식을 copy-on-write라고 합니다.
-
-```compare
-title: 같은 원본으로 만든 두 서버가 같은 위치를 읽으면
-desc: 원본에는 A가 들어 있습니다. 한쪽 서버에서만 그 자리에 B를 썼습니다.
-panels:
-  - t: B를 쓴 서버
-    tone: blue
-    steps:
-      - 전용 디스크 파일 | 이 위치에 B가 있습니다
-      - 읽은 값은 B | 여기서 읽기가 끝납니다
-  - t: 그대로 둔 서버
-    tone: gray
-    steps:
-      - 전용 디스크 파일 | 이 위치에 쓴 적이 없습니다
-      - 공통 원본 | 같은 위치로 찾아갑니다
-      - 읽은 값은 A | 처음 값이 그대로 보입니다
-```
-
-이렇게 만들면 새 서버는 원본을 통째로 복사할 때까지 기다릴 필요가 없습니다.
-
-부팅 디스크로 Cinder가 관리하는 볼륨을 고를 수도 있습니다. 볼륨은 가상 머신에 연결했다가 떼어 낼 수 있는 디스크입니다. 이미 부팅 가능한 볼륨이 있으면 그대로 연결합니다. 새로 만들 때는 Glance 이미지나 부팅 볼륨의 스냅샷을 쓸 수 있습니다. 스냅샷은 특정 시점의 볼륨 상태를 저장한 것입니다.
-
-## 실제 CPU가 게스트 코드를 실행합니다
-
-`nova-compute`는 vCPU 수와 메모리 크기, 연결할 디스크와 랜카드를 XML 형식으로 적습니다. 가상 머신을 관리하는 도구인 libvirt에 이 설정을 넘기면 libvirt가 QEMU를 실행합니다. 처음에 `ps`로 본 스레드가 이때 생깁니다.
-
-게스트의 덧셈 명령은 실제 CPU가 바로 실행합니다. 게스트 코드를 CPU에서 실행해 주는 리눅스 커널의 기능이 KVM입니다. QEMU의 vCPU 스레드는 `KVM_RUN`을 호출해 KVM에 실행을 맡깁니다. KVM은 인텔 CPU에서는 VMX, AMD CPU에서는 SVM이라는 가상화 기능을 씁니다.
-
-그런데 게스트가 `CPUID` 명령으로 CPU에 어떤 기능이 있는지 물으면 어떻게 될까요? 실제 CPU가 지원해도 가상 머신 설정에서 빼 둔 기능이 있을 수 있습니다. 이때 CPU는 게스트 코드 실행을 잠시 멈추고 호스트로 제어를 넘깁니다. 이 동작을 **VM exit**라고 합니다.
-
-VM exit가 일어날 때마다 QEMU까지 돌아갈 필요는 없습니다. KVM은 `CPUID`에 직접 답하고 게스트 실행을 이어 갑니다. 가상 장치의 입출력을 QEMU가 처리해야 할 때는 `KVM_RUN`이 끝납니다. QEMU는 입출력을 처리한 뒤 다시 `KVM_RUN`을 호출합니다.
-
-가상 디스크와 랜카드에 쓰는 규격 중 하나가 virtio입니다. virtio를 쓰면 게스트와 호스트가 메모리에 있는 요청 목록을 함께 봅니다. 디스크를 읽을 때 게스트는 읽을 위치와 결과를 담을 메모리 주소를 목록에 적습니다. 호스트 쪽에서 그곳에 데이터를 채우고 읽기가 끝났다고 알립니다.
-
+게스트 코드는 실제 CPU가 바로 실행합니다. QEMU의 vCPU 스레드가 `KVM_RUN`을 호출하면 리눅스 커널의 KVM이 인텔 VMX나 AMD SVM 기능으로 게스트를 돌립니다. 인텔 VMX에서는 게스트가 `CPUID`로 CPU 기능을 물을 때마다 CPU가 게스트 실행을 멈추고 KVM으로 제어를 넘깁니다. 이 동작을 **VM exit**라고 합니다. KVM은 [가상 머신 설정에 맞춘 값](https://github.com/torvalds/linux/blob/v6.12/arch/x86/kvm/vmx/vmx.c#L6110-L6118)을 돌려주고 게스트 실행을 이어 갑니다. 가상 장치의 입출력처럼 QEMU가 처리할 일이 생기면 `KVM_RUN`이 끝나고, QEMU가 그 일을 마친 뒤 다시 호출합니다.
 ## 게스트는 언제 그 IP를 쓸 수 있을까
 
 Nova가 가상 머신의 실행을 확인하면 관리 화면에 `ACTIVE`가 뜹니다. 이때 게스트는 아직 부팅 중일 수 있습니다.
@@ -165,7 +131,7 @@ $ openstack floating ip list -c 'Floating IP Address' -c 'Fixed IP Address'
 
 여러 네트워크에 같은 고정 IP가 있으면 내 PC에서 두 목록을 다시 조회합니다. 둘째 명령에 `-c ID`를, 셋째 명령에 `-c Port`를 더해 포트 ID까지 같은 줄을 찾습니다.
 
-내 PC에서 SSH로 접속할 때는 오류에 따라 먼저 확인할 곳이 다릅니다. 오류 문구는 [Google Cloud의 SSH 문제 해결 문서](https://docs.cloud.google.com/compute/docs/troubleshooting/troubleshooting-ssh-errors)에서 가져왔습니다.
+내 PC에서 SSH로 접속할 때는 오류에 따라 먼저 확인할 곳이 다릅니다. 오류 문구는 OpenSSH 10.6p2 소스의 [연결 실패](https://github.com/openssh/openssh-portable/blob/V_10_6_P2/sshconnect.c#L554)와 [인증 실패](https://github.com/openssh/openssh-portable/blob/V_10_6_P2/sshconnect2.c#L543) 메시지에서 가져왔습니다. 앞의 두 줄은 운영체제의 오류 설명이 `ssh: connect to host ... port 22:` 뒤에 붙은 것입니다.
 
 | 오류 문구 | 먼저 확인할 곳 |
 | --- | --- |

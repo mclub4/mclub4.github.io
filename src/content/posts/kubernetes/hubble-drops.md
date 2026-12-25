@@ -4,14 +4,14 @@ description: "Hubble에서 TCP 연결 요청이 버려진 기록을 찾고, 어�
 category: kubernetes
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "파드 사이의 TCP 연결이 시간 초과로 끝나면 Hubble의 `DROPPED` 기록에서 연결 요청(`SYN`)을 찾습니다."
   - "`Policy denied`로 버린 SYN이 `egress`에 나오면 보낸 파드의 송신 정책을, `ingress`에 나오면 받는 파드의 수신 정책을 봅니다."
   - "정책을 고친 뒤에는 같은 요청을 다시 보내고, 서버 쪽의 `FORWARDED` 기록과 요청한 앱이 받은 응답을 함께 확인합니다."
 tags: [Hubble, Cilium, timeout, DROPPED, 네트워크 정책]
 needs: [cilium-identity, refused-vs-timeout]
-next: [coredns-ndots]
+next: [coredns-ndots, policy-match]
 sources:
   - { t: "Cilium 1.20 공식 실습, Hubble로 착륙 요청 추적하기", u: "https://docs.cilium.io/en/v1.20/observability/hubble/hubble-cli/" }
   - { t: "Cilium 1.20 공식 실습, 데모 앱과 HTTP 수신 정책", u: "https://docs.cilium.io/en/v1.20/gettingstarted/demo/" }
@@ -40,7 +40,7 @@ May  4 13:23:47.852: default/xwing:42818 <> default/deathstar-c74d84667-cx5kp:80
 ...
 ```
 
-맨 끝의 **`SYN`**부터 봅니다. TCP 연결을 열려고 보낸 첫 패킷입니다. 왼쪽은 이 패킷을 보낸 `xwing` 파드입니다. 오른쪽은 목적지인 `deathstar` 파드의 80번 포트입니다. 둘 다 `default` 네임스페이스에 있습니다.
+맨 끝의 **`SYN`**부터 봅니다. TCP 연결을 열려고 보낸 첫 패킷입니다. 가운데 `<>`는 Hubble이 요청과 응답을 구분하지 못했다는 표시입니다. 왼쪽은 이 패킷을 보낸 `xwing` 파드입니다. 오른쪽은 목적지인 `deathstar` 파드의 80번 포트입니다. 둘 다 `default` 네임스페이스에 있습니다.
 
 `DROPPED`는 패킷을 버렸다는 뜻입니다. 이유는 바로 앞에 나옵니다. `Policy denied`라면 네트워크 정책에 막혔습니다. 연결을 맺기도 전에 막혔으니 웹 서버에는 기록할 HTTP 요청이 없습니다.
 
@@ -59,25 +59,31 @@ kubectl config current-context
 hubble status
 ```
 
-같은 터미널에서 [공식 데모](https://docs.cilium.io/en/v1.20/gettingstarted/demo/)의 앱과 HTTP 정책을 만듭니다. 마지막 명령의 `READY` 열에서 데모 파드가 모두 준비됐는지 확인합니다.
+같은 터미널에서 [공식 데모](https://docs.cilium.io/en/v1.20/gettingstarted/demo/)의 앱과 HTTP 정책을 만듭니다. 같은 이름의 자원이 이미 있으면 거기서 멈춥니다. 마지막 명령의 `READY` 열에서 데모 파드가 모두 준비됐는지 확인합니다.
 
 ```bash
 base=https://raw.githubusercontent.com/cilium/cilium/v1.20.6/examples/minikube
-kubectl -n default create -f "$base/http-sw-app.yaml"
-kubectl -n default create -f "$base/sw_l3_l4_l7_policy.yaml"
-kubectl -n default get pods
+(
+  set -e
+  kubectl -n default create -f "$base/http-sw-app.yaml"
+  kubectl -n default create -f "$base/sw_l3_l4_l7_policy.yaml"
+  kubectl -n default get pods
+)
 ```
 
-내 PC의 둘째 터미널에서 `kubectl exec`로 `xwing` 안의 `curl`을 실행합니다. 같은 네임스페이스라 서버 이름은 `deathstar`로 줄였습니다. 시간 초과로 끝난 아래 출력은 공식 실습에서 가져왔습니다.
+내 PC의 둘째 터미널에서 `kubectl exec`로 `xwing` 안의 `curl`을 실행합니다. 같은 네임스페이스라 서버 이름은 `deathstar`로 줄였습니다. `--connect-timeout 5`로 연결을 5초만 기다립니다. 시간 초과로 끝난 아래 출력은 [Hubble 공식 실습](https://docs.cilium.io/en/v1.20/observability/hubble/hubble-cli/)에서 가져왔고, 명령에는 이 옵션을 더했습니다.
 
 ```console
-$ kubectl -n default exec xwing -- curl -s -XPOST deathstar/v1/request-landing
+$ kubectl -n default exec xwing -- \
+    curl -s --connect-timeout 5 -XPOST deathstar/v1/request-landing
 command terminated with exit code 28
 ```
 
+[28](https://curl.se/docs/manpage.html#EXIT)은 curl이 정한 시간 안에 끝내지 못했다는 종료 코드입니다.
+
 ## 어느 파드의 정책을 볼까요?
 
-첫 출력의 `<>`는 Hubble이 요청과 응답을 구분하지 못했다는 표시입니다. 이 기호로는 어느 쪽에서 버렸는지 알 수 없습니다.
+첫 출력의 `<>`로는 어느 쪽에서 버렸는지 알 수 없습니다.
 
 내 PC의 둘째 터미널에서 최근 10분 동안 `xwing`이 보낸 패킷 중 버려진 기록을 변수에 담습니다. 이렇게 하면 두 방향을 조회하는 사이에 시간 범위가 달라지지 않습니다.
 
@@ -95,7 +101,7 @@ May  4 13:23:47.852: default/xwing:42818 <> default/deathstar-c74d84667-cx5kp:80
 ...
 ```
 
-`13:23:47.852`에 42818번에서 80번으로 보낸 SYN은 `ingress`에만 나옵니다. **이 SYN을 버린 곳은 받는 쪽인 `deathstar`입니다.** 직접 보낸 요청은 그때 찍힌 시각과 양쪽 파드 이름, 포트로 대조합니다. 새 연결에서는 출발지 포트가 달라질 수 있습니다.
+첫 명령은 아무 줄도 출력하지 않습니다. `13:23:47.852`에 42818번에서 80번으로 보낸 SYN은 `ingress`에만 나옵니다. **이 SYN을 버린 곳은 받는 쪽인 `deathstar`입니다.** 직접 보낸 요청은 그때 찍힌 시각과 양쪽 파드 이름, 포트로 대조합니다. 새 연결에서는 출발지 포트가 달라질 수 있습니다.
 
 ```compare
 title: xwing이 보낸 SYN이 막힐 수 있는 두 곳
@@ -161,7 +167,8 @@ hubble observe --from-pod default/xwing --to-pod default/deathstar \
 내 PC의 셋째 터미널에서 같은 요청을 다시 보냅니다. 성공 응답은 공식 데모에서 정책을 적용하기 전에 `xwing`이 받은 예입니다.
 
 ```console
-$ kubectl -n default exec xwing -- curl -s -XPOST deathstar/v1/request-landing
+$ kubectl -n default exec xwing -- \
+    curl -s --connect-timeout 5 -XPOST deathstar/v1/request-landing
 Ship landed
 ```
 
@@ -169,3 +176,10 @@ Ship landed
 
 > [!WARNING]
 > Hubble은 노드마다 최근 기록을 [링 버퍼](https://docs.cilium.io/en/v1.20/internals/hubble/)에 둡니다. 자리가 차면 가장 오래된 기록부터 덮어씁니다. `--since 10m`을 붙여도 이미 덮어쓴 기록은 나오지 않습니다.
+
+확인이 끝나면 둘째 터미널의 `--follow`를 `Ctrl+C`로 멈춥니다. 같은 터미널에서 실습 클러스터인지 다시 확인한 뒤 데모 정책과 앱을 지웁니다.
+
+```bash
+kubectl -n default delete -f "$base/sw_l3_l4_l7_policy.yaml"
+kubectl -n default delete -f "$base/http-sw-app.yaml"
+```

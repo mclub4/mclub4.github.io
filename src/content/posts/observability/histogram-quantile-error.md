@@ -4,7 +4,7 @@ description: "응답 시간은 그대로 두고 히스토그램의 버킷 경계
 category: observability
 level: 3
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "클래식 히스토그램에서 `histogram_quantile`은 응답 시간이 두 버킷 경계 사이에 고르게 퍼졌다고 봅니다."
   - "95건이 100ms, 5건이 320ms일 때 250ms와 500ms가 이웃한 경계라면 p99 추정값은 450ms입니다."
@@ -26,7 +26,7 @@ sources:
 
 95건은 100ms, 나머지 5건은 320ms가 걸렸습니다. 응답 시간을 짧은 순으로 정렬하면 96번째부터 100번째까지가 모두 320ms입니다.
 
-파이썬 3이 설치된 내 PC에서 터미널을 엽니다. 99번째 값과 최댓값을 차례로 구합니다. 아래는 계산 결과를 [파이썬 공식 문서](https://docs.python.org/3.15/library/functions.html#print)에 나온 `print()` 출력 형식에 맞춰 쓴 예입니다.
+파이썬 3이 설치된 내 PC에서 터미널을 엽니다. 99번째 값과 최댓값을 차례로 구합니다. 아래 출력은 계산 결과입니다.
 
 ```console
 $ python3 -c 'a = [100]*95 + [320]*5; print(sorted(a)[98], max(a))'
@@ -66,7 +66,7 @@ rows:
     bars: [{ from: 250, to: 450, t: 450ms, tone: orange }]
 ```
 
-구간의 시작은 250ms입니다. 여기에 구간 너비 250ms의 5분의 4인 200ms를 더합니다. 내 PC의 터미널에서 `awk`로 계산합니다. 출력은 [awk 매뉴얼](https://man7.org/linux/man-pages/man1/awk.1p.html)의 `print` 형식을 따른 예입니다.
+구간의 시작은 250ms입니다. 여기에 구간 너비 250ms의 5분의 4인 200ms를 더합니다. 내 PC의 터미널에서 `awk`로 계산합니다.
 
 ```console
 $ awk 'BEGIN {print 250 + (500-250) * (99-95)/(100-95)}'
@@ -78,8 +78,7 @@ $ awk 'BEGIN {print 250 + (500-250) * (99-95)/(100-95)}'
 [프로메테우스 3.17.0 배포 파일](https://github.com/prometheus/prometheus/releases/tag/v3.17.0)을 내 PC에 내려받아 압축을 풉니다. 검사 도구인 `promtool`이 든 폴더를 `PATH`에 추가합니다. 내 PC의 터미널에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 아래 내용을 `p99.yml`로 저장합니다. [공식 문서의 쿼리 검사 형식](https://prometheus.io/docs/prometheus/3.17/configuration/unit_testing_rules/)에 따라 표의 왼쪽 두 열에 있는 값을 `input_series`에 넣습니다. `exp_samples`에는 예상 결과를 적습니다. 상한의 단위가 초라서 450ms는 `0.45`입니다.
@@ -149,7 +148,7 @@ sum(rate(request_seconds_count{job="web"}[5m]))
 
 **두 경계 사이에서는 구간 너비가 보간 오차의 상한입니다.** 마지막 줄에서는 실제 p99와 추정값이 모두 폭 50ms인 구간에 있습니다. 5건이 이 구간 어디에 몰려 있어도 둘의 차이는 50ms를 넘지 않습니다.
 
-Go용 프로메테우스 라이브러리의 [서머리](/posts/metric-types/)에서는 허용 오차를 순위로 정합니다. 100건 중 99번째 응답이 320ms이고 마지막 응답이 5초라면 한 자리 차이로도 시간이 크게 벌어집니다.
+Go용 프로메테우스 라이브러리의 [서머리](/posts/metric-types/)는 오차를 시간이 아니라 순위로 정합니다. 100건 중 99번째 응답이 320ms이고 마지막 응답이 5초인 경우를 봅니다. 99번째 대신 100번째 값을 고르는 오차만으로 답이 5초가 될 수 있습니다.
 
 > [!WARNING]
 > 처음 표에서 1초 다음은 `+Inf`입니다. 99번째 응답이 1초를 넘으면 `histogram_quantile`은 마지막 유한한 경계값인 1초를 돌려줍니다. 느린 5건이 모두 2초여도 5초여도 그래프는 1초입니다. 이때는 `+Inf` 버킷의 증가분에서 같은 기간의 1초 버킷 증가분을 뺍니다. 그 차이가 1초를 넘긴 건수입니다.
@@ -160,11 +159,13 @@ Go용 프로메테우스 라이브러리의 [서머리](/posts/metric-types/)에
 
 네이티브 히스토그램은 여러 버킷을 한 시계열에 담습니다. 표준 지수 방식에서는 이웃한 두 경계의 비율이 일정합니다. 예를 들어 경계가 2배씩 커지면 250ms 다음은 500ms, 그다음은 1초입니다.
 
+프로메테우스 3.17은 수집 설정의 [`scrape_native_histograms`](https://prometheus.io/docs/prometheus/3.17/configuration/configuration/)가 기본값 `false`라서, 해당 job에 `scrape_native_histograms: true`를 넣어야 네이티브 히스토그램을 저장합니다. 앱도 클라이언트 라이브러리에서 네이티브 히스토그램을 켜서 내보내야 합니다. Go용 [client_golang v1.25.0](https://github.com/prometheus/client_golang/blob/v1.25.0/prometheus/histogram.go#L411-L439)이라면 `HistogramOpts`의 `NativeHistogramBucketFactor`를 1.1로 두면 2배 구간마다 버킷이 8개입니다.
+
 이번에는 해상도를 높여 250ms와 500ms 사이를 여덟 구간으로 나눠 봅니다. 250ms에서 출발해 같은 비율로 여덟 번 늘리면 500ms가 됩니다. 두 번 늘리면 약 297.3ms, 세 번 늘리면 약 324.2ms입니다. 처음에 320ms가 걸린 5건은 모두 이 좁은 구간에 들어갑니다.
 
 [프로메테우스 3.0부터](https://github.com/prometheus/prometheus/releases/tag/v3.0.0) 표준 지수 방식의 양수 버킷에서는 지수 보간을 씁니다. 구간 안에서도 같은 비율로 시간을 늘려 가며 5분의 4 지점을 찾습니다. 아래 식에서 `i`는 250ms부터 몇 구간을 지났는지를 뜻합니다. 두 구간을 지나 세 번째 구간의 5분의 4만큼 더 가면 `i`는 2.8입니다.
 
-내 PC의 터미널에서 두 경계와 그 사이의 p99를 계산합니다. 출력은 파이썬 공식 문서의 `round()`와 `print()` 형식을 따른 예입니다.
+내 PC의 터미널에서 두 경계와 그 사이의 p99를 계산합니다.
 
 ```console
 $ python3 -c 'print([round(250 * 2**(i/8), 1) for i in (2, 2.8, 3)])'

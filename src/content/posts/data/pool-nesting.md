@@ -4,7 +4,7 @@ description: "주문 두 건이 각각 DB 연결 하나를 잡고도 기다리�
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "주문과 이력이 같은 JDBC 풀을 쓸 때 Spring의 `REQUIRES_NEW`로 이력을 쓰면 주문에 쓰던 연결을 둔 채 하나 더 빌립니다."
   - "주문 두 건이 풀의 연결 두 개를 하나씩 차지하고 서로 반납을 기다리면 DB에서 잠금을 기다리는 쿼리가 없어도 처리가 멈춥니다."
@@ -31,8 +31,7 @@ sources:
 내 리눅스 PC의 새 Bash 셸에서 빈 작업 폴더를 만들고 예시 로그를 저장합니다. 스레드는 A와 B, 연결은 C1과 C2, 풀은 orders로 표시했습니다. 트랜잭션 이름에서는 패키지 이름을 뺐습니다. 예시는 Spring과 HikariCP 소스 코드에 나온 상세 로그(`DEBUG`) 형식에 맞췄습니다. 필요한 줄만 남기고 시각 등은 생략했습니다.
 
 ```bash
-work=$(mktemp -d /tmp/pool.XXXXXXXX) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d /tmp/pool.XXXXXXXX) && cd "$work" &&
 cat > before.log <<'EOF'
 [A] Acquired Connection [C1] for JDBC transaction
 [B] Acquired Connection [C2] for JDBC transaction
@@ -57,7 +56,7 @@ orders - Pool stats (total=2/2, idle=0/2, active=2, waiting=2)
 
 ## 주문 한 건에 왜 연결이 두 개나 필요할까
 
-앱은 주문을 저장한 뒤 주문 이력에 ‘접수’라고 한 줄 씁니다. 로그에 나온 `History.save`가 이력을 쓰는 메서드입니다. 메서드는 자바 객체에 속한 함수입니다.
+앱은 주문을 저장한 뒤 주문 이력에 ‘접수’라고 한 줄 씁니다. 로그에 나온 `History.save`가 이력을 쓰는 메서드입니다.
 
 함께 확정하거나 취소할 DB 작업의 묶음을 [트랜잭션](/posts/tx-rollback/)이라고 합니다. 자바에서 DB를 다룰 때 쓰는 인터페이스가 JDBC입니다. 여기서는 Spring Framework 7.1.1의 `DataSourceTransactionManager`가 같은 풀에서 두 작업의 JDBC 연결을 빌립니다.
 
@@ -81,6 +80,8 @@ foot: 두 요청 모두 이력 저장이 끝나야 주문을 마치고 연결을
 A가 이력을 쓰려면 B가 C2를 돌려줘야 합니다. B도 A가 C1을 돌려줘야 이력을 쓸 수 있습니다. 이렇게 서로를 기다려 어느 쪽도 진행하지 못하는 상태가 교착 상태입니다. 이력을 쓰라는 명령은 아직 DB에 도착하지도 않았습니다.
 
 HikariCP는 [`connectionTimeout`](https://github.com/brettwooldridge/HikariCP/blob/HikariCP-7.1.0/README.md?plain=1#L190-L194)으로 정한 시간 안에 연결을 빌려줄 수 없으면 오류를 냅니다. 기본 대기 시간은 30초입니다. 기다리는 시간을 늘려도 두 요청은 여전히 C1과 C2를 하나씩 쥐고 있습니다.
+
+먼저 30초를 넘긴 요청은 `orders - Connection is not available, request timed out after 30000ms ...` 예외를 받습니다([HikariPool 소스](https://github.com/brettwooldridge/HikariCP/blob/HikariCP-7.1.0/src/main/java/com/zaxxer/hikari/pool/HikariPool.java#L704-L720)). Spring은 이를 [`CannotCreateTransactionException`](https://github.com/spring-projects/spring-framework/blob/v7.1.1/spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceTransactionManager.java#L305-L309)으로 감싸 던집니다. 주문 트랜잭션도 롤백되어 그 요청의 연결이 풀로 돌아갑니다. 아직 기다리던 다른 요청은 그 연결을 받아 끝날 수 있습니다. 화면은 30초 멈췄다가 한쪽이 오류로 끝납니다.
 
 ## 같은 숫자가 찍혀도 원인은 다를 수 있습니다
 
@@ -117,7 +118,7 @@ HikariCP는 [`connectionTimeout`](https://github.com/brettwooldridge/HikariCP/bl
 내 PC의 같은 Bash 셸에서 앞서 만든 작업 폴더에 변경 후의 로그를 저장합니다. 아래는 두 주문을 마친 상황을 Spring과 HikariCP 소스의 로그 형식에 맞춰 쓴 예시입니다.
 
 ```bash
-cd "${work:?}" || exit 1
+cd "${work:?}" &&
 cat > after.log <<'EOF'
 [A] Acquired Connection [C1] for JDBC transaction
 [B] Acquired Connection [C2] for JDBC transaction
@@ -141,4 +142,4 @@ orders - Pool stats (total=2/2, idle=2/2, active=0, waiting=0)
 
 둘째 줄이 기존 트랜잭션에 참여했다는 `Participating in existing transaction`으로 바뀌었습니다. A는 C1 하나로 두 작업을 끝내고 연결을 돌려줍니다. B도 C2를 돌려줘서 `idle=2/2`입니다.
 
-오류로 주문이 취소돼도 연결은 돌아올 수 있습니다. 시험용 앱에서는 주문 두 건을 동시에 넣은 뒤 주문 내역을 열어 봅니다. 두 주문이 모두 보이고 각 주문에 ‘접수’ 이력이 한 건씩 남았는지 확인합니다.
+주문이 오류로 롤백돼도 Spring은 C1을 풀에 돌려줍니다. 시험용 앱에서는 주문 두 건을 동시에 넣은 뒤 주문 내역을 열어 봅니다. 두 주문이 모두 보이고 각 주문에 ‘접수’ 이력이 한 건씩 남았는지 확인합니다.

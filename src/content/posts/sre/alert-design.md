@@ -4,20 +4,20 @@ description: "매일 밤 울리는 CPU 알림을 걷어 내고, 주문 오류가
 category: sre
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "이미 생긴 사용자 피해를 줄이거나 임박한 장애를 막기 위해 지금 조치해야 할 때 당직자를 깨웁니다."
   - "주문이 꾸준히 들어올 때는 최근 1시간과 5분의 오류 비율을 함께 보고, 요청 중단과 지표 누락은 따로 감시합니다."
   - "낮에 해도 되는 일은 티켓으로 남기고, 원인을 찾을 때 쓸 수치는 대시보드에 둡니다."
 tags: [알림, 당직, 오류 예산, SLO, Prometheus, Alertmanager]
 needs: [slo-error-budget]
-next: [first-15-minutes, prometheus-rate]
+next: [burn-rate-alert, rule-tests, first-15-minutes, prometheus-rate]
 sources:
   - { t: "Google SRE 책 6장, 분산 시스템 모니터링", u: "https://sre.google/sre-book/monitoring-distributed-systems/" }
   - { t: "Google SRE 워크북 5장, 오류 예산 소모 속도와 알림", u: "https://sre.google/workbook/alerting-on-slos/" }
-  - { t: "Prometheus 연산자, and와 라벨 일치 조건", u: "https://prometheus.io/docs/prometheus/latest/querying/operators/#logicalset-binary-operators" }
-  - { t: "Prometheus 함수, absent와 rate, predict_linear", u: "https://prometheus.io/docs/prometheus/latest/querying/functions/" }
-  - { t: "Prometheus 알림 규칙 단위 시험", u: "https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/" }
+  - { t: "Prometheus 연산자, and와 라벨 일치 조건", u: "https://prometheus.io/docs/prometheus/3.17/querying/operators/#logicalset-binary-operators" }
+  - { t: "Prometheus 함수, absent와 rate, predict_linear", u: "https://prometheus.io/docs/prometheus/3.17/querying/functions/" }
+  - { t: "Prometheus 알림 규칙 단위 시험", u: "https://prometheus.io/docs/prometheus/3.17/configuration/unit_testing_rules/" }
 ---
 
 매일 새벽 3시면 휴대폰이 울립니다. ‘주문 서버 CPU 사용률 90%.’ 잠에서 깨 노트북을 열어 보면 주문은 잘 들어오고 속도도 평소와 같습니다. 오늘도 아무것도 손대지 않고 다시 눕습니다.
@@ -101,7 +101,9 @@ $ awk 'BEGIN { print (1200/60000 > 0.0144 && 0/5000 > 0.0144) }'
 2시 35분까지 15분 동안 900건이 실패했습니다. 최근 1시간은 1.5%, 최근 5분은 6%라 두 조건이 모두 맞습니다(`1`). 3시에는 최근 5분 동안 실패가 없어 조건이 맞지 않습니다(`0`).
 
 > [!WARNING]
-> 새벽 한 시간에 주문이 10건뿐이고 마지막 5분에는 1건만 들어왔다고 해 봅니다. 그 1건만 실패해도 한 시간은 10%, 5분은 100%입니다. 재시도로 해결된다면 이 시간대에는 외부에서 시험 주문을 넣어 연달아 실패할 때 깨웁니다. 한 건이라도 지금 처리해야 피해를 막을 수 있다면 첫 실패에 알립니다.
+> 새벽 한 시간에 주문이 10건뿐이고 마지막 5분에는 1건만 들어왔다고 해 봅니다. 그 1건만 실패해도 한 시간은 10%, 5분은 100%입니다. 재시도로 해결되는 실패라면 이런 시간대에는 외부에서 시험 주문을 넣고, 시험 주문이 연달아 실패할 때 깨웁니다.
+
+주문 한 건이라도 지금 처리해야 피해를 막을 수 있는 서비스라면 비율을 기다리지 않고 첫 실패에 알립니다.
 
 ## 알림을 받고 처음 할 일을 적습니다
 
@@ -110,8 +112,7 @@ $ awk 'BEGIN { print (1200/60000 > 0.0144 && 0/5000 > 0.0144) }'
 내 PC에서 규칙을 시험할 빈 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 이 폴더에 아래 내용을 `orders.yml`로 저장합니다. `rate`로 구한 초당 실패 수와 초당 요청 수를 각각 서비스별로 더한 뒤 나눕니다.
@@ -145,7 +146,7 @@ groups:
 
 `and`는 기본적으로 지표 이름을 뺀 라벨이 모두 같아야 짝을 찾습니다. 여기서는 서비스별로 값 하나를 남기고 `on(service)`로 서비스 이름만 맞춥니다. `$value`에는 왼쪽 값인 최근 5분의 오류 비율이 들어갑니다. `humanizePercentage`는 이 값을 백분율로 바꿉니다.
 
-여기서 `for: 5m`까지 넣으면 조건이 처음 맞은 뒤 5분을 더 기다립니다. 그동안 평가할 때마다 조건이 맞아야 알립니다.
+여기서 `for: 5m`까지 넣으면 조건이 처음 맞은 뒤 5분을 더 기다립니다. 그동안 평가할 때마다 조건이 맞아야 알립니다. 이 규칙에는 넣지 않습니다. 5분 창이 이미 지금도 실패가 이어지는지 확인하기 때문입니다.
 
 ## 복구 뒤에 알림이 꺼지는지 시험합니다
 
@@ -175,10 +176,11 @@ tests:
         exp_alerts: []
 ```
 
-[Prometheus 배포 파일](https://prometheus.io/download/)을 풀고 `promtool`이 든 폴더를 `PATH`에 추가합니다. 내 PC의 실습 폴더에서 실행합니다.
+[Prometheus 배포 파일](https://prometheus.io/download/)(v3.17.0)을 풀고 `promtool`이 든 폴더를 `PATH`에 추가합니다. 내 PC의 실습 폴더에서 실행합니다. 아래는 v3.17.0 [promtool 소스](https://github.com/prometheus/prometheus/blob/v3.17.0/cmd/promtool/unittest.go#L63-L76)가 찍는 형식입니다.
 
 ```console
 $ promtool test rules test.yml
+Processing test file: test.yml
   SUCCESS
 ```
 
@@ -202,10 +204,10 @@ $ promtool test rules test.yml
 
 ## 아침에 해도 되는 일은 어디에 남길까
 
-디스크가 90% 찼다면 남은 10%를 언제 다 쓸지 봅니다. 남은 공간을 바이트 단위로 기록한 지표가 `disk_free_bytes`라면 Prometheus 조회 화면에서 다음 식을 실행합니다.
+디스크가 90% 찼다면 남은 10%를 언제 다 쓸지 봅니다. node_exporter는 일반 사용자가 쓸 수 있는 남은 공간을 `node_filesystem_avail_bytes`에 바이트 단위로 기록합니다. Prometheus 조회 화면에서 루트 파일 시스템(`/`)을 보는 다음 식을 실행합니다.
 
 ```promql
-predict_linear(disk_free_bytes[6h], 3 * 86400) < 0
+predict_linear(node_filesystem_avail_bytes{mountpoint="/"}[6h], 3 * 86400) < 0
 ```
 
 `predict_linear`는 지난 6시간의 추세를 직선으로 연장합니다. 두 번째 인수는 초 단위라 사흘은 `3 × 86,400`초입니다. 예측값이 음수면 이 추세로는 사흘 안에 공간이 부족해질 수 있습니다.

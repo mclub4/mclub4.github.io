@@ -4,9 +4,9 @@ description: "두 경로에서 똑같이 실행되는 ls를 예로 들어, 패�
 category: linux
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
-  - "실행 파일의 경로가 어느 패키지에 등록됐는지 찾으려면 Debian에서는 `dpkg-query -S`에, Fedora에서는 `rpm -qf`에 경로를 넘깁니다."
+  - "실행 파일의 경로가 어느 패키지에 등록됐는지 찾으려면 Debian에서는 `dpkg-query -S`에, Fedora에서는 `rpm -qf`에 경로를 넘깁니다. Debian 12처럼 `/bin/ls`로 등록한 서버에서는 `/bin` 경로로도 조회합니다."
   - "심볼릭 링크라면 링크 경로와 `readlink -e`로 찾은 대상 경로를 따로 조회합니다."
   - "이 예에서 패키지 업데이트로 원본이 바뀌면 링크로는 새 파일을 실행하지만, 따로 복사해 둔 파일은 그대로입니다."
 tags: [패키지, dpkg-query, rpm, readlink, 심볼릭 링크]
@@ -45,6 +45,8 @@ coreutils: /usr/bin/ls
 
 마지막 줄에서 콜론 왼쪽이 패키지 이름입니다. `coreutils`의 [파일 목록](https://packages.debian.org/trixie/amd64/coreutils/filelist)에는 `ls` 말고도 파일을 복사하는 `cp`와 폴더를 만드는 `mkdir`가 들어 있습니다. 이 패키지를 통째로 지우면 세 명령이 함께 사라집니다.
 
+이 결과는 Debian 13 기준입니다. [Debian 12의 coreutils](https://packages.debian.org/bookworm/amd64/coreutils/filelist)는 같은 파일을 `/bin/ls`로 등록했습니다. 그런 서버에서는 `type -p ls`가 `/usr/bin/ls`를 돌려줘도 `dpkg-query -S /usr/bin/ls`가 `no path found`로 끝납니다. 이때는 `dpkg-query -S /bin/ls`도 조회합니다.
+
 ## Fedora에서도 같은 경로를 조회합니다
 
 패키지 목록은 **파일이 있는 환경에서** 조회합니다. 내 PC에서 `/usr/bin/ls`를 조회하면 PC에 설치한 패키지 정보가 나옵니다.
@@ -67,11 +69,10 @@ Fedora 45에는 여러 명령을 실행 파일 하나에 담은 [coreutils-singl
 앞서 열어 둔 Debian 컨테이너에서 `mktemp -d`로 빈 작업 폴더를 만듭니다. 그 경로는 `work`에 담아 둡니다.
 
 ```bash
-work=$(mktemp -d /tmp/owner.XXXXXX) || exit 1
-cd "$work" || exit 1
-mkdir copy link || exit 1
-cp /usr/bin/ls copy/ls || exit 1
-ln -s /usr/bin/ls link/ls || exit 1
+work=$(mktemp -d /tmp/owner.XXXXXX) && cd "$work" &&
+mkdir copy link &&
+cp /usr/bin/ls copy/ls &&
+ln -s /usr/bin/ls link/ls
 ```
 
 Debian 컨테이너의 작업 폴더에서 양쪽의 `ls`를 실행합니다. [ls 매뉴얼](https://manpages.debian.org/trixie/coreutils/ls.1.en.html)의 `-1` 옵션대로 이름을 한 줄에 하나씩 표시한 예입니다.
@@ -131,4 +132,4 @@ panels:
 실습을 마치면 Debian 컨테이너에서 `exit`를 입력합니다. `--rm`으로 시작했으므로 컨테이너가 끝나면 작업 폴더도 함께 사라집니다.
 
 > [!WARNING]
-> 서버에서 패키지 이름이 나오지 않아도 수동으로 설치한 파일이라고 단정하지 않습니다. Debian에서 패키지 설치 중에 스크립트가 따로 만든 파일도 `dpkg-query -S`에 나오지 않습니다. 지우기 전에 설치 스크립트나 배포 기록에서 그 경로를 찾아봅니다.
+> 서버에서 패키지 이름이 나오지 않아도 수동으로 설치한 파일이라고 단정하지 않습니다. Debian에서 패키지 설치 중에 스크립트가 따로 만든 파일도 `dpkg-query -S`에 나오지 않습니다. [`update-alternatives`](https://manpages.debian.org/trixie/dpkg/update-alternatives.1.en.html)가 만든 `/usr/bin/editor` 같은 링크가 대표적입니다. 이런 링크는 `update-alternatives --query editor`로 확인합니다. 지우기 전에 설치 스크립트나 배포 기록에서 그 경로를 찾아봅니다.

@@ -4,7 +4,7 @@ description: "같은 IP 대역의 서버를 찾는 ARP 요청이 엉뚱한 서�
 category: network
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "같은 스위치에 연결한 두 서버가 같은 IP 대역을 써도 두 포트의 VLAN이 다르면 서로의 ARP 브로드캐스트를 받지 못합니다."
   - "스위치는 브로드캐스트를 받은 포트를 빼고 같은 VLAN에서 전달 가능한 포트로만 요청을 보냅니다."
@@ -26,10 +26,10 @@ sources:
 
 스위치에서 랜선을 꽂는 자리를 포트라고 합니다. 지금은 1번부터 4번까지 차례로 A, B, C, D가 연결돼 있습니다. 한 스위치에서도 포트를 여러 묶음으로 나눠 서로 다른 망을 만들 수 있습니다. 이렇게 만든 가상 망 하나가 VLAN입니다.
 
-여기서는 포트마다 VLAN을 하나씩 지정했습니다. Cisco Catalyst 9300의 관리 콘솔에서 `#` 표시 뒤에 `show vlan brief`를 입력합니다. 아래는 [Cisco 문서의 출력](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-switch/221717-troubleshoot-dhcp-on-catalyst-9000-switc.html)에서 VLAN 번호와 이름, 포트 목록을 예시에 맞게 바꾼 화면입니다.
+여기서는 포트마다 VLAN을 하나씩 지정했습니다. Cisco Catalyst 9300의 관리 콘솔에서 `show vlan brief`를 입력합니다. 블록 맨 앞의 `switch#`은 리눅스 셸이 아니라 스위치 콘솔의 프롬프트입니다. 아래는 [Cisco 문서의 출력](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-switch/221717-troubleshoot-dhcp-on-catalyst-9000-switc.html)에서 VLAN 번호와 이름, 포트 목록을 예시에 맞게 바꾼 화면입니다.
 
 ```console
-$ show vlan brief
+switch# show vlan brief
 VLAN Name                             Status    Ports
 ---- -------------------------------- --------- -------------------------------
 ...
@@ -78,7 +78,7 @@ A는 IP 설정을 보고 **누구의 MAC 주소를 물을지** 정합니다. 스
 
 [스위치의 MAC 주소 표](/posts/switch-fdb/)를 `fdb`라고 쓰고 MAC 주소는 A와 B로 줄입니다. [Catalyst처럼 VLAN마다 주소를 따로 기억](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/configuration_guide/int_hw/b_1718_int_and_hw_9300_cg/configuring_interface_characteristics.html)하려고 VLAN 번호와 MAC 주소를 짝지어 적습니다. 예를 들어 `10,A`에 1을 적으면 VLAN 10에서 A로 보낼 때 1번을 씁니다.
 
-`ask_b`는 A가 B를 한 번 찾는 과정을 계산하는 함수입니다. 실제로 요청을 보내지는 않습니다. 내 리눅스 PC에서 Bash 5.3을 새로 열고 다음 코드를 붙여 넣습니다.
+`ask_b`는 A가 B를 한 번 찾는 과정을 계산하는 함수입니다. 실제로 요청을 보내지는 않습니다. 내 리눅스 PC에서 Bash 4 이상을 새로 열고 다음 코드를 붙여 넣습니다.
 
 ```bash
 vlan=([1]=10 [2]=20 [3]=10 [4]=20)
@@ -124,7 +124,34 @@ VLAN 10의 두 포트에서 1번을 빼니 3번 하나만 남습니다. B에서 
 
 먼저 배선 기록에서 B가 써야 할 VLAN을 확인합니다. 그 번호를 앞의 `show vlan brief`에서 B가 꽂힌 포트의 VLAN 번호와 비교합니다. 여기서는 기록에 VLAN 10이라고 적혀 있는데 새로 꽂은 2번은 VLAN 20입니다.
 
-같은 PC의 Bash에서 모형의 2번 포트만 바꾸고 `ask_b`를 다시 실행합니다. 아래도 [Bash 매뉴얼](https://man7.org/linux/man-pages/man1/bash.1.html)의 형식에 따라 계산한 출력 예시입니다.
+B의 랜선을 원래 포트로 되돌려도 됩니다. 2번 포트를 그대로 쓰려면 스위치 콘솔에서 그 포트 하나만 VLAN 10으로 옮깁니다. 바꾸기 전에 `show running-config interface gigabitethernet1/0/2`로 지금 설정을 적어 둡니다. 명령 순서는 [Catalyst의 VLAN 설정 안내서](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/configuration_guide/vlan/b_1718_vlan_9300_cg/configuring_vlans.html)의 정적 접근 포트 절차를 따랐습니다.
+
+```console
+switch# configure terminal
+switch(config)# interface gigabitethernet1/0/2
+switch(config-if)# switchport mode access
+switch(config-if)# switchport access vlan 10
+switch(config-if)# end
+switch# show vlan brief
+...
+10   blue                             active    Gi1/0/1, Gi1/0/2, Gi1/0/3
+20   green                            active    Gi1/0/4
+...
+```
+
+`Gi1/0/2`가 VLAN 10 줄로 옮겨 갔습니다. 이제 A에서 B로 `ping`을 보냅니다. iputils ping 소스의 출력 형식에 맞춘 예시이며 시간은 줄였습니다.
+
+```console
+$ ping -c 1 192.0.2.74
+...
+64 bytes from 192.0.2.74: icmp_seq=1 ttl=64 time=... ms
+...
+1 packets transmitted, 1 received, 0% packet loss, time ...
+```
+
+응답이 오면 `copy running-config startup-config`로 설정을 저장합니다. 저장하지 않으면 스위치를 다시 켤 때 2번 포트가 VLAN 20으로 돌아갑니다. 되돌릴 때는 같은 순서에서 `switchport access vlan 20`을 입력합니다.
+
+같은 PC의 Bash에서 모형의 2번 포트도 바꾸고 `ask_b`를 다시 실행합니다. 아래도 [Bash 매뉴얼](https://man7.org/linux/man-pages/man1/bash.1.html)의 형식에 따라 계산한 출력 예시입니다.
 
 ```console
 $ vlan[2]=10

@@ -4,20 +4,20 @@ description: "재고가 한 개 남았을 때 두 개를 주문해 보고, SQLit
 category: data
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "SQLite에서 주문을 먼저 자동 커밋하면 재고 차감이 실패해도 주문은 남습니다."
   - "같은 연결에서 주문을 넣기 전에 `BEGIN`으로 트랜잭션을 열고 재고까지 줄인 뒤에 `COMMIT`으로 확정합니다."
   - "재고가 음수가 되는 걸 막는 `CHECK` 조건에 걸리면 같은 트랜잭션에서 `ROLLBACK`으로 주문까지 취소합니다."
 tags: [트랜잭션, SQLite, 자동 커밋, 롤백, 원자성, 지속성]
 needs: []
-next: [request-dedup, page-cache-fsync]
+next: [stock-update, tx-outbox, request-dedup, page-cache-fsync]
 sources:
   - { t: "SQLite 문서, 자동으로 시작한 트랜잭션과 BEGIN", u: "https://www.sqlite.org/lang_transaction.html" }
   - { t: "SQLite 문서, 조건을 어겼을 때 ABORT가 취소하는 범위", u: "https://www.sqlite.org/lang_conflict.html" }
   - { t: "SQLite 문서, 같은 연결에서 읽을 수 있는 변경", u: "https://www.sqlite.org/isolation.html" }
-  - { t: "파이썬 3.12 문서, sqlite3의 트랜잭션 제어와 조회 결과", u: "https://docs.python.org/3.12/library/sqlite3.html" }
-  - { t: "PostgreSQL 튜토리얼, 트랜잭션의 원자성과 지속성, 오류 뒤의 COMMIT", u: "https://www.postgresql.org/docs/current/tutorial-transactions.html" }
+  - { t: "파이썬 3.15 문서, sqlite3의 트랜잭션 제어와 조회 결과", u: "https://docs.python.org/3.15/library/sqlite3.html" }
+  - { t: "PostgreSQL 19 튜토리얼, 트랜잭션의 원자성과 지속성, 오류 뒤의 COMMIT", u: "https://www.postgresql.org/docs/19/tutorial-transactions.html" }
 ---
 
 상품 페이지에 머그잔이 한 개 남았다고 뜹니다. 두 개를 주문하니 재고가 부족하다는 안내가 나옵니다. 그런데 주문 내역을 열어 보니 방금 실패한 주문이 한 건 있습니다. 재고도 그대로 한 개입니다.
@@ -33,8 +33,7 @@ sources:
 `python3`로 파이썬 3.12 이상을 실행할 수 있는 환경이 필요합니다. `sqlite3` 모듈의 `autocommit` 옵션이 3.12부터 생겼기 때문입니다. 내 리눅스 PC의 Bash에서 빈 작업 폴더를 만들고 그 안에 `order.py`를 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > order.py <<'PY'
 import sqlite3
 import sys
@@ -130,11 +129,11 @@ $ python3 order.py tx 1
 
 첫 번째 결과를 보면 오류 직후에는 여전히 주문이 한 건입니다. 주문을 넣은 연결에서 조회하면 아직 확정하지 않은 행도 읽을 수 있기 때문입니다. 롤백한 뒤에야 주문 건수가 1에서 0으로 줄었습니다.
 
-한 개만 주문하면 재고가 `1 - 1 = 0`이라 조건을 통과합니다. 두 명령이 모두 성공했으니 `else`에서 `COMMIT`을 실행합니다. 주문이 한 건 생기고 재고도 한 개 줄었습니다.
+한 개만 주문하면 재고가 `1 - 1 = 0`이라 조건을 통과합니다. 두 명령이 모두 성공했으니 `else`에서 `COMMIT`을 실행합니다. 주문이 한 건 생기고 재고도 한 개 줄었습니다. 확인을 마치면 같은 셸에서 `rm -r -- "$work"`로 작업 폴더를 지웁니다.
 
 이처럼 한 트랜잭션 안의 변경이 전부 남거나 하나도 남지 않는 성질이 **원자성**입니다.
 
 확정한 주문이 정전 뒤에도 남는 성질은 **지속성**입니다. 메모리에서만 실행한 이 예제로는 지속성을 확인할 수 없습니다. 디스크에 기록을 남기는 과정은 [PostgreSQL이 저장 완료를 알리기 전에 기다리는 일](/posts/page-cache-fsync/)에서 볼 수 있습니다.
 
 > [!WARNING]
-> 메일 서비스가 이미 보낸 주문 확인 메일은 롤백해도 회수되지 않습니다. SQLite가 되돌리는 범위는 이 트랜잭션 안에서 바꾼 데이터까지입니다. 재고가 부족해 거절한 주문에 확인 메일이 나가지 않도록 [커밋에 성공한 뒤에 발송을 요청합니다](https://docs.djangoproject.com/en/5.2/topics/db/transactions/#performing-actions-after-commit).
+> 메일 서비스가 이미 보낸 주문 확인 메일은 롤백해도 회수되지 않습니다. SQLite가 되돌리는 범위는 이 트랜잭션 안에서 바꾼 데이터까지입니다. 재고가 부족해 거절한 주문에 확인 메일이 나가지 않도록 커밋에 성공한 뒤에 발송을 요청합니다. 커밋 직후 프로그램이 꺼지면 발송 요청이 빠질 수 있는데, 이를 막는 방법은 [아웃박스 글](/posts/tx-outbox/)에 있습니다.

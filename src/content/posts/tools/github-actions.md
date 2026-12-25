@@ -2,7 +2,7 @@
 title: "git push 뒤에 저절로 벌어지는 일"
 description: "GitHub Actions로 장바구니 코드를 시험하고, 배포 작업이 받은 파일이 시험한 파일과 같은지 확인합니다."
 category: tools
-level: 1
+level: 2
 date: 2026-12-24
 checked: 2026-12-24
 tldr:
@@ -26,12 +26,11 @@ sources:
 
 ## 어느 코드를 시험했을까
 
-내 PC에 Git, Node.js 24, npm 11을 준비합니다. Node.js는 자바스크립트를 실행하고 npm은 패키지를 관리합니다. 내 PC의 Bash에서 빈 작업 폴더를 만듭니다.
+내 PC에 Git과 Node.js 24, 그리고 Node.js 24에 함께 들어 있는 npm 11을 준비합니다. Node.js는 자바스크립트를 실행하고 npm은 패키지를 관리합니다. 내 PC의 Bash에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-git init -b main
+work=$(mktemp -d) && cd "$work" &&
+git init -b main &&
 mkdir -p .github/workflows
 ```
 
@@ -165,7 +164,7 @@ msgs:
   - { note: 파일 내용 확인, at: deploy 러너, tone: green }
 ```
 
-`test` 러너는 `sha256sum`으로 파일 내용에서 해시라는 값을 계산합니다. 해시와 파일 이름을 `GITHUB_OUTPUT`에 적어 작업의 출력(`outputs`)으로 건넵니다. `deploy` 러너는 이 출력을 `CHECK`에 담습니다. 파일을 받은 뒤 `sha256sum -c`로 해시가 같은지 확인합니다.
+`test` 러너는 `sha256sum`으로 파일 내용에서 해시라는 값을 계산합니다. 해시와 파일 이름을 `GITHUB_OUTPUT`에 적어 작업의 출력(`outputs`)으로 건넵니다. `deploy` 러너는 이 출력을 `CHECK`에 담습니다. 파일을 받은 뒤 `sha256sum -c`로 해시가 같은지 확인합니다. 이 비교는 `deploy`가 받은 파일이 같은 실행의 `test`가 올린 파일과 같다는 것만 보여 줍니다. 내 PC에서 나중에 고친 줄이 섞이지 않는 까닭은 러너가 커밋에 든 파일을 꺼내 시험하기 때문입니다.
 
 ```compare
 title: 장바구니에 외부 패키지를 추가한다면

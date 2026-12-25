@@ -35,7 +35,7 @@ sources:
 | 배포 되돌리기 | 8건, 건당 10분 | 9건, 건당 10분 |
 | 백업에서 데이터 복원 | 2건, 건당 160분 | 1건, 건당 160분 |
 
-파이썬의 `mean`으로 분기별 평균을 구해 봅니다. `[10]*8`은 10분짜리 장애가 여덟 건이라는 뜻입니다. 파이썬 3.6 이상이 설치된 내 PC에서 두 명령을 실행합니다. 아래는 [CPython 3.15.3 소스](https://github.com/python/cpython/blob/v3.15.3/Lib/statistics.py#L159-L179)의 `mean` 함수로 평균을 구할 때 나오는 출력 예시입니다.
+파이썬의 `mean`으로 분기별 평균을 구해 봅니다. `[10]*8`은 10분짜리 장애가 여덟 건이라는 뜻입니다. 파이썬 3.6 이상이 설치된 내 PC에서 두 명령을 실행합니다. 아래는 [CPython 3.13.18 소스](https://github.com/python/cpython/blob/v3.13.18/Lib/statistics.py#L472-L491)의 `mean` 함수로 평균을 구할 때 나오는 출력 예시입니다.
 
 ```console
 $ python3 -c 'from statistics import mean; print(mean([10]*8 + [160]*2))'

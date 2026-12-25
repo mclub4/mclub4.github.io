@@ -11,7 +11,7 @@ tldr:
   - "프로그램이 속한 그룹에 메모리 한도가 있으면 그 한도도 확인합니다."
 tags: [free, available, 페이지 캐시, swap, PSI, OOM killer]
 needs: [first-commands]
-next: [rss-pss, page-cache-fsync, requests-limits]
+next: [rss-pss, page-cache-fsync, requests-limits, zram]
 sources:
   - { t: "procps 매뉴얼: free(1)", u: "https://man7.org/linux/man-pages/man1/free.1.html" }
   - { t: "리눅스 커널 문서: 페이지 캐시와 메모리 회수", u: "https://docs.kernel.org/admin-guide/mm/concepts.html" }
@@ -63,12 +63,11 @@ msgs:
 
 파일은 쓸 때도 캐시에 들어갑니다. 읽을 때 생기는 변화만 보려고 파일을 만들 때는 GNU `dd`에 `oflag=direct`를 붙입니다. 페이지 캐시를 거치지 않고 디스크에 직접 쓰는 옵션입니다.
 
-일부 배포판은 `/tmp`에 `tmpfs`를 씁니다. `tmpfs`는 파일을 메모리에 저장합니다. 그래서 이번 실습에서는 보통 디스크에 있는 `/var/tmp`를 씁니다. `/var/tmp`는 직접 입출력을 지원하는 로컬 파일 시스템에 있어야 합니다. 디스크에 256MiB 이상 여유가 있는지도 확인합니다. 서버에서 빈 작업 폴더를 만들고 그 안에서 `sample`에 1MiB씩 256번 씁니다.
+일부 배포판은 `/tmp`에 `tmpfs`를 씁니다. `tmpfs`는 파일을 메모리에 저장합니다. 그래서 이번 실습에서는 보통 디스크에 있는 `/var/tmp`를 씁니다. `/var/tmp`는 직접 입출력을 지원하는 로컬 파일 시스템에 있어야 합니다. 디스크에 256MiB 이상 여유가 있는지도 확인합니다. 서버에서 빈 작업 폴더를 만들고 그 안에서 `sample`에 1MiB씩 256번 씁니다. 폴더를 만들거나 들어가다가 오류가 나면 거기서 멈춥니다.
 
-```console
-$ work=$(mktemp -d /var/tmp/XXXXXXXXXX) || exit 1
-$ cd "$work" || exit 1
-$ dd if=/dev/zero of=sample bs=1M count=256 oflag=direct status=none
+```bash
+work=$(mktemp -d /var/tmp/XXXXXXXXXX) && cd "$work" &&
+  dd if=/dev/zero of=sample bs=1M count=256 oflag=direct status=none
 ```
 
 `Invalid argument`가 나오면 해당 파일 시스템이 직접 입출력을 지원하는지 확인합니다. 한 번에 쓰는 크기에도 제약이 있을 수 있습니다.
@@ -99,7 +98,7 @@ foot: 그사이 buff/cache는 17,918MiB에서 18,173MiB로 늘었습니다.
 
 `buff/cache`에는 페이지 캐시와 커널이 쓰는 다른 캐시가 함께 잡힙니다. 이번에는 파일 크기와 비슷한 255MiB가 늘었습니다. 캐시가 차지한 자리는 `free`에서 빠집니다. 그중 다시 내줄 수 있는 만큼은 `available`에 들어갑니다. 서버 전체를 재는 동안 다른 프로그램도 메모리를 쓰고 돌려줍니다. 다시 해 보면 숫자는 달라질 수 있습니다.
 
-서버를 재부팅해도 `/var/tmp`에 둔 파일은 보통 그대로 남습니다. 실습이 끝나면 같은 셸에서 `rm "$work/sample"`로 파일을 지웁니다.
+서버를 재부팅해도 `/var/tmp`에 둔 파일은 보통 그대로 남습니다. 실습이 끝나면 같은 셸에서 `cd / && rm "$work/sample" && rmdir "$work"`로 파일과 폴더를 지웁니다.
 
 > [!WARNING]
 > `free`를 늘리려고 `drop_caches`로 캐시를 주기적으로 비우지 마세요. 캐시에서 사라진 로그는 다시 검색할 때 디스크에서 읽어야 합니다.

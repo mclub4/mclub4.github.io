@@ -4,14 +4,14 @@ description: "Kafka에서 새 토픽을 만들 수 없는데도 기존 토픽에
 category: data
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "컨트롤러 과반수를 잃어도 기존 파티션의 리더가 요청을 받고 복제 조건을 충족하면 쓰기는 계속될 수 있습니다."
   - "컨트롤러 과반수가 없으면 새 토픽을 만들거나 멈춘 파티션 리더를 교체할 수 없습니다."
   - "컨트롤러 과반수를 잃은 동안에는 멈춘 복제본을 동기화 목록에서 뺄 수 없어 `acks=all` 요청이 시간 초과로 끝날 수 있습니다."
 tags: [Kafka, KRaft, 컨트롤러, 메타데이터 로그, 파티션 리더, ISR]
 needs: [kafka-acks, etcd-quorum]
-next: []
+next: [kafka-idempotence, lease-election]
 sources:
   - { t: "Apache Kafka 4.4의 KRaft 구성과 메타데이터 쿼럼 조회", u: "https://kafka.apache.org/44/operations/kraft/" }
   - { t: "Apache Kafka 4.4 설계 문서의 복제와 파티션 리더 선출", u: "https://kafka.apache.org/44/design/design/" }
@@ -24,7 +24,7 @@ sources:
 
 ## 같은 서버에 물었는데 리더가 둘입니다
 
-Kafka에서 주문을 받아 저장하는 서버를 브로커라고 합니다. 어느 브로커가 주문을 받을지 정하는 일은 컨트롤러가 맡습니다. 토픽 이름이나 담당 브로커처럼 Kafka가 관리하는 정보를 **메타데이터**라고 합니다.
+Kafka에서 주문을 받아 저장하는 서버를 브로커라고 합니다. 컨트롤러는 파티션마다 리더와 복제본을 어느 브로커에 둘지 정합니다. 토픽 이름이나 담당 브로커처럼 Kafka가 관리하는 정보를 **메타데이터**라고 합니다.
 
 Kafka는 [4.0부터](https://kafka.apache.org/44/getting-started/upgrade/) 메타데이터를 자체적으로 관리하는 KRaft 방식만 지원합니다. 여기서는 [Kafka 4.4.0](https://kafka.apache.org/downloads/)을 씁니다. 컨트롤러 세 대와 브로커 세 대를 서로 다른 서버에 둔 예입니다.
 
@@ -115,6 +115,6 @@ foo:0:2
 
 같은 상황에서 5번 대신 7번이 꺼지면 리더는 그대로입니다. [최소 동기화 복제본 수](https://kafka.apache.org/44/configuration/topic-configs/)를 `min.insync.replicas=2`로 정했다면 남은 두 대로도 충분해 보입니다.
 
-그런데 ISR에서 7번을 빼려면 메타데이터를 바꿔야 합니다. 5번은 [ISR에서 7번을 빼 달라고 요청한 뒤에도](https://github.com/apache/kafka/blob/4.4.0/core/src/main/scala/kafka/cluster/Partition.scala#L1636-L1659) 변경이 확정될 때까지 7번이 주문을 복제하기를 기다립니다. 5번과 6번에 세 번째 주문이 기록돼도 `acks=all` 요청은 시간 초과로 끝날 수 있습니다.
+그런데 ISR에서 7번을 빼려면 메타데이터를 바꿔야 합니다. 5번은 [ISR에서 7번을 빼 달라고 요청한 뒤에도](https://github.com/apache/kafka/blob/4.4.0/core/src/main/scala/kafka/cluster/Partition.scala#L1636-L1659) 변경이 확정될 때까지 7번이 주문을 복제하기를 기다립니다. 5번과 6번에 세 번째 주문이 기록돼도 `acks=all` 요청은 시간 초과로 끝날 수 있습니다. 주문 서비스의 프로듀서가 이 요청을 스스로 다시 보내는 경우라면 [멱등 전송](/posts/kafka-idempotence/)이 같은 주문을 두 번 기록하지 않게 막습니다. 앱이 `send()`를 다시 부르면 새 전송이라 두 건이 될 수 있습니다.
 
 이때는 5번이 offset 조회에 답할 수 있습니다. 7번이 세 번째 주문을 복제하지 못한 채 ISR에 남아 있으면 두 번째 주문까지만 읽을 수 있습니다. 그래서 앞의 조회 결과도 `foo:0:2`에 머뭅니다.

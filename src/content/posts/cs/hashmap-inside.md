@@ -7,7 +7,7 @@ date: 2026-12-25
 checked: 2026-12-25
 tldr:
   - "OpenJDK 25의 HashMap은 hashCode의 상위 16비트를 하위 16비트에 XOR로 섞어 칸을 고릅니다. 기본 설정에서는 키 수가 칸 수의 0.75배를 넘으면 표를 두 배로 늘립니다."
-  - "put으로 한 칸의 리스트에 아홉 번째 키를 넣을 때는 표 크기를 확인합니다. 64칸 미만이면 표를 두 배로 늘리고, 64칸 이상이면 그 리스트를 red-black tree로 바꿉니다."
+  - "put으로 한 칸의 리스트에 아홉 번째 이후의 키를 넣을 때마다 표 크기를 확인합니다. 64칸 미만이면 표를 두 배로 늘리고, 64칸 이상이면 그 리스트를 red-black tree로 바꿉니다."
   - "해시 값이 같고 compareTo로도 순서를 정할 수 없으면 최악의 경우 트리의 노드를 전부 확인합니다. 해시 값이 고르게 퍼지도록 hashCode를 구현합니다."
 tags: [Java, HashMap, hashCode, 해시 충돌, red-black tree, OpenJDK]
 needs: [map-choice]
@@ -89,7 +89,7 @@ rows:
 
 Java 8부터 `HashMap`은 키가 몰린 칸에 균형 트리를 씁니다([JEP 180](https://openjdk.org/jeps/180)). `putVal()`은 노드를 붙인 뒤 리스트 길이를 봅니다. 길이가 `TREEIFY_THRESHOLD`(8)를 넘으면 [`treeifyBin()`](https://github.com/openjdk/jdk/blob/jdk-25-ga/src/java.base/share/classes/java/util/HashMap.java#L762-L781)을 호출합니다.
 
-표가 64칸(`MIN_TREEIFY_CAPACITY`) 미만이면 `treeifyBin()`은 표를 두 배로 늘립니다. 해시 값 1과 17처럼 키가 나뉠 수 있기 때문입니다. 64칸 이상이면 노드를 `TreeNode`로 바꿔 red-black tree를 만듭니다. 한쪽 가지가 너무 길어지지 않게 균형을 잡는 트리입니다.
+표가 64칸(`MIN_TREEIFY_CAPACITY`) 미만이면 `treeifyBin()`은 표를 두 배로 늘립니다. 해시 값 1과 17처럼 키가 나뉠 수 있기 때문입니다. 64칸 이상이면 노드를 `TreeNode`로 바꿔 red-black tree를 만듭니다. 한쪽 가지가 너무 길어지지 않게 균형을 잡는 트리입니다. 리눅스 커널이 같은 트리를 쓰는 예는 [red-black tree 글](/posts/red-black-tree/)에서 다룹니다.
 
 ```flow
 title: 해시가 같은 Host를 기본 크기 HashMap에 차례로 넣으면
@@ -124,8 +124,7 @@ steps:
 JDK 25를 설치한 PC의 터미널에서 빈 작업 폴더를 만듭니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work"
 ```
 
 다음 코드를 `Rack.java`로 저장합니다. `HashSet`에 해시 값을 중복 없이 모아 몇 종류인지 셉니다.
@@ -171,4 +170,4 @@ $ java Rack.java
 
 `web-01`부터 `web-20`까지는 문자열의 해시 값이 모두 다릅니다. 랙 번호를 함께 넣어 계산한 값도 20가지입니다.
 
-칸 번호를 계산해 보면 13번째 키를 넣을 때만 표가 두 배로 늘어납니다. 키 20개가 32칸 중 12칸에 나뉘어 들어갑니다. 한 칸에 많아야 두 개라서 트리를 만들지 않습니다.
+기본 설정에서는 키 수가 16칸의 0.75배인 12를 넘는 13번째 키에서 표가 32칸으로 늘어납니다. 해시 값이 20가지로 나뉘어 키가 여러 칸에 흩어지고, 한 칸에 여덟 개를 넘게 모이지 않으면 트리를 만들지 않습니다.

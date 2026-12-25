@@ -4,7 +4,7 @@ description: "가중치가 24GB인 모델을 16GB GPU 두 장에 올릴 때, 층
 category: ai
 level: 3
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "모델을 나눠 올릴 때는 GPU마다 맡은 가중치를 올리고도 계산 중에 쓸 메모리가 남아야 합니다."
   - "텐서 병렬은 여러 GPU가 한 층을 함께 계산하므로 중간 결과를 합칠 때 통신 비용이 듭니다."
@@ -48,8 +48,7 @@ GPU A에 1층을 올리고 GPU B에 2층을 올립니다. 양쪽에 6GB씩 남�
 파이썬 3만 있으면 GPU 없이도 두 계산의 결과를 비교할 수 있습니다. 내 리눅스 PC의 Bash에서 빈 작업 폴더를 만들고 그 안에 `split.py`를 저장합니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
+work=$(mktemp -d) && cd "$work" &&
 cat > split.py <<'PY'
 x = [2, 3]
 w = [[1, 2],
@@ -140,7 +139,7 @@ foot: 마지막 GPU에서 토큰을 골라 첫 GPU에 알려 주는 예입니다
 
 먼저 모델이 해당 방식을 지원하는지 봅니다. 처음 예처럼 GPU 한 장에 가중치를 담을 공간이 14GB라면 NVLink가 없어도 파이프라인 병렬은 제외합니다. 한 장에 두 층을 담으려면 16GB가 필요하기 때문입니다.
 
-시험 서버에서 GPU 두 장으로 모델 한 벌을 띄울 때 `vllm serve`의 옵션을 봅니다. [v0.29.0](https://docs.vllm.ai/en/v0.29.0/serving/parallelism_scaling/)과 v0.35.0에서 두 옵션의 뜻은 같습니다.
+시험 서버에서 GPU 두 장으로 모델 한 벌을 띄울 때 [`vllm serve`의 옵션](https://docs.vllm.ai/en/v0.35.0/serving/parallelism_scaling/)을 봅니다.
 
 | 두 장에 나누는 방식 | 한 층을 함께 계산할 GPU 수 | 층을 나눌 묶음 수 |
 | --- | --- | --- |

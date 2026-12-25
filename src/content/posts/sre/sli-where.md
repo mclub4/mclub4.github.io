@@ -11,7 +11,7 @@ tldr:
   - "앱이 자동으로 재시도해도 버튼을 한 번 눌렀으면 조회 한 건으로 셉니다."
 tags: [SLI, 성공률, 접근 로그, 로드밸런서, 합성 모니터링]
 needs: [slo-error-budget]
-next: [nines-math, alert-design]
+next: [nines-math, alert-design, blackbox-probe]
 sources:
   - { t: "Google SRE Workbook, Implementing SLOs", u: "https://sre.google/workbook/implementing-slos/" }
   - { t: "Google Cloud, 요청과 시간 구간으로 재는 SLI", u: "https://docs.cloud.google.com/stackdriver/docs/solutions/slo-monitoring" }
@@ -64,7 +64,7 @@ foot: 휴대폰에서 두 번 조회했지만 앱 서버가 받은 요청은 한
 
 예를 들어 AWS Application Load Balancer의 접근 로그에서 두 칸을 나란히 봅니다. `elb_status_code`는 로드밸런서가 보낸 응답 코드입니다. `target_status_code`는 앱 서버처럼 요청을 받은 대상이 보낸 응답 코드입니다.
 
-AWS 공식 문서에서 Lambda 함수 호출에 성공한 로그와 실패한 로그를 한 줄씩 가져왔습니다. 두 줄 모두 9번째와 10번째 칸만 남겼습니다.
+AWS 공식 문서에서 Lambda 함수 호출에 성공한 로그와 실패한 로그를 한 줄씩 가져왔습니다. 대상이 Lambda인 예시지만 두 칸의 뜻은 앱 서버가 대상일 때와 같습니다. 두 줄 모두 9번째와 10번째 칸만 남겼습니다.
 
 ```text
 ... 200 200 ...
@@ -84,7 +84,7 @@ AWS 공식 문서에서 Lambda 함수 호출에 성공한 로그와 실패한 �
 | 로드밸런서 접근 로그 | 요청을 받았지만 앱 서버에 전달하지 못한 경우 | 휴대폰에서 난 DNS 오류 |
 | 앱 서버 지표 | 서버가 받은 요청 수와 처리 시간 | 로드밸런서에서 연결이 끊겨 전달되지 않은 요청 |
 
-AWS 로드밸런서의 접근 로그에는 받은 요청도 일부 빠질 수 있습니다. 앱 서버와 로드밸런서의 요청 수가 함께 줄었다면 휴대폰에서 조회 버튼을 누른 횟수와 비교합니다. 누른 횟수가 그대로라면 문의가 몰린 지역의 점검 기록을 같은 시간대에 맞춰 봅니다. DNS 조회는 성공했는데 연결 시간이 초과됐다면 로드밸런서까지 가는 경로와 로드밸런서 상태부터 확인합니다.
+[AWS 문서](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-access-logs.html)는 접근 로그를 best-effort로 기록한다고 밝힙니다. 그래서 로드밸런서가 받은 요청도 로그에서 일부 빠질 수 있습니다. 앱 서버와 로드밸런서의 요청 수가 함께 줄었다면 휴대폰에서 조회 버튼을 누른 횟수와 비교합니다. 누른 횟수가 그대로라면 문의가 몰린 지역의 점검 기록을 같은 시간대에 맞춰 봅니다. DNS 조회는 성공했는데 연결 시간이 초과됐다면 로드밸런서까지 가는 경로와 로드밸런서 상태부터 확인합니다.
 
 ## 200이면 성공으로 셀까
 

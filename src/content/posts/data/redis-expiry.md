@@ -4,14 +4,14 @@ description: "기한이 지난 쿠폰을 Redis에서 읽을 수 없는데도 만
 category: data
 level: 1
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Redis에서 만료 시각이 지난 키는 메모리에 남아 있어도 `GET`으로 값을 읽을 수 없습니다."
   - "Redis 한 대를 쓸 때는 조회나 주기 검사에서 기한이 지난 키를 발견하면 그때 지웁니다."
   - "만료 알림을 켜 두면 Redis가 만료된 키를 지울 때 `expired` 이벤트를 보내므로 알림도 늦어질 수 있습니다."
 tags: [Redis, TTL, 키 만료, GET, expired]
 needs: [redis-loop]
-next: [redis-eviction, cache-stampede]
+next: [redis-eviction, cache-stampede, cache-stale-fill]
 sources:
   - { t: "Redis 공식 문서, 키의 유효 기간과 만료 전후의 조회 예시", u: "https://redis.io/docs/latest/develop/using-commands/keyspace/" }
   - { t: "Redis EXPIRE, 만료 시각을 저장하고 검사하는 방법", u: "https://redis.io/docs/latest/commands/expire/" }
@@ -20,13 +20,13 @@ sources:
   - { t: "Redis 메모리 관리, 키를 지운 뒤 메모리를 다시 쓰는 방식", u: "https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/memory-optimization/" }
 ---
 
-할인 쿠폰에 적힌 기한이 지나자 결제 화면에서 할인 버튼이 사라졌습니다. 그런데 쿠폰 목록에는 아직 ‘사용 가능’이라고 나옵니다. 목록은 Redis에서 만료 알림이 오면 갱신하는데, 그 알림이 한참 뒤에야 도착합니다.
+할인 쿠폰에 적힌 기한이 지나자 결제 화면에서 할인 버튼이 사라졌습니다. 결제 화면은 쿠폰에 적힌 기한을 현재 시각과 직접 비교합니다. 그런데 쿠폰 목록에는 아직 ‘사용 가능’이라고 나옵니다. 목록은 Redis에서 만료 알림이 오면 갱신하는데, 그 알림이 한참 뒤에야 도착합니다.
 
 ## 기한이 지나면 GET의 답이 바뀝니다
 
 쿠폰 한 장을 Redis에 저장해 봅니다. 쿠폰을 찾을 때 쓸 [키](/posts/redis-loop/)는 `demo:coupon`입니다. 값으로는 사용 가능하다는 뜻의 `valid`를 넣습니다. 키가 만료되기까지 남은 시간을 TTL이라고 합니다. `TTL` 명령은 이 시간을 초 단위로 알려 줍니다.
 
-내 PC에서 테스트용 Redis 8.12 한 대를 기본 설정으로 실행합니다. 데이터가 없는 상태에서 시작합니다. 같은 PC의 터미널에서 [`redis-cli`](https://redis.io/docs/latest/develop/tools/cli/)로 다음 세 명령을 10초 안에 보냅니다. 출력은 Redis 공식 문서의 [키 만료 예시](https://redis.io/docs/latest/develop/using-commands/keyspace/)와 [`GET` 출력 형식](https://redis.io/docs/latest/commands/get/)을 따랐습니다.
+내 PC에서 테스트용 Redis 8.12.2 한 대를 기본 설정으로 실행합니다. 데이터가 없는 상태에서 시작합니다. 같은 PC의 터미널에서 [`redis-cli`](https://redis.io/docs/latest/develop/tools/cli/)로 다음 세 명령을 10초 안에 보냅니다. 출력은 Redis 공식 문서의 [키 만료 예시](https://redis.io/docs/latest/develop/using-commands/keyspace/)와 [`GET` 출력 형식](https://redis.io/docs/latest/commands/get/)을 따랐습니다.
 
 ```console
 $ redis-cli SET demo:coupon valid NX EX 10
@@ -88,7 +88,11 @@ foot: 두 경우 모두 쿠폰 키를 다시 만들지 않았다고 가정합니
 
 Redis의 키 알림은 기본 설정에서 꺼져 있습니다. 만료 알림을 켜 두면 Redis는 **만료된 키를 실제로 지울 때** 알림을 보냅니다. 이때 보내는 메시지가 `expired` 이벤트입니다.
 
+테스트용 Redis의 터미널에서 `redis-cli CONFIG GET notify-keyspace-events`로 지금 값을 적어 둔 뒤 `redis-cli CONFIG SET notify-keyspace-events Ex`로 만료 알림만 켭니다. `E`는 이벤트 이름 채널을, `x`는 만료 알림을 뜻합니다. 0번 데이터베이스의 알림은 `__keyevent@0__:expired` 채널로 갑니다. 시험이 끝나면 적어 둔 값으로 다시 `CONFIG SET`을 합니다.
+
 처음에 본 결제 화면은 쿠폰의 기한을 이미 알고 있었습니다. 할인 버튼을 감출 때 Redis에 다시 물어볼 필요가 없었습니다. 마침 이 쿠폰이 Redis의 검사 대상에서도 빠졌다고 해 봅니다. Redis가 다음 검사나 조회에서 만료를 발견할 때까지 알림이 오지 않습니다. 그동안 목록에는 ‘사용 가능’이 그대로 남습니다.
+
+목록도 알림만 기다리지 말고, 쿠폰을 저장할 때 함께 적은 만료 시각으로 ‘사용 가능’을 판단합니다. 알림은 지워진 쿠폰을 목록에서 정리하는 용도로만 씁니다. 알림이 얼마나 늦을지는 주기 검사 설정에 달렸습니다. 기본값은 백그라운드 작업을 1초에 10번 확인하는 [`hz 10`](https://github.com/redis/redis/blob/8.12.2/redis.conf#L2675-L2693)과 검사 강도 [`active-expire-effort 1`](https://github.com/redis/redis/blob/8.12.2/redis.conf#L1340-L1356)입니다.
 
 > [!WARNING]
 > Redis와 연결이 끊긴 동안 놓친 알림은 다시 연결해도 받을 수 없습니다. 결제할 때는 목록에 ‘사용 가능’이라고 표시돼 있어도 쿠폰의 기한을 따로 확인합니다.

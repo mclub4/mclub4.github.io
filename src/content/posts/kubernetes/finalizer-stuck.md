@@ -24,7 +24,7 @@ sources:
 
 ## 삭제가 시작됐는지 확인합니다
 
-네임스페이스는 클러스터의 리소스를 구분하는 단위입니다. `kubectl delete`는 기본적으로 객체가 사라질 때까지 기다립니다(`--wait=true`). 그래서 명령이 돌아오지 않았습니다.
+`kubectl delete`는 기본적으로 객체가 사라질 때까지 기다립니다(`--wait=true`). 그래서 명령이 돌아오지 않았습니다.
 
 내 PC에서 시험용 클러스터가 맞는지 확인하고 `lab`을 조회합니다. 출력은 `kubectl` 형식을 따랐습니다.
 
@@ -57,9 +57,9 @@ status:
 
 finalizer는 삭제 전에 마쳐야 할 정리 작업의 이름입니다. 보통 `metadata.finalizers`에 적습니다. 네임스페이스는 `spec.finalizers`도 씁니다.
 
-[공식 문서](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/)에는 삭제 요청의 응답으로 `202 Accepted`가 나옵니다. v1.38.0에서 기본 설정으로 `kubectl delete`를 실행하면 삭제가 끝나기 전에도 `200 OK`를 받을 수 있습니다.
+[공식 문서](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/)에는 삭제 요청의 응답으로 `202 Accepted`가 나옵니다. 응답 코드만 보고 삭제가 끝났다고 판단하지 않습니다.
 
-다음은 삭제 유예 시간이 없는 경우입니다.
+다음은 삭제 유예 시간(`gracePeriodSeconds`, 객체가 스스로 정리하도록 기다려 주는 초)이 없는 경우입니다.
 
 ```flow
 title: finalizer가 있는 객체를 지울 때
@@ -85,7 +85,7 @@ steps:
 
 `kube-controller-manager`의 네임스페이스 컨트롤러가 `kubernetes` finalizer를 맡습니다. 먼저 API 서버에서 그룹과 버전별로 리소스 종류를 조회합니다. 이 목록을 discovery 정보라고 합니다.
 
-목록이 불완전해도 오류를 기록하고 삭제를 진행합니다. 파드가 남아 있으면 [다른 리소스의 삭제를 미룹니다](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/namespace/deletion/namespaced_resources_deleter.go#L501-L604). 지울 리소스와 오류가 없어야 `spec.finalizers`에서 `kubernetes`를 뺍니다.
+목록이 불완전해도 오류를 기록하고 삭제를 진행합니다. 다만 오류가 남아 있으면 finalizer는 빼지 않습니다. 파드가 남아 있으면 [다른 리소스의 삭제를 미룹니다](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/namespace/deletion/namespaced_resources_deleter.go#L501-L604). 지울 리소스와 오류가 없어야 `spec.finalizers`에서 `kubernetes`를 뺍니다.
 
 `status.conditions`의 다섯 조건 중 `status`가 `True`인 항목부터 봅니다.
 
@@ -124,17 +124,29 @@ NAME                     SERVICE                      AVAILABLE                 
 v1beta1.metrics.k8s.io   kube-system/metrics-server   False (MissingEndpoints)   ...
 ```
 
-`EndpointSlice`에는 Service가 요청을 보낼 주소와 포트가 담깁니다. `MissingEndpoints`는 지정한 포트 이름으로 연결할 수 있는 대상이 없다는 뜻입니다.
+`MissingEndpoints`는 지정한 포트 이름으로 연결할 수 있는 대상이 없다는 뜻입니다.
 
-`kube-system`의 metrics-server 파드가 준비됐는지 확인합니다. Service의 파드 선택 조건과 포트 설정도 봅니다. 파드가 멈췄다면 다시 띄웁니다.
+내 PC에서 metrics-server 파드가 준비됐는지 확인합니다. [metrics-server v0.9.2 배포 파일](https://github.com/kubernetes-sigs/metrics-server/blob/v0.9.2/manifests/base/kustomization.yaml)은 `k8s-app: metrics-server` 레이블을 붙입니다.
 
-폐기한 확장이라면 이 API를 쓰는 곳이 없는지 확인한 뒤 `APIService`를 지웁니다. 이 API가 없으면 `kubectl top`도 쓸 수 없습니다.
+```bash
+kubectl -n kube-system get pods -l k8s-app=metrics-server
+```
+
+`READY`가 `1/1`이 아니면 `kubectl -n kube-system rollout restart deployment/metrics-server`로 다시 띄웁니다. 그래도 안 되면 Service의 선택 조건과 포트를 봅니다. 고친 뒤 `APIService`를 다시 조회합니다. [표 출력 코드](https://github.com/kubernetes/kubernetes/blob/v1.38.0/staging/src/k8s.io/kube-aggregator/pkg/registry/apiservice/etcd/etcd.go#L97-L115)는 정상이면 사유 없이 `True`만 찍습니다.
+
+```console
+$ kubectl get apiservice v1beta1.metrics.k8s.io
+NAME                     SERVICE                      AVAILABLE   AGE
+v1beta1.metrics.k8s.io   kube-system/metrics-server   True        ...
+```
+
+폐기한 확장이라면 이 API를 쓰는 곳이 없는지 확인한 뒤 `kubectl delete apiservice v1beta1.metrics.k8s.io`로 지웁니다. 다시 쓰려면 metrics-server 배포 파일을 다시 적용합니다. 이 API가 없으면 `kubectl top`도 쓸 수 없습니다.
+
+잠시 뒤 같은 `$cond`로 다시 조회해 이 조건이 사라졌는지 확인합니다.
 
 ## 백업 컨트롤러를 먼저 지운 경우
 
-이번에는 CRD(CustomResourceDefinition)로 `Backup`이라는 커스텀 리소스를 정의했습니다. `lab`에 `nightly`라는 객체를 만들었습니다.
-
-백업 컨트롤러가 `nightly`에 `example.com/cleanup` finalizer를 붙였습니다. 그런데 `lab`보다 백업 컨트롤러를 먼저 지웠습니다.
+이번에는 `lab`에 CRD로 정의한 `Backup` 객체 `nightly`가 있습니다. 백업 컨트롤러가 여기에 `example.com/cleanup` finalizer를 붙였는데, `lab`보다 컨트롤러를 먼저 지웠습니다.
 
 네임스페이스 컨트롤러가 삭제를 요청해도 `nightly`는 남습니다. `deletionTimestamp`를 보고 정리할 컨트롤러가 없기 때문입니다.
 
@@ -150,8 +162,6 @@ Some content in the namespace has finalizers remaining:
 example.com/cleanup in 1 resource instances
 ```
 
-첫 메시지에는 남은 리소스의 종류와 수가, 두 번째에는 finalizer 이름이 나옵니다.
-
 우선 백업 컨트롤러를 다시 설치합니다. 컨트롤러가 정리를 마치면 finalizer를 뺍니다. [CRD와 컨트롤러 글](/posts/crd-operator/)에 예제 코드가 있습니다.
 
 ## finalizer를 직접 빼기 전에 확인할 일
@@ -161,14 +171,15 @@ example.com/cleanup in 1 resource instances
 > [!WARNING]
 > 정리를 건너뛰면 버킷의 백업 파일, 클라우드 로드밸런서, DNS 레코드 등이 남을 수 있습니다. 비용이 계속 들거나 접근 권한이 남을 수도 있습니다. 무엇을 정리할지 모르면 finalizer를 빼지 않습니다.
 
-외부 자원을 직접 정리한 뒤 내 PC에서 삭제 중인 `nightly`의 finalizer를 확인합니다. 패치는 **목록 전체를 지우므로** `example.com/cleanup` 하나만 있을 때 실행합니다. [쿠버네티스 블로그](https://kubernetes.io/blog/2021/05/14/using-finalizers-to-control-deletion/)의 패치 예시와 `kubectl`의 출력 형식을 따랐습니다.
+외부 자원을 직접 정리한 뒤 내 PC에서 삭제 중인 `nightly`의 finalizer를 확인합니다. 패치는 **목록 전체를 지우므로** `example.com/cleanup` 하나만 있을 때 실행합니다. 확인과 패치 사이에 목록이 바뀔 수 있어 앞에 `test` 연산을 넣었습니다. 목록이 다르면 패치 전체가 실패합니다. [쿠버네티스 블로그](https://kubernetes.io/blog/2021/05/14/using-finalizers-to-control-deletion/)의 패치 예시와 `kubectl`의 출력 형식을 따랐습니다.
 
 ```console
 $ kubectl -n lab get backups.example.com nightly \
     -o jsonpath='{.metadata.finalizers}{"\n"}'
 ["example.com/cleanup"]
 $ kubectl -n lab patch backups.example.com nightly --type json \
-    --patch='[{"op":"remove","path":"/metadata/finalizers"}]'
+    --patch='[{"op":"test","path":"/metadata/finalizers","value":["example.com/cleanup"]},
+              {"op":"remove","path":"/metadata/finalizers"}]'
 backup.example.com/nightly patched
 ```
 

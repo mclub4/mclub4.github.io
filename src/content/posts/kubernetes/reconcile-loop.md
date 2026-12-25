@@ -4,7 +4,7 @@ description: "파드를 지워도 같은 이름으로 새 파드가 생기는 �
 category: kubernetes
 level: 1
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "스테이트풀셋의 목표가 3개라면 파드 하나를 지워도 컨트롤러가 같은 번호로 새 파드를 만들도록 요청합니다."
   - "2개만 남기려면 스테이트풀셋의 spec.replicas를 2로 바꿉니다."
@@ -119,7 +119,7 @@ UID
 <삭제 후 UID>
 ```
 
-쿠버네티스는 파드를 만들 때마다 고유한 UID를 붙입니다. 앞서 적어 둔 값과 다르면 이름만 같은 새 파드입니다.
+쿠버네티스는 파드를 만들 때마다 고유한 UID를 붙입니다. 앞서 적어 둔 값과 다르면 이름만 같은 새 파드입니다. 디플로이먼트(Deployment)가 관리하는 파드는 이름 끝이 바뀐 새 파드로 다시 생깁니다.
 
 ## 파드를 지워도 숫자 3은 남습니다
 
@@ -202,3 +202,5 @@ $ kubectl -n loop-lab get pods -l app=nginx -o name
 pod/web-0
 pod/web-1
 ```
+
+실습을 마치면 내 PC에서 `kubectl -n loop-lab get all`로 이번에 만든 `web`만 있는지 확인합니다. 그다음 `kubectl delete namespace loop-lab`으로 실습 공간을 지웁니다.

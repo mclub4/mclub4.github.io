@@ -4,14 +4,14 @@ description: "실행 파일과 함께 복사한 라이브러리를 리눅스가 
 category: linux
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "프로그램을 시작할 때 동적 링커가 필요한 공유 라이브러리를 불러오지 못하면 이 오류가 납니다."
   - "신뢰하는 실행 파일에서 `ldd`가 `not found`를 표시하면 검색 경로와 접근 권한, ELF 비트 수를 확인합니다."
   - "이 예제에서는 실행 파일의 `RUNPATH`에 `$ORIGIN/lib`를 넣어 직접 쓰는 `libsum.so`를 실행 파일 옆의 `lib`에서 찾습니다."
 tags: [동적 링커, 공유 라이브러리, readelf, ldd, RUNPATH, LD_LIBRARY_PATH]
 needs: [strace]
-next: [capabilities]
+next: [capabilities, command-path]
 sources:
   - { t: "리눅스 매뉴얼, ld.so의 검색 순서와 보안 실행 모드", u: "https://man7.org/linux/man-pages/man8/ld.so.8.html" }
   - { t: "리눅스 매뉴얼, ldd의 출력과 주의점", u: "https://man7.org/linux/man-pages/man1/ldd.1.html" }
@@ -41,17 +41,16 @@ libsum.so
 서버에서 일반 계정으로 실습용 Bash를 열고 빈 작업 폴더를 만듭니다. 이 셸에서 검색 경로에 영향을 주는 두 변수를 지우고 출력 언어를 영어로 맞춥니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-unset LD_LIBRARY_PATH LD_RUN_PATH
-export LC_ALL=C
-mkdir lib || exit 1
-cat > sum.c <<'EOF'
+work=$(mktemp -d) && cd "$work" &&
+unset LD_LIBRARY_PATH LD_RUN_PATH &&
+export LC_ALL=C &&
+mkdir lib &&
+cat > sum.c <<'EOF' &&
 int sum(int a, int b) {
     return a + b;
 }
 EOF
-cat > add.c <<'EOF'
+cat > add.c <<'EOF' &&
 #include <stdio.h>
 int sum(int, int);
 
@@ -60,8 +59,8 @@ int main(void) {
     return 0;
 }
 EOF
-gcc -fPIC -shared sum.c -o lib/libsum.so || exit 1
-gcc add.c -L./lib -lsum -o add || exit 1
+gcc -fPIC -shared sum.c -o lib/libsum.so &&
+gcc add.c -L./lib -lsum -o add
 ```
 
 첫 번째 `gcc` 명령은 공유 라이브러리를 만듭니다. 두 번째 명령에서 `-lsum`은 `libsum.so`를 쓰겠다는 뜻입니다. `-L./lib`는 **빌드할 때** 이 파일을 찾을 폴더를 지정합니다. 실행할 때 쓸 경로는 따로 적지 않았습니다.
@@ -162,11 +161,24 @@ $ (cd ./lib && ../add-fixed)
 
 `not found` 자리에 파일 경로가 나옵니다. `add-fixed`의 `RUNPATH`는 이 실행 파일이 직접 불러오는 파일에만 쓰입니다. `libsum.so`가 같은 폴더에서 다른 라이브러리를 찾아야 할 수도 있습니다. 이때는 `libsum.so`의 `RUNPATH`에 `$ORIGIN`을 넣습니다.
 
+복사해 온 프로그램을 다시 빌드할 수 없다면 [patchelf](https://github.com/NixOS/patchelf/blob/0.19.3/patchelf.1)로 이미 만든 파일의 `RUNPATH`를 바꿉니다. 매뉴얼에 따르면 `--set-rpath`는 `DT_RUNPATH`를 바꿉니다. patchelf는 따로 설치해야 합니다. 테스트 서버의 작업 폴더에서 원본은 두고 복사본만 고칩니다. 출력 형식은 앞의 `readelf`와 같습니다.
+
+```console
+$ cp -n add add-patched
+$ patchelf --set-rpath '$ORIGIN/lib' add-patched
+$ readelf -d add-patched | grep RUNPATH
+ 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN/lib]
+$ ./add-patched
+7
+```
+
+원본 `add`는 그대로이므로 되돌릴 때는 `add-patched`만 지웁니다.
+
 ## 서버에 설치한 라이브러리는 어디서 확인할까
 
 동적 링커가 매번 폴더를 뒤지지 않도록 라이브러리 이름과 경로를 미리 모아 둔 파일이 `/etc/ld.so.cache`입니다.
 
-테스트 서버에서 `ldconfig -p`로 캐시에 있는 `libc.so.6`을 찾아봅니다. [glibc의 출력 형식](https://sourceware.org/git/?p=glibc.git;a=blob;f=elf/cache.c;hb=glibc-2.44#l165)과 [데비안의 파일 경로](https://packages.debian.org/bookworm/amd64/libc6/filelist)를 따른 예입니다.
+테스트 서버에서 `ldconfig -p`로 캐시에 있는 `libc.so.6`을 찾아봅니다. [glibc의 출력 형식](https://sourceware.org/git/?p=glibc.git;a=blob;f=elf/cache.c;hb=glibc-2.44#l165)과 Debian 13의 glibc 패키지가 [`/lib/x86_64-linux-gnu`를 `/usr/lib/x86_64-linux-gnu`보다 먼저 적는 설정](https://salsa.debian.org/glibc-team/glibc/-/blob/debian/2.41-12/debian/rules.d/build.mk#L269-L276)을 따른 예입니다. Debian 13에서 `/lib`는 `/usr/lib`를 가리키므로 [실제 파일](https://packages.debian.org/trixie/amd64/libc6/filelist)은 `/usr/lib/x86_64-linux-gnu/libc.so.6`입니다.
 
 ```console
 $ /sbin/ldconfig -p | grep 'libc.so.6 ' | head -1
@@ -187,3 +199,5 @@ $ readelf -l add | grep interpreter
 ```
 
 `interpreter` 뒤에 동적 링커의 경로가 적혀 있습니다. [Alpine](https://alpinelinux.org/about/)은 C 표준 라이브러리로 musl을 씁니다. 이미지에 위 경로의 링커가 없으면 [커널은 파일이 없다는 오류를 돌려줍니다](https://man7.org/linux/man-pages/man2/execve.2.html). 이때는 `libsum.so`를 찾는 단계까지 가지 못합니다.
+
+실습이 끝나면 실습용 Bash에서 `cd / && rm -r -- "$work"`로 작업 폴더를 지웁니다.

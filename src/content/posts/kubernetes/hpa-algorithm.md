@@ -4,7 +4,7 @@ description: "CPU 목표가 50%일 때 사용률이 54%, 60%, 20%로 바뀌어�
 category: kubernetes
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "CPU 사용률만 기준으로 삼고 목표가 50%라면 54%는 기본 허용 범위(45~55%) 안이라 파드가 늘지 않습니다."
   - "화면에 60%가 떠도 준비 중인 파드의 사용량을 0으로 놓고 다시 계산하면 허용 범위에 들 수 있습니다."
@@ -15,9 +15,9 @@ next: [cpu-throttling]
 sources:
   - { t: "쿠버네티스 HPA 계산식과 기본 설정", u: "https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/" }
   - { t: "쿠버네티스 HPA 실습, 웹 서버에 부하 주기", u: "https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/" }
-  - { t: "쿠버네티스 1.37 소스 코드, CPU 사용률 계산", u: "https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/controller/podautoscaler/metrics/utilization.go" }
-  - { t: "쿠버네티스 1.37 소스 코드, 준비 중인 파드와 누락된 측정값 처리", u: "https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/controller/podautoscaler/replica_calculator.go" }
-  - { t: "쿠버네티스 1.37 소스 코드, 권장값 기록과 파드 수 조정 한도", u: "https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/controller/podautoscaler/horizontal.go" }
+  - { t: "쿠버네티스 1.38 소스 코드, CPU 사용률 계산", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/podautoscaler/metrics/utilization.go" }
+  - { t: "쿠버네티스 1.38 소스 코드, 준비 중인 파드와 누락된 측정값 처리", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/podautoscaler/replica_calculator.go" }
+  - { t: "쿠버네티스 1.38 소스 코드, 권장값 기록과 파드 수 조정 한도", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/podautoscaler/horizontal.go" }
 ---
 
 웹 서버가 바빠지면 쿠버네티스가 알아서 파드를 늘리도록 설정했습니다. CPU 사용률을 평균 50%로 맞춰 달라고 했습니다. 그런데 54%가 한참 이어져도 파드는 7개 그대로입니다. 요청이 뜸해져 20%까지 떨어졌는데도 당장은 하나도 줄지 않습니다.
@@ -26,7 +26,7 @@ sources:
 
 사용량을 보고 파드 수를 조절하는 기능이 HPA(HorizontalPodAutoscaler)입니다. [쿠버네티스 공식 실습](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/)에서는 CPU 사용률만 보고 파드를 1개에서 10개 사이로 조절합니다.
 
-쿠버네티스 1.37에서 따라 하려면 CPU 사용량을 수집하는 Metrics Server가 필요합니다. 내 PC에서 `kubectl`이 시험용 클러스터의 빈 네임스페이스를 가리키는지 먼저 확인합니다. 빈 작업 폴더에 공식 실습의 [php-apache.yaml](https://raw.githubusercontent.com/kubernetes/website/main/content/en/examples/application/php-apache.yaml)을 저장합니다.
+쿠버네티스 1.38에서 따라 하려면 CPU 사용량을 수집하는 Metrics Server가 필요합니다. 내 PC에서 `kubectl`이 시험용 클러스터의 빈 네임스페이스를 가리키는지 먼저 확인합니다. 빈 작업 폴더에 공식 실습의 [php-apache.yaml](https://raw.githubusercontent.com/kubernetes/website/main/content/en/examples/application/php-apache.yaml)을 저장합니다.
 
 내 PC의 작업 폴더에서 웹 서버를 띄우고 HPA를 만듭니다. 아래는 공식 실습에 나온 출력입니다.
 
@@ -41,7 +41,7 @@ horizontalpodautoscaler.autoscaling/php-apache autoscaled
 내 PC에서 터미널을 하나 더 엽니다. 공식 실습처럼 요청을 계속 보내는 파드를 띄웁니다. 요청을 멈추려면 `Ctrl+C`를 누릅니다.
 
 ```bash
-kubectl run -i --tty load-generator --rm --image=busybox:1.28 --restart=Never \
+kubectl run -i --tty load-generator --rm --image=busybox:1.38.0 --restart=Never \
   -- /bin/sh -c "while sleep 0.01; do wget -q -O- http://php-apache; done"
 ```
 
@@ -53,11 +53,9 @@ NAME         REFERENCE                     TARGET      MINPODS   MAXPODS   REPLI
 php-apache   Deployment/php-apache/scale   305% / 50%  1         10        1          3m
 ```
 
-`REPLICAS`를 보면 아직 파드가 하나입니다. `TARGET`에서 `/` 왼쪽은 현재 CPU 사용률, 오른쪽은 목표 사용률입니다. 쿠버네티스 1.37에서는 열 이름이 `TARGETS`입니다. 값 앞에는 `cpu:`가 붙습니다.
+`REPLICAS`를 보면 아직 파드가 하나입니다. `TARGET`에서 `/` 왼쪽은 현재 CPU 사용률, 오른쪽은 목표 사용률입니다. 쿠버네티스 1.38에서는 열 이름이 `TARGETS`입니다. 값 앞에는 `cpu:`가 붙습니다.
 
-[CPU 요청량](/posts/requests-limits/)만큼 쓰면 사용률이 100%입니다. 실습 파일의 요청량은 `200m`이고 [CPU 한도](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#requests-and-limits)는 `500m`입니다. 한도까지 쓸 때의 사용률은 `500m ÷ 200m × 100 = 250%`입니다. **이 한도가 적용되면 305%를 지속할 수 없습니다.**
-
-305%는 계산 예로만 씁니다. 한도가 1코어이고 파드 하나가 `200m × 3.05 = 610m`을 쓴다고 해 봅니다. 목표가 50%니까 파드 하나당 `100m`씩 쓰면 딱 맞습니다. `610m`을 여섯 파드에 고르게 나누면 하나에 `100m`이 조금 넘습니다.
+[CPU 요청량](/posts/requests-limits/)만큼 쓰면 사용률이 100%입니다. 실습 파일의 요청량은 `200m`입니다. 305%라면 파드 하나가 `200m × 3.05 = 610m`을 쓰는 셈입니다. 목표가 50%니까 파드 하나당 `100m`씩 쓰면 딱 맞습니다. `610m`을 여섯 파드에 고르게 나누면 하나에 `100m`이 조금 넘습니다.
 
 ```text
 desiredReplicas = ceil(currentReplicas × currentMetricValue / desiredMetricValue)
@@ -66,19 +64,9 @@ desiredReplicas = ceil(currentReplicas × currentMetricValue / desiredMetricValu
                = 7
 ```
 
-현재 사용률을 목표 사용률로 나누고 지금 파드 수를 곱합니다. `ceil`은 소수점 아래를 올려 정수로 만드는 함수입니다. 이렇게 나온 7개는 권장값입니다. 실습 파일대로 파드 하나가 한도인 `500m`을 쓴다면 권장값은 `1 × 250 / 50 = 5`개입니다. 한 번에 몇 개까지 늘릴지는 따로 정합니다.
+현재 사용률을 목표 사용률로 나누고 지금 파드 수를 곱합니다. `ceil`은 소수점 아래를 올려 정수로 만드는 함수입니다. 이렇게 나온 7개는 권장값입니다. 한 번에 몇 개까지 늘릴지는 따로 정합니다.
 
-사용률이 안 나오면 내 PC에서 같은 HPA의 `Events`를 봅니다. 아래는 파드에 로그 수집용 컨테이너를 추가한 경우를 가정해 쿠버네티스 1.37 소스 코드의 오류 형식에 맞춘 예입니다.
-
-```console
-$ kubectl describe hpa php-apache
-...
-Events:
-...
-  ... FailedGetResourceMetric ... missing request for cpu in container log of Pod ...
-```
-
-컨테이너별로만 요청량을 정했다면 보조 컨테이너의 요청량이 빠져도 파드의 CPU 사용률을 구할 수 없습니다. 이 예에서는 `log` 컨테이너의 `resources.requests.cpu`를 확인합니다.
+공식 문서의 305%는 계산을 보여 주려는 값입니다. 실습 파일의 [CPU 한도](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#requests-and-limits) `500m`에서는 250%가 최대이고 권장값은 5개입니다.
 
 ## 54%라면 하나 더 늘어야 하지 않을까
 
@@ -86,7 +74,7 @@ Events:
 
 이제 일곱 파드가 모두 요청을 받고 측정값도 다 들어왔습니다. 평균 사용률이 54%라면 `7 × 54 / 50 = 7.56`입니다. 올리면 8개입니다.
 
-그런데 HPA는 올림을 하기 전에 **현재 사용률이 목표에서 얼마나 벗어났는지** 봅니다. 기본 허용 범위는 목표의 위아래 10%입니다. 목표가 50%면 그 10%는 5%포인트입니다. 그래서 45%부터 55%까지는 파드 수를 바꾸지 않습니다.
+그런데 HPA는 올림을 하기 전에 **현재 사용률이 목표에서 얼마나 벗어났는지** 봅니다. 기본 허용 범위는 목표의 위아래 10%입니다. 목표가 50%면 그 10%는 5%포인트입니다. 그래서 45%부터 55%까지는 파드 수를 바꾸지 않습니다. 1.35부터 기본으로 켜진 기능([1.37에서 GA](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/features/kube_features.go#L1689-L1693))으로 `behavior`의 `scaleUp.tolerance`나 `scaleDown.tolerance`를 적으면 HPA마다 이 범위를 바꿀 수 있습니다. 적지 않으면 10%입니다.
 
 반대로 허용 범위를 벗어나도 올림 때문에 그대로일 때가 있습니다. 40%라면 `7 × 40 / 50 = 5.6`이니 6개로 줄일 수 있습니다. 그런데 파드가 2개뿐이라면 같은 40%에서도 `2 × 40 / 50 = 1.6`입니다. 올리면 다시 2개입니다.
 
@@ -105,9 +93,9 @@ rows:
 foot: 늘릴지 판단할 때 일곱 번째 파드의 사용량을 0으로 놓고 요청량만 더합니다.
 ```
 
-`60 × 6 ÷ 7`은 약 51.43입니다. 쿠버네티스 1.37은 사용률의 소수점 아래를 버려 51%로 판단합니다. 기본 허용 범위 안이니 더 늘리지 않습니다. 화면에는 여섯 파드로 계산한 **60%**가 남습니다.
+`60 × 6 ÷ 7`은 약 51.43입니다. 쿠버네티스 1.38은 사용률의 소수점 아래를 버려 51%로 판단합니다. 기본 허용 범위 안이니 더 늘리지 않습니다. 화면에는 여섯 파드로 계산한 **60%**가 남습니다.
 
-준비가 끝난 파드 중에도 측정값이 빠진 파드가 있을 수 있습니다. 쿠버네티스 1.37에서 CPU 목표가 50%라면 늘릴 때는 빠진 값을 0으로 잡습니다. 줄일 때는 그 파드가 요청량의 100%를 쓴다고 봅니다. 다시 계산한 뒤 증감 방향이 바뀌면 파드 수를 그대로 둡니다.
+준비가 끝난 파드 중에도 측정값이 빠진 파드가 있을 수 있습니다. 쿠버네티스 1.38에서 CPU 목표가 50%라면 늘릴 때는 빠진 값을 0으로 잡습니다. 줄일 때는 그 파드가 요청량의 100%를 쓴다고 봅니다. 다시 계산한 뒤 증감 방향이 바뀌면 파드 수를 그대로 둡니다.
 
 ## 20%로 떨어졌는데 왜 바로 줄지 않을까
 
@@ -126,12 +114,12 @@ events:
     tone: orange
   - at: 12시 04분
     t: 권장 5개, 유지 7개
-    d: 이후로는 계속 3개가 나옵니다
+    d: 이 한 번만 5개이고, 그 뒤로는 3개입니다
   - at: 12시 06분
     t: 권장 3개, 현재 5개
     d: 최근 5분의 최댓값은 5개입니다
     tone: blue
-  - at: 12시 10분
+  - at: 12시 09분 이후
     t: 권장 3개, 현재 3개
     d: 5개도 구간 밖으로 빠졌습니다
     tone: green
@@ -145,12 +133,12 @@ events:
 
 앞에서 파드가 1개일 때 HPA가 7개를 권했습니다. 최대 파드 수는 실습과 같은 10개입니다.
 
-| HPA 설정 (1.37, 최근 15초간 변동 없음) | 현재 | 추가 가능 | 조정 후 최대 |
+| HPA 설정 (1.38, 최근 15초간 변동 없음) | 현재 | 추가 가능 | 조정 후 최대 |
 | --- | ---: | ---: | ---: |
 | `spec.behavior` 생략 | 1개 | 3개 | 4개 |
 | `spec.behavior` 설정, `scaleUp` 생략 | 1개 | 4개 | 5개 |
 
-`behavior`를 생략하면 현재 수의 2배와 4개 중 큰 값이 **총수**의 상한입니다. `behavior`에 `scaleDown`만 적으면 `scaleUp`에는 [기본 정책](https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/apis/autoscaling/v2/defaults.go)이 들어갑니다. 이 정책은 최근 15초 동안 **추가**할 수 있는 수를 제한합니다. 4개와 15초 전 파드 수의 100% 중 큰 값을 씁니다.
+`behavior`를 생략하면 현재 수의 2배와 4개 중 큰 값이 **총수**의 상한입니다. `behavior`에 `scaleDown`만 적으면 `scaleUp`에는 [기본 정책](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/apis/autoscaling/v2/defaults.go)이 들어갑니다. 이 정책은 최근 15초 동안 **추가**할 수 있는 수를 제한합니다. 4개와 15초 전 파드 수의 100% 중 큰 값을 씁니다.
 
 아래는 `autoscaling/v2` HPA의 `spec`에서 줄이는 속도만 정한 예입니다. 이 기능은 쿠버네티스 1.23부터 정식으로 지원합니다.
 
@@ -164,3 +152,8 @@ behavior:
 ```
 
 이 정책은 60초 전 파드 수의 10%를 올림해 줄일 수 있는 개수를 정합니다. 최근 5분간 가장 큰 권장값이 3개이고 현재 파드는 7개라고 해 봅니다. 최근 60초 내내 7개였다면 `7 × 0.1 = 0.7`을 올려 1개만 줄일 수 있습니다. 그래서 처음에는 6개가 남습니다.
+
+> [!WARNING]
+> 사용률이 아예 안 나오면 `kubectl describe hpa php-apache`의 `Events`를 봅니다. 파드에 로그 수집용 컨테이너 `log`를 더하고 그 요청량을 빠뜨렸다면 `FailedGetResourceMetric`과 함께 [`missing request for cpu in container log of Pod ...`](https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/controller/podautoscaler/replica_calculator.go#L530) 형식의 오류가 남습니다. 컨테이너 하나라도 `resources.requests.cpu`가 빠지면 파드의 CPU 사용률을 구할 수 없습니다.
+
+실습을 마치면 부하를 보내던 터미널에서 `Ctrl+C`를 누릅니다. 내 PC의 작업 폴더에서 `kubectl delete hpa php-apache`와 `kubectl delete -f php-apache.yaml`로 지웁니다.

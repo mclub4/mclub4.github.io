@@ -4,7 +4,7 @@ description: "802.1Q 태그에서 VLAN 번호를 읽고, 두 스위치의 트렁
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "여러 VLAN의 프레임이 같은 포트로 들어와도 802.1Q 태그가 붙어 있으면 스위치는 태그 속 VLAN 번호로 구별합니다."
   - "양쪽 트렁크 포트가 VLAN 10을 허용해도 한쪽 허용 목록에서 20이 빠지면 VLAN 20의 데이터는 그 연결을 지나지 못합니다."
@@ -40,10 +40,10 @@ $ LC_ALL=C ping -c 1 192.0.2.2
 
 여기서는 두 스위치 모두 Cisco Catalyst 9300(IOS XE 17.18.x)입니다. 두 장비에 VLAN 10과 20이 이미 있고, 서로 연결한 포트는 양쪽 모두 `Gi1/0/1`입니다.
 
-스위치 A의 관리자 콘솔에서 `#` 뒤에 명령을 입력합니다. 아래는 [Cisco 명령 안내서](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/command_reference/b_1718_9300_cr/interface_and_hardware_commands.html)의 출력 형식을 따른 예시입니다.
+스위치 A의 관리자 콘솔에서 명령을 입력합니다. 블록 맨 앞의 `A#`, `B#`은 리눅스 셸이 아니라 각 스위치 콘솔의 프롬프트입니다. 아래는 [Cisco 명령 안내서](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/command_reference/b_1718_9300_cr/interface_and_hardware_commands.html)의 출력 형식을 따른 예시입니다.
 
 ```console
-$ show interfaces gigabitethernet1/0/1 trunk
+A# show interfaces gigabitethernet1/0/1 trunk
 Port        Mode    Encapsulation  Status        Native vlan
 Gi1/0/1     on      802.1q         trunking      1
 
@@ -55,7 +55,7 @@ Gi1/0/1     1,10,20
 스위치 B의 관리자 콘솔에서도 같은 명령을 입력합니다. 같은 안내서의 형식에 맞춘 B 쪽 출력 예시입니다.
 
 ```console
-$ show interfaces gigabitethernet1/0/1 trunk
+B# show interfaces gigabitethernet1/0/1 trunk
 Port        Mode    Encapsulation  Status        Native vlan
 Gi1/0/1     on      802.1q         trunking      1
 
@@ -97,7 +97,7 @@ msgs:
 
 `struct.pack`은 숫자를 바이트로 바꾸고 `unpack_from`은 지정한 위치에서 숫자를 읽습니다. `!H`는 2바이트 정수 하나를 큰 자릿수부터 쓰는 형식입니다. `!HH`는 그런 정수 두 개를 나란히 놓습니다.
 
-파이썬 3.15가 설치된 내 PC의 Bash에서 아래 블록을 한 번에 실행합니다.
+파이썬 3.8 이상이 설치된 내 PC의 Bash에서 아래 블록을 한 번에 실행합니다.
 
 ```bash
 python3 - <<'PY'
@@ -154,26 +154,26 @@ Catalyst 9300은 기본 설정에서 태그 없이 들어온 데이터를 트렁
 
 이때 B가 읽은 번호는 자기 포트에 설정된 1입니다. B의 native VLAN이 10이라면 똑같은 프레임을 VLAN 10으로 분류할 수 있습니다. 그래서 양쪽의 native VLAN을 맞춥니다.
 
-태그를 붙일지는 장비 설정에 따라 달라집니다. Catalyst 9300에서는 IOS XE 16.12.1부터 [`vlan dot1q tag native`](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/command_reference/b_1718_9300_cr/layer_2_3_commands.html)를 지원합니다. 이 명령은 스위치 전체에 적용됩니다. 설정을 켜면 모든 802.1Q 트렁크 포트가 native VLAN 프레임에도 태그를 붙여 내보냅니다.
+태그를 붙일지는 장비 설정에 따라 달라집니다. Catalyst 9300의 IOS XE 17.18.x 명령 안내서에는 [`vlan dot1q tag native`](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/command_reference/b_1718_9300_cr/layer_2_3_commands.html)가 있습니다. 이 명령은 스위치 전체에 적용됩니다. 설정을 켜면 모든 802.1Q 트렁크 포트가 native VLAN 프레임에도 태그를 붙여 내보냅니다.
 
 ## B의 허용 목록에 20을 추가합니다
 
 > [!WARNING]
 > 시험용 트렁크가 맞는지 배선 기록과 양쪽 포트를 대조합니다. B에서 `switchport trunk allowed vlan 20`처럼 `add`를 빼면 기존 목록을 20 하나로 바꿉니다. 잘 통하던 VLAN 10도 끊깁니다.
 
-스위치 B의 관리자 콘솔에서 [Cisco의 트렁크 설정 절차](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/configuration_guide/vlan/b_1718_vlan_9300_cg/configuring_vlan_trunks.html)에 따라 다음 줄을 차례로 입력합니다.
+바꾸기 전의 허용 목록은 앞의 B 출력(`1,10`)에 있습니다. 스위치 B의 관리자 콘솔에서 [Cisco의 트렁크 설정 절차](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/configuration_guide/vlan/b_1718_vlan_9300_cg/configuring_vlan_trunks.html)에 따라 다음 줄을 차례로 입력합니다.
 
-```text
-configure terminal
-interface gigabitethernet1/0/1
-switchport trunk allowed vlan add 20
-end
+```console
+B# configure terminal
+B(config)# interface gigabitethernet1/0/1
+B(config-if)# switchport trunk allowed vlan add 20
+B(config-if)# end
 ```
 
 B의 관리자 콘솔에서 처음 명령을 다시 실행합니다. 아래는 Cisco 명령 안내서의 형식을 따른 변경 후 출력 예시입니다.
 
 ```console
-$ show interfaces gigabitethernet1/0/1 trunk
+B# show interfaces gigabitethernet1/0/1 trunk
 Port        Mode    Encapsulation  Status        Native vlan
 Gi1/0/1     on      802.1q         trunking      1
 
@@ -199,3 +199,5 @@ $ LC_ALL=C ping -c 1 192.0.2.2
 ```
 
 `0 received`가 `1 received`로 바뀌었습니다. VLAN 20에서 B 쪽 시험용 서버의 답이 돌아왔습니다.
+
+지금까지 바꾼 것은 실행 중인 설정(running-config)뿐입니다. B의 콘솔에서 `copy running-config startup-config`로 저장해야 스위치를 다시 켜도 VLAN 20이 허용 목록에 남습니다. 되돌릴 때는 같은 인터페이스에서 `switchport trunk allowed vlan remove 20`을 입력합니다.

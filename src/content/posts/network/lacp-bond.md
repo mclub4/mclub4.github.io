@@ -4,7 +4,7 @@ description: "스위치의 포트 채널은 살아 있는데 리눅스가 bond0�
 category: network
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "리눅스의 `active-backup`은 쓰던 링크의 장애를 감지하면 대기 중인 정상 링크로 바꿉니다."
   - "`802.3ad`로 두 링크를 함께 쓰려면 서버와 스위치가 LACP로 두 포트를 같은 묶음에 넣어야 합니다."
@@ -56,10 +56,10 @@ MII Status: up
 
 스위치에서는 같은 VLAN에 속한 두 포트를 포트 채널 1에 넣었습니다. `eth0`은 `Gi1/0/1`에, `eth1`은 `Gi1/0/2`에 연결했습니다.
 
-`eth1` 쪽 랜선이 빠진 상태에서 스위치 관리자 콘솔에 다음 명령을 입력합니다. 아래는 [Cisco 명령 안내서](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/command_reference/b_1718_9300_cr/layer_2_3_commands.html)의 형식에 맞춘 예시입니다.
+`eth1` 쪽 랜선이 빠진 상태에서 리눅스 셸이 아니라 스위치 관리자 콘솔의 `switch#` 프롬프트 뒤에 다음 명령을 입력합니다. 아래는 [Cisco 명령 안내서](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/command_reference/b_1718_9300_cr/layer_2_3_commands.html)의 형식에 맞춘 예시입니다.
 
 ```console
-$ show etherchannel 1 summary
+switch# show etherchannel 1 summary
 ...
 Group  Port-channel  Protocol    Ports
 ------+-------------+-----------+----------------------------------------
@@ -70,7 +70,7 @@ Group  Port-channel  Protocol    Ports
 
 ## 서버는 왜 묶음 전체를 down으로 볼까
 
-이 서버에 설정한 최소 링크 수는 두 개입니다. 시험 서버에서 관리자 권한으로 `bond0`의 상태를 확인하면 포트별 LACP 정보도 보입니다. 아래는 [리눅스 6.12 소스](https://github.com/torvalds/linux/blob/v6.12/drivers/net/bonding/bond_procfs.c#L58-L263)의 출력 형식을 따른 예시입니다.
+이 서버의 본딩 설정에는 최소 링크 수(`min_links`)가 2로 들어 있습니다. 이 값이 원인입니다. 시험 서버에서 관리자 권한으로 `bond0`의 상태를 확인하면 포트별 LACP 정보도 보입니다. 아래는 [리눅스 6.12 소스](https://github.com/torvalds/linux/blob/v6.12/drivers/net/bonding/bond_procfs.c#L58-L263)의 출력 형식을 따른 예시입니다.
 
 ```console
 $ sudo cat /proc/net/bonding/bond0
@@ -102,7 +102,7 @@ MII Status: down
 ...
 ```
 
-리눅스는 `bond0` 안에서 함께 쓸 수 있는 포트끼리 한 그룹으로 묶습니다. 이 그룹을 aggregator라고 합니다. `Active Aggregator Info`는 그중 지금 선택한 그룹의 정보입니다. [그룹 번호(`Aggregator ID`)](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-515/Layer-2/Bonding-Link-Aggregation/)가 1이고 `eth0` 아래에도 1이 찍혔습니다. 두 번호는 서버 안에서 비교합니다. 스위치의 `Po1`과 번호를 맞출 필요는 없습니다.
+리눅스는 `bond0` 안에서 함께 쓸 수 있는 포트끼리 한 그룹으로 묶습니다. 이 그룹을 aggregator라고 합니다. `Active Aggregator Info`는 그중 지금 선택한 그룹의 정보입니다. 그룹을 고르는 기준은 [커널 Bonding HOWTO의 `ad_select`](https://docs.kernel.org/6.12/networking/bonding.html)에 있습니다. 그룹 번호(`Aggregator ID`)가 1이고 `eth0` 아래에도 1이 찍혔습니다. 두 번호는 서버 안에서 비교합니다. 스위치의 `Po1`과 번호를 맞출 필요는 없습니다.
 
 첫 번째 `MII Status`는 `bond0` 전체의 상태입니다. 커널은 [선택한 그룹에서 살아 있는 포트 수](https://github.com/torvalds/linux/blob/v6.12/drivers/net/bonding/bond_3ad.c#L2742-L2772)를 최소 링크 수인 `Min links`와 비교합니다. 랜선 두 가닥 중 하나가 빠져 `Number of ports`는 1입니다. **최소 두 개에 못 미치니 `eth0`은 `up`이어도 `bond0`은 `down`입니다.**
 
@@ -151,26 +151,26 @@ rows:
 
 ## 스위치 두 대에 한 가닥씩 꽂으면 어떨까
 
-두 스위치가 LACP로 서로 다른 장비 ID를 알리면 리눅스는 두 링크를 다른 그룹에 넣습니다. 양쪽 포트 채널 이름을 `Po1`로 맞춰도 마찬가지입니다. 두 링크가 다 살아 있어도 선택한 그룹에는 하나만 남습니다.
+두 스위치가 LACP로 서로 다른 장비 ID를 알리면 리눅스는 두 링크를 다른 그룹에 넣습니다. 포트 채널 이름을 `Po1`로 맞춰도 선택한 그룹에는 링크가 하나만 남습니다. 두 스위치를 따로 운영한다면 앞서 본 `active-backup`을 씁니다. 두 포트가 같은 망에 닿고 서버가 링크 장애를 감지할 수 있어야 합니다.
 
-두 스위치를 독립적으로 운영하면서 한쪽을 예비로 두려면 앞서 본 `active-backup`을 쓸 수 있습니다. 두 포트가 같은 망에 닿고 서버가 링크 장애를 감지할 수 있어야 합니다.
-
-[IEEE 802.1AX](https://1.ieee802.org/tsn/802-1ax-rev/)는 여러 장비가 협력해 한 묶음을 구성하는 방식도 다룹니다. 스위치 제조사도 별도의 방식을 개발했습니다. 예를 들어 Catalyst 9300 두 대를 [스택](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/configuration_guide/lyr2/b_1718_lyr2_9300_cg/configuring_etherchannels.html)으로 묶으면 한 장비처럼 동작합니다. 두 장비에 걸쳐 포트 채널 하나를 만들면 서버는 두 링크에서 같은 상대 장비 ID를 받습니다.
-
-장비 ID 외에 [리눅스가 비교하는 값](https://github.com/torvalds/linux/blob/v6.12/drivers/net/bonding/bond_3ad.c#L1581-L1590)이 하나 더 있습니다. 각 장비는 함께 묶을 수 있는 포트에 같은 번호를 붙입니다. 이 번호가 키(key)입니다. 두 랜선의 서버 쪽 키끼리, 스위치 쪽 키끼리 같아야 합니다. 서버와 스위치가 서로 같은 번호를 쓸 필요는 없습니다.
+Catalyst 9300 두 대를 [스택](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/configuration_guide/lyr2/b_1718_lyr2_9300_cg/configuring_etherchannels.html)으로 묶으면 한 장비처럼 동작합니다. 두 장비에 걸쳐 포트 채널 하나를 만들면 서버는 두 링크에서 같은 장비 ID를 받습니다. 리눅스는 장비 ID와 함께 [키(key)](https://github.com/torvalds/linux/blob/v6.12/drivers/net/bonding/bond_3ad.c#L1581-L1590)도 비교합니다. 함께 묶을 포트에 각 장비가 붙이는 번호로, 서버 쪽 키끼리, 스위치 쪽 키끼리 같아야 합니다.
 
 ## 한 가닥만 남아도 통신하게 하려면
 
-처음 예에서 스위치는 `port-channel min-links`의 기본값인 1을 씁니다. 리눅스의 `802.3ad` 모드에서 `min_links`의 기본값은 0이고 1과 똑같이 동작합니다. 시험 서버에서만 이 값을 2로 높여 뒀습니다.
+처음 예에서 스위치는 `port-channel min-links`의 기본값인 1을 씁니다. 리눅스의 `802.3ad` 모드에서 `min_links`의 기본값은 0이고 1과 똑같이 동작합니다. 이 서버는 앞에서 본 대로 2로 설정돼 있습니다.
 
 > [!WARNING]
 > 두 링크의 대역폭이 모두 필요해서 정한 기준이라면 낮추지 않습니다. 아래 명령은 별도 콘솔로 접속한 시험 서버에서만 실행합니다.
 
-시험 서버에서 `eth0`만 남은 채로 [최소 링크 수](https://github.com/iproute2/iproute2/blob/v7.4.0/ip/iplink_bond.c#L347-L352)를 1로 낮춥니다. 재부팅 뒤에 쓸 설정 파일은 바뀌지 않습니다.
+시험 서버에서 `eth0`만 남은 채로 지금 값을 확인한 뒤 [최소 링크 수](https://github.com/iproute2/iproute2/blob/v7.4.0/ip/iplink_bond.c#L347-L352)를 1로 낮춥니다. 이 값은 본딩 장치를 내리지 않고 바꿀 수 있습니다.
 
-```bash
-sudo ip link set dev bond0 type bond min_links 1
+```console
+$ cat /sys/class/net/bond0/bonding/min_links
+2
+$ sudo ip link set dev bond0 type bond min_links 1
 ```
+
+이 명령은 재부팅하면 사라집니다. 되돌릴 때는 같은 명령에서 1을 2로 바꿉니다. 계속 쓰려면 netplan의 `bond0` 아래 `parameters`에 `min-links: 1`을 적고 `sudo netplan try`로 적용합니다.
 
 같은 시험 서버에서 `bond0`의 상태를 다시 읽습니다. 아래는 [커널의 링크 상태 판정](https://github.com/torvalds/linux/blob/v6.12/drivers/net/bonding/bond_options.c#L1553-L1562) 결과를 앞과 같은 형식으로 나타낸 예입니다.
 

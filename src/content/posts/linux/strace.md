@@ -4,14 +4,14 @@ description: "strace로 프로그램이 어느 폴더에서 설정 파일을 찾
 category: linux
 level: 2
 date: 2026-12-24
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "`strace -e trace=openat`으로 `openat`에 넘긴 경로와 결과를 봅니다."
   - "경로가 상대 경로이고 첫 인자가 `AT_FDCWD`라면 호출한 프로세스의 현재 작업 폴더에서 찾습니다."
   - "설정 파일 이름이 안 보이면 `-f -e trace=%file`로 자식 프로세스와 파일 이름을 받는 다른 시스템 콜까지 살펴봅니다."
 tags: [strace, 시스템 콜, openat, ENOENT, 상대 경로]
 needs: [everything-is-a-file]
-next: [dynamic-linking, ebpf]
+next: [dynamic-linking, ebpf, vfs-lookup]
 sources:
   - { t: "strace 매뉴얼, 추적 범위와 경로 표시", u: "https://man7.org/linux/man-pages/man1/strace.1.html" }
   - { t: "리눅스 매뉴얼, openat의 경로와 오류", u: "https://man7.org/linux/man-pages/man2/open.2.html" }
@@ -29,10 +29,9 @@ sources:
 서버에서 빈 작업 폴더를 만들고 그 안에 `report` 폴더를 만듭니다. 설정 파일 `app.conf`와 스크립트 `run`을 나란히 둡니다.
 
 ```bash
-work=$(mktemp -d) || exit 1
-cd "$work" || exit 1
-mkdir report || exit 1
-printf '%s\n' 'lang=ko' > report/app.conf
+work=$(mktemp -d) && cd "$work" &&
+mkdir report &&
+printf '%s\n' 'lang=ko' > report/app.conf &&
 cat > report/run <<'EOF'
 exec 2>/dev/null
 if IFS= read -r line < app.conf; then
@@ -60,7 +59,7 @@ $ dash report/run
 서버의 같은 작업 폴더에서 추적한 뒤 `app.conf`가 들어간 줄을 찾습니다. 출력은 위 스크립트와 `strace` 매뉴얼의 형식을 따른 예시입니다.
 
 ```console
-$ log=$(mktemp "$PWD/trace.XXXXXXXX") || exit 1
+$ log=$(mktemp "$PWD/trace.XXXXXXXX")
 $ strace -e trace=openat -o "$log" dash report/run
 설정 파일이 없습니다
 $ grep -F app.conf "$log"
@@ -101,7 +100,7 @@ items:
 이번에는 서버에서 `report`로 들어가 같은 스크립트를 추적합니다. 괄호 안에서만 폴더를 바꾸므로 명령이 끝나면 원래 자리에서 기록을 볼 수 있습니다. 출력은 위 스크립트와 `strace` 매뉴얼의 형식을 따른 예시입니다.
 
 ```console
-$ log=$(mktemp "$PWD/trace.XXXXXXXX") || exit 1
+$ log=$(mktemp "$PWD/trace.XXXXXXXX")
 $ (cd report && strace -e trace=openat -o "$log" dash run)
 lang=ko
 $ grep -F app.conf "$log"
@@ -121,7 +120,7 @@ openat(AT_FDCWD, "app.conf", O_RDONLY)  = 3
 서버의 작업 폴더에서 처음 실패한 명령을 다시 추적합니다. 아래는 `strace` 매뉴얼의 형식을 따른 예시입니다. 작업 폴더는 `/tmp/example`로 바꾸고 추적 기록은 경로 주변만 남겼습니다.
 
 ```console
-$ log=$(mktemp "$PWD/trace.XXXXXXXX") || exit 1
+$ log=$(mktemp "$PWD/trace.XXXXXXXX")
 $ strace -f -y -e trace=%file -o "$log" dash report/run
 설정 파일이 없습니다
 $ grep -F app.conf "$log"
@@ -130,9 +129,11 @@ $ grep -F app.conf "$log"
 
 꺾쇠괄호 안의 폴더에 따옴표 안의 이름을 붙여 봅니다. 셸이 열려고 한 경로는 `/tmp/example/app.conf`입니다. 설정 파일이 있는 곳은 `/tmp/example/report/app.conf`입니다.
 
+실습을 마치면 같은 셸에서 `cd ~ && rm -r -- "$work"`로 작업 폴더와 추적 기록을 지웁니다.
+
 > [!WARNING]
 > 시스템 콜이 잦은 프로그램은 추적하는 동안 크게 느려질 수 있습니다. 운영 서버에서는 추적할 대상과 시간을 먼저 정합니다.
 
-이미 실행 중인 프로그램은 해당 서버에서 `strace -f -y -e trace=%file -p PID`로 추적합니다. `PID` 자리에 대상 프로세스 번호를 넣습니다. 추적 권한이 있어야 합니다. `-f`와 `-p`를 함께 쓰면 대상의 다른 스레드도 따라갑니다.
+이미 실행 중인 프로그램은 해당 서버에서 `strace -f -y -e trace=%file -p PID`로 추적합니다. `PID` 자리에 대상 프로세스 번호를 넣습니다. 추적 권한이 있어야 합니다. [Yama](https://docs.kernel.org/admin-guide/LSM/Yama.html)의 `kernel.yama.ptrace_scope`가 1이면 같은 계정의 프로세스라도 자식이 아니면 붙을 수 없습니다. [Ubuntu는 이 제한을 기본으로 켭니다](https://documentation.ubuntu.com/security/security-features/security-features-overview/). 이때는 앞에 `sudo`를 붙여 `sudo strace -f -y -e trace=%file -p PID`로 붙습니다. `-f`와 `-p`를 함께 쓰면 대상의 다른 스레드도 따라갑니다.
 
 추적을 시작하기 전에 연 파일은 기록에 나오지 않습니다. 프로그램에 설정을 다시 읽는 기능이 있다면 추적을 시작한 뒤에 그 기능을 씁니다. `-p`로 붙었다면 `Ctrl+C`로 추적을 끝내도 프로그램은 계속 실행됩니다.

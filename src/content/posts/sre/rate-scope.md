@@ -4,7 +4,7 @@ description: "같은 가격 조회 300건이라도 Envoy가 어디서 요청 수
 category: sre
 level: 2
 date: 2026-12-25
-checked: 2026-12-24
+checked: 2026-12-25
 tldr:
   - "Envoy 프로세스 세 개가 각각 초당 100건씩 허용하면 한 사람의 요청이 고르게 나뉠 때 초당 300건이 통과할 수 있습니다."
   - "요청마다 토큰을 하나씩 쓰면 초당 100개씩 채워도 용량이 20개인 버킷 하나로는 한꺼번에 최대 20건만 통과합니다."
@@ -32,7 +32,7 @@ sources:
 
 한 대에 50건이 오면 50건이 다 통과하고, 200건이 와도 100건만 통과합니다. 파이썬의 `min`으로 도착한 건수와 100 중 작은 값을 고릅니다. `sum`으로 세 대의 값을 더하면 전체 통과 건수가 나옵니다.
 
-파이썬 3이 설치된 내 PC의 Bash에서 `python3`부터 마지막 `PY`까지 실행합니다. 출력은 [파이썬 공식 문서](https://docs.python.org/3/library/functions.html#print)의 형식에 맞춰 계산한 예시입니다.
+파이썬 3이 설치된 내 PC의 Bash에서 `python3`부터 마지막 `PY`까지 실행합니다. 아래 출력은 식을 계산한 결과입니다.
 
 ```console
 $ python3 - <<'PY'
@@ -82,6 +82,24 @@ A가 100건을 한꺼번에 통과시킬 수 있었던 건 토큰이 100개 있�
 | `tokens_per_fill` | `100` | `fill_interval` 동안 채울 토큰 수 |
 | `fill_interval` | `1s` | 채우는 속도를 계산할 때 쓰는 시간 |
 
+각 프록시의 `http_filters` 목록에 넣는 필터 설정은 다음과 같습니다. [Envoy 1.40.2 문서의 예](https://www.envoyproxy.io/docs/envoy/v1.40.2/configuration/http/http_filters/local_rate_limit_filter)에서 값만 바꿨습니다.
+
+```yaml
+- name: envoy.filters.http.local_ratelimit
+  typed_config:
+    "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+    stat_prefix: price_limit
+    token_bucket: { max_tokens: 100, tokens_per_fill: 100, fill_interval: 1s }
+    filter_enabled:
+      default_value: { numerator: 100, denominator: HUNDRED }
+    filter_enforced:
+      default_value: { numerator: 100, denominator: HUNDRED }
+```
+
+`filter_enabled`는 버킷을 확인할 요청의 비율이고, `filter_enforced`는 그중 토큰이 없을 때 실제로 거절할 비율입니다. 첫 절의 "전부 검사하고 한도를 넘으면 거절"이 두 값을 100%로 둔 것입니다. [둘 다 기본값이 0%](https://github.com/envoyproxy/envoy/blob/v1.40.2/api/envoy/extensions/filters/http/local_ratelimit/v3/local_rate_limit.proto#L58-L68)라서, 빼면 `token_bucket`만 있어도 요청을 하나도 거절하지 않습니다.
+
+운영 프록시에 처음 넣을 때는 `filter_enforced`를 0으로 두고 한 대에만 적용합니다. 그러면 거절하지 않고 `price_limit.http_local_rate_limit.rate_limited` 통계만 늘어납니다. 이 값으로 거절될 요청 수를 확인한 뒤 100으로 올립니다. 문제가 생기면 0으로 되돌립니다.
+
 토큰을 채우는 속도는 [토큰 수를 시간(초)으로 나눠서](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/extensions/filters/common/local_ratelimit/local_ratelimit_impl.cc#L81-L87) 구합니다. 위 설정에서는 `100개 ÷ 1초 = 초당 100개`입니다. Envoy [1.31.0부터](https://www.envoyproxy.io/docs/envoy/v1.40.2/version_history/v1.31/v1.31.0) 로컬 필터는 버킷을 확인할 때마다 [직전 확인 때부터 지난 시간에 비례해](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/common/common/token_bucket_impl.h#L56-L81) 토큰을 채웁니다. 타이머로 `fill_interval`마다 토큰을 채우던 방식은 [1.34.0에서](https://www.envoyproxy.io/docs/envoy/v1.40.2/version_history/v1.34/v1.34.0) 없어졌습니다.
 
 처음에 A가 요청 100건을 한꺼번에 받아 토큰을 모두 썼습니다. 다음 요청이 0.5초 뒤에 도착하면 토큰이 `100 × 0.5 = 50`개 생깁니다. 이때 50건이 더 통과하면 첫 1초 안에 벌써 150건입니다. 초당 100개는 토큰이 다시 차는 속도입니다. 1초 동안 통과한 요청 수에는 처음에 쌓여 있던 토큰으로 받은 몫도 들어갑니다.
@@ -100,7 +118,9 @@ Envoy [1.19.0부터](https://www.envoyproxy.io/docs/envoy/v1.40.2/version_histor
 
 이번에는 세 프록시가 가격 조회 요청을 받을 때마다 같은 외부 서비스에 허용 여부를 묻습니다. Envoy가 지원하는 전역 제한 방식 중 하나입니다.
 
-세 대 모두 [판정 요청](https://www.envoyproxy.io/docs/envoy/v1.40.2/api-v3/service/ratelimit/v3/rls.proto)에 가격 조회라는 작업 이름과 인증으로 확인한 사용자 ID를 담습니다. 요청 수를 세는 방법은 서비스가 정합니다. 여기서는 **사용자 ID마다 버킷 하나**를 두고 토큰을 초당 100개씩 최대 100개까지 채웁니다.
+세 대 모두 [판정 요청](https://www.envoyproxy.io/docs/envoy/v1.40.2/api-v3/service/ratelimit/v3/rls.proto)에 가격 조회라는 작업 이름과 인증으로 확인한 사용자 ID를 담습니다. 요청 수를 세는 방법은 서비스가 정합니다. 여기서는 직접 만든 서비스가 **사용자 ID마다 버킷 하나**를 두고 토큰을 초당 100개씩 최대 100개까지 채운다고 가정합니다.
+
+널리 쓰는 참고 구현 [envoyproxy/ratelimit](https://github.com/envoyproxy/ratelimit)는 토큰 버킷이 아닙니다. 초, 분, 시, 일 같은 단위 시간이 [시작될 때마다](https://github.com/envoyproxy/ratelimit/blob/f69b44cd18133df11624d453f0020ee1f4b5a3e3/src/limiter/cache_key.go#L109-L110) 새로 개수를 셉니다. 이 서비스를 쓰면 아래의 10밀리초 계산 대신 300건이 같은 1초 단위 안에 들어왔는지가 결과를 정합니다.
 
 ```seq
 title: 같은 사용자의 토큰이 하나 남았을 때
@@ -116,7 +136,7 @@ foot: 다음 토큰이 하나 채워지기 전에 서비스가 두 요청을 차
 
 앞에서처럼 한 사람이 보낸 300건이 동시에 도착하고 버킷은 가득 차 있다고 해 봅니다. 이번에는 세 대에 도착한 건수를 먼저 더한 뒤 100과 비교합니다.
 
-같은 PC의 Bash에서 `python3`부터 마지막 `PY`까지 실행합니다. 출력은 [파이썬 공식 문서](https://docs.python.org/3/library/functions.html#print)의 형식을 따른 계산 예시입니다.
+같은 PC의 Bash에서 `python3`부터 마지막 `PY`까지 실행합니다.
 
 ```console
 $ python3 - <<'PY'
