@@ -89,7 +89,7 @@ category: linux      # linux network kubernetes hardware security observability 
 level: 1             # 1 기초, 2 중급, 3 심화
 date: 2026-12-24
 checked: 2026-12-24  # 내용을 마지막으로 확인한 날
-tldr:                # 먼저 결론. 2~3문장. 이것만 읽어도 답을 알 수 있게
+tldr:                # 글 위의 "1분 요약". 먼저 결론을 2~3문장으로. 이것만 읽어도 답을 알 수 있게
   - "첫 번째 결론입니다."
   - "두 번째 결론입니다."
 tags: [종료 코드, exit, 셸 스크립트]   # 검색에 쓰는 말 3~6개

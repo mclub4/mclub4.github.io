@@ -87,3 +87,16 @@
 .prose .dg .wg-ring { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; } .wg-ring li { text-align: center; } .wg-ring b { display: grid; place-items: center; height: 52px; border-radius: 8px; background: var(--tint); color: var(--muted); font-size: 1.125rem; font-weight: 700; } .wg-ring .full b { background: var(--cb); color: var(--ci); } .wg-ring .hot b { background: var(--c); color: #fff; } :root[data-theme='dark'] .wg-ring .hot b { color: #10131a; } .wg-ring small { display: block; margin-top: 0.2rem; font-size: 0.8125rem; line-height: 1.25; color: var(--muted); }
 @media (max-width: 520px) { .prose .dg .wg-ring { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media print { .prose { font-size: 10.5pt; } .toc, .copy, .after { display: none !important; } }
+
+/* 읽기 목록: 제목 아래 단추 하나, 글 끝에 "다 읽음"과 목록 단추 */
+.rl-b { display: inline-flex; align-items: center; gap: 0.45rem; }
+.rl-b svg { width: 17px; height: 17px; flex: none; } .rl-b.on svg { fill: currentColor; }
+.rl-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; margin-top: 1rem; }
+.rl-top small { color: var(--muted); font-size: 0.9375rem; }
+.rl-end { background: var(--tint); border-radius: 12px; padding: clamp(1.1rem, 3vw, 1.4rem) clamp(1.1rem, 3.2vw, 1.5rem); max-width: 728px; }
+.after .rl-end h2 { font-size: 1.125rem; margin-bottom: 0.35rem; }
+.rl-end > p { color: var(--sub); }
+.rl-acts { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+.rl-end .chip { min-height: 48px; background: var(--bg); } .rl-end .chip:hover { background: var(--tint-2); }
+.rl-end .rl-nx { margin-top: 1rem; color: var(--ink); }
+.rl-off { color: var(--muted); font-size: 0.9375rem; }

@@ -33,6 +33,7 @@ const areas = CATEGORIES.map((c) => ({ c, list: paths.filter((p) => p.area === c
                   <small>글 {p.list.length}편 · {p.levels.map(([n, k]) => `${n} ${k}`).join(', ')} · 약 {p.total}분</small>
                 </summary>
                 <ol>{p.list.map((x) => <li><a href={`/posts/${x.id}/`}>{x.data.title}</a><small>{levelName(x.data.level)} · {minutes(x.body)}분</small></li>)}</ol>
+                <p class="rl-path" data-rl-box hidden><button class="chip" type="button" data-rl-path={p.list.map((x) => x.id).join(' ')}>이 순서를 읽기 목록에 넣기</button><span data-rl-msg role="status"></span></p>
                 {p.quiz > 0 && <p class="pq-go"><a class="more" href={`/quiz/?path=${p.id}`}>이 순서의 문제 {p.quiz}개 풀기</a></p>}
               </details>
             </li>
@@ -69,5 +70,7 @@ const areas = CATEGORIES.map((c) => ({ c, list: paths.filter((p) => p.area === c
   details ol a { font-weight: 600; } details ol a:hover { color: var(--link); text-decoration: underline; text-underline-offset: 0.22em; }
   details ol small { display: block; margin-top: 0.1rem; color: var(--muted); font-size: 0.875rem; }
   .pq-go { margin: -0.4rem 1.3rem 1.2rem; }
-  @media (max-width: 560px) { summary { padding: 1rem 2.9rem 1.05rem 1.05rem; } summary::after { right: 1.15rem; } details ol, .pq-go { margin-inline: 1.05rem; } }
+  .rl-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin: -0.3rem 1.3rem 1.2rem; }
+  .rl-path span { font-size: 0.9375rem; color: var(--sub); }
+  @media (max-width: 560px) { summary { padding: 1rem 2.9rem 1.05rem 1.05rem; } summary::after { right: 1.15rem; } details ol, .pq-go, .rl-path { margin-inline: 1.05rem; } }
 </style>

@@ -39,6 +39,7 @@ code, pre, kbd { font-family: var(--mono); font-variant-ligatures: none; }
 ::selection { background: var(--ink); color: var(--bg); }
 :focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 4px; }
 [hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .wrap { padding-inline: var(--margin); max-width: calc(1120px + 2 * var(--margin)); margin-inline: auto; }
 /* 글이 짧은 쪽에서도 바닥글이 화면 아래에 붙는다 */
 body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; } main { flex: 1 0 auto; }
@@ -69,12 +70,19 @@ body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100
 .icon:hover { background: var(--tint); }
 .icon svg { width: 21px; height: 21px; }
 :root[data-theme='dark'] .sun, :root:not([data-theme='dark']) .moon { display: none; }
+/* 읽기 목록: 넓은 화면은 메뉴 글자 옆에 남은 글 수, 좁은 화면은 도구 칸의 아이콘 위에 작은 숫자 */
+.top nav .rl-n { margin-left: 0.35rem; padding: 0.1rem 0.45rem; border-radius: 99px; background: var(--tint-2); color: var(--ink); font-size: 0.8125rem; font-weight: 700; }
+.tools .rl-i { display: none; position: relative; }
+.rl-i .rl-n { position: absolute; top: 3px; right: 0; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 99px; background: var(--ink); color: var(--bg); font-size: 0.6875rem; font-weight: 700; line-height: 18px; text-align: center; }
+.rl-i[aria-current] { background: var(--tint); }
 .skip { position: absolute; left: -999px; top: 8px; z-index: 50; background: var(--ink); color: var(--bg); padding: 0.5rem 1rem; border-radius: 10px; }
 .skip:focus { left: 12px; }
 @media (max-width: 560px) {
   .top .wrap { min-height: 56px; gap: 0.95rem; }
   .logo { font-size: 1.0625rem; } .top nav { gap: 0.8rem; } .top nav a { font-size: 0.9375rem; } .icon { width: 38px; }
+  .top nav .nav-rl { display: none; } .tools .rl-i { display: grid; }
 }
+@media (max-width: 400px) { .top .wrap { gap: 0.7rem; } .icon { width: 35px; } } /* 도구 칸 아이콘이 세 개라 360px에서도 한 줄에 들어가게 */
 
 /* 검색 창 */
 .find { width: min(640px, calc(100vw - 24px)); max-height: min(620px, 82vh); margin: 9vh auto auto; padding: 0; border: 0; border-radius: 14px; background: var(--bg); color: var(--ink); overflow: hidden; }

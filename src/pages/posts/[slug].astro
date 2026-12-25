@@ -41,14 +41,22 @@ const inline = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
       <header class="ph">
         <h1>{d.title}</h1>
         <p class="meta"><a href={`/${c.id}/`}>{c.name}</a> · {levelName(d.level)} · {minutes(post.body)}분 · {day(d.checked)} 확인</p>
+        <div class="rl-top" data-rl-box hidden><button class="chip rl-b" type="button" data-rl-list={post.id}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h11v17l-5.5-4.2-5.5 4.2z" /></svg><span>읽기 목록에 넣기</span></button><small data-rl-state={post.id}></small></div>
       </header>
       <div class="prose">
-        <section class="tldr" aria-label="먼저 결론"><h2>먼저 결론</h2>{d.tldr.map((t) => <p set:html={inline(t)} />)}</section>
+        <section class="tldr" aria-label="1분 요약"><h2>1분 요약</h2>{d.tldr.map((t) => <p set:html={inline(t)} />)}</section>
         {needs.length > 0 && <p class="needs">먼저 읽으면 좋은 글: {needs.map((p, i) => <>{i > 0 && ', '}<a href={`/posts/${p.id}/`}>{p.data.title}</a></>)}</p>}
         {toc.length > 1 && <details class="toc-m"><summary>이 글의 차례 <small>{toc.length}개 절</small></summary><ol>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol>{ends.length > 0 && <p class="toc-x">글 끝: {ends.map((e, i) => <>{i > 0 && ' · '}<a href={`#${e.slug}`}>{e.text}</a></>)}</p>}</details>}
         <Content />
       </div>
       <div class="after">
+        <section class="rl-end" aria-labelledby="rl-end-h" data-rl-box hidden>
+          <h2 id="rl-end-h">읽기 기록</h2>
+          <p data-rl-state={post.id} data-rl-empty="다 읽었으면 표시해 두세요. 저절로 표시되지 않고, 기록은 이 브라우저에만 남습니다."></p>
+          <div class="rl-acts"><button class="btn" type="button" data-rl-read={post.id}>다 읽음</button><button class="chip rl-b" type="button" data-rl-list={post.id}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h11v17l-5.5-4.2-5.5 4.2z" /></svg><span>읽기 목록에 넣기</span></button></div>
+          <p class="rl-nx" data-rl-next={post.id} hidden></p>
+        </section>
+        <p class="rl-off" data-rl-off hidden>이 브라우저는 저장 공간(localStorage)을 쓸 수 없어 읽기 목록과 읽음 표시를 쓸 수 없습니다.</p>
         {hasQuiz && <div id="check" class="anchor"><PostQuiz slug={post.id} /></div>}
         {d.sources.length > 0 && <section class="src"><h2>참고 자료</h2><ul>{d.sources.map((x) => <li><a href={x.u} target="_blank" rel="noopener">{x.t}</a></li>)}</ul></section>}
         {hasNext && <section class="next anchor" id="next"><h2>이어서 읽기</h2>

@@ -1,0 +1,43 @@
+---
+// 내 읽기 목록: 넣은 글을 내가 정한 순서로 보인다. 목록은 이 브라우저(localStorage)에만 있고, 화면은 reading-page.ts가 그린다.
+import Base from '../layouts/Base.astro';
+import '../styles/list.css';
+import '../styles/reading.css';
+---
+<Base title="읽기 목록" description="읽을 글을 모아 순서를 정해 두는 곳입니다. 목록은 이 브라우저에만 저장됩니다." noindex>
+  <div class="wrap rl-page">
+    <header class="page-h"><h1>읽기 목록</h1><p>읽고 싶은 글을 모아 읽을 순서를 정해 두는 곳입니다. 목록은 이 브라우저에만 저장됩니다. 첫 화면에는 목록에서 아직 읽지 않은 첫 글이 하루 한 편씩 보입니다.</p></header>
+    <noscript><p class="rl-note">읽기 목록은 자바스크립트를 켜야 쓸 수 있습니다. 글은 <a class="more" href="/posts/">글 목록</a>에서 그대로 읽을 수 있습니다.</p></noscript>
+    <p class="rl-note" data-rl-off hidden>이 브라우저는 저장 공간(localStorage)을 쓸 수 없어 읽기 목록을 만들 수 없습니다. 사생활 보호 모드를 끄거나 다른 브라우저에서 열어 주세요.</p>
+    <div data-rl-app hidden>
+      <div class="ptool rl-tool">
+        <div class="seg" role="group" aria-label="보기 방식"><button class="chip" type="button" data-view="full" aria-pressed="true">전체 보기</button><button class="chip" type="button" data-view="sum" aria-pressed="false">요약만 보기</button></div>
+        <p class="pcount" data-rl-count></p>
+      </div>
+      <p class="rl-help" data-rl-help>위로, 아래로 단추로 읽을 순서를 바꿉니다. 다 읽은 글은 목록에 남고 ‘읽음’으로 표시됩니다.</p>
+      <ol class="rl-list" data-rl-items></ol>
+      <div class="rl-empty" data-rl-none tabindex="-1" hidden>
+        <p>읽기 목록이 비어 있습니다.</p>
+        <p>글 화면 제목 아래의 ‘읽기 목록에 넣기’ 단추나 글 카드 오른쪽 위의 작은 단추로 한 편씩 넣을 수 있습니다. <a class="more" href="/path/">공부 순서</a>에서는 순서 하나를 통째로 넣을 수 있습니다.</p>
+      </div>
+      <section class="rl-move" aria-labelledby="rl-move-h">
+        <h2 id="rl-move-h">다른 브라우저로 옮기기</h2>
+        <p>목록은 한 줄에 글 하나씩, 글 주소의 이름(slug)으로 적습니다. 복사해서 다른 브라우저의 이 쪽에 붙여 넣으세요. 읽음 표시는 옮겨지지 않습니다.</p>
+        <div class="rl-cols">
+          <div>
+            <label for="rl-out">내보낼 목록</label>
+            <textarea id="rl-out" readonly rows="6" spellcheck="false"></textarea>
+            <p class="rl-row"><button class="chip" type="button" data-rl-copy>목록 복사</button><span data-rl-copied role="status"></span></p>
+          </div>
+          <div>
+            <label for="rl-in">가져올 목록</label>
+            <textarea id="rl-in" rows="6" spellcheck="false" placeholder="first-commands&#10;command-path"></textarea>
+            <p class="rl-row"><button class="chip" type="button" data-rl-import>가져오기</button><span data-rl-imported role="status"></span></p>
+            <p class="rl-small">지금 목록 끝에 붙입니다. 이미 있는 글은 건너뛰고, 없는 이름은 무시합니다.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</Base>
+<script>import '../scripts/reading-page';</script>

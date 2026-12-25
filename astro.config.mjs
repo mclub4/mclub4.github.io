@@ -8,7 +8,7 @@ export default defineConfig({
   trailingSlash: 'always',
   compressHTML: true,
   devToolbar: { enabled: false },
-  integrations: [sitemap({ filter: (page) => !page.includes('/dev/') })],
+  integrations: [sitemap({ filter: (page) => !page.includes('/dev/') && !page.endsWith('/reading/') })],
   markdown: {
     processor: unified({
       remarkPlugins: [remarkKorean, remarkDiagrams, remarkCallouts],

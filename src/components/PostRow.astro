@@ -1,5 +1,6 @@
 ---
-// 글 목록의 카드 하나: 위에 분야·난이도·읽는 시간, 가운데 제목, 아래 설명
+// 글 목록의 카드 하나: 위에 분야·난이도·읽는 시간, 가운데 제목, 아래 설명.
+// 오른쪽 위의 작은 단추는 읽기 목록에 넣고 뺀다. 카드 링크 밖에 두어 누르는 곳이 겹치지 않는다(스크립트가 켜지고 저장할 수 있을 때만 보인다).
 import type { Post } from '../lib/posts';
 import { minutes } from '../lib/posts';
 import { category, levelName } from '../config';
@@ -9,4 +10,5 @@ const d = post.data;
 ---
 <li class="row pr" data-c={d.category} data-l={d.level}>
   <a href={`/posts/${post.id}/`}><small>{showCategory && <em class="pc">{category(d.category).name}</em>}{showLevel && <i class={`lv lv-${d.level}`}>{levelName(d.level)}</i>}<em>{minutes(post.body)}분</em></small><b>{d.title}</b><span>{d.description}</span></a>
+  <button class="rl-card" type="button" data-rl-card={post.id} aria-pressed="false" aria-label={`읽기 목록에 넣기: ${d.title}`} hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h11v17l-5.5-4.2-5.5 4.2z" /></svg></button>
 </li>

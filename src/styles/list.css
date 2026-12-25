@@ -10,6 +10,14 @@
 .row small { display: block; font-size: 0.875rem; color: var(--muted); }
 @media (max-width: 560px) { .row a { padding: 1rem 1.05rem 1.05rem; } .row span { -webkit-line-clamp: 3; } }
 
+/* 카드 오른쪽 위의 읽기 목록 단추. 카드 링크와 겹치지 않게 맨 위 줄 오른쪽을 비워 둔다 */
+.pr { position: relative; }
+.pr small { padding-right: 2.4rem; }
+.rl-card { position: absolute; top: 0.4rem; right: 0.45rem; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 9px; color: var(--muted); }
+.rl-card:hover { background: var(--tint-2); color: var(--ink); }
+.rl-card svg { width: 19px; height: 19px; }
+.rl-card[aria-pressed='true'] { color: var(--c); } .rl-card[aria-pressed='true'] svg { fill: currentColor; }
+@media (max-width: 560px) { .rl-card { top: 0.25rem; right: 0.3rem; width: 38px; height: 36px; } } /* 좁은 카드는 위 여백이 작아 단추가 제목에 닿지 않게 줄인다 */
 /* 카드 맨 위 줄: 분야, 난이도, 읽는 시간 */
 .pr small { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.55rem; line-height: 1.4; }
 .pr small em { font-style: normal; }
@@ -42,7 +50,6 @@
 .pfind input:focus { outline: 2px solid var(--c); outline-offset: 1px; border-color: transparent; }
 .pcount { font-size: 0.9375rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
 @media (max-width: 640px) { .seg { flex: 1 1 100%; } .seg .chip { flex: 1; padding-inline: 0.4rem; } }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .filters { display: grid; gap: 0.6rem; margin-bottom: clamp(1.75rem, 4vw, 2.5rem); }
 .filters div { display: flex; flex-wrap: wrap; gap: 0.4rem; }

@@ -26,6 +26,9 @@ const count = (id: string) => all.filter((p) => p.data.category === id).length;
         <p>리눅스 첫 명령부터 커널 안쪽까지, 그림과 명령 출력으로 설명합니다. 기초, 중급, 심화 글 {all.length}편과 문제 {TOTAL.toLocaleString('ko-KR')}개가 있습니다.</p>
         <div class="acts"><a class="btn" href="/posts/">글 읽기</a><a class="btn btn-2" href="/quiz/">학습지 풀기</a></div>
         {starts.length > 0 && <p class="start">처음 오셨다면 {starts.map((p, i) => <>{i > 0 && ', '}<a class="more" href={`/path/#${p.id}`}>{p.name}</a></>)} 가운데 하나를 골라 차례대로 읽어 보세요.</p>}
+        {/* 오늘 읽을 글: 읽기 목록에서 아직 읽지 않은 첫 글. 목록이 비면 안내 한 줄만 보인다(reading.ts가 채운다) */}
+        <section class="today" aria-labelledby="today-h" data-rl-today hidden></section>
+        <p class="today-none" data-rl-hint hidden>읽기 목록을 만들면 여기에 하루 한 편씩 보입니다. <a class="more" href="/path/">공부 순서에서 고르기</a></p>
       </div>
       <div class="hero-q">
         <h2>한 문제 풀어 보세요</h2>

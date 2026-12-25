@@ -46,8 +46,13 @@ const nav = [ { href: '/posts/', t: '글' }, { href: '/path/', t: '공부 순서
         <a class="logo" href="/">{SITE.name}</a>
         <nav aria-label="주 메뉴">
           {nav.map((n) => <a href={n.href} aria-current={here.startsWith(n.href) ? 'page' : undefined}>{n.t}</a>)}
+          <a class="nav-rl" href="/reading/" aria-current={here.startsWith('/reading/') ? 'page' : undefined}>읽기 목록<span class="rl-n" data-rl-n hidden></span></a>
         </nav>
         <div class="tools">
+          <a class="icon rl-i" href="/reading/" aria-current={here.startsWith('/reading/') ? 'page' : undefined}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h11v17l-5.5-4.2-5.5 4.2z" /></svg>
+            <span class="sr">읽기 목록</span><span class="rl-n" data-rl-n hidden></span>
+          </a>
           <button class="icon" type="button" data-find aria-label="검색 열기">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
           </button>
@@ -65,6 +70,7 @@ const nav = [ { href: '/posts/', t: '글' }, { href: '/path/', t: '공부 순서
           <li><a href="/posts/">글</a></li>
           <li><a href="/path/">공부 순서</a></li>
           <li><a href="/quiz/">학습지</a></li>
+          <li><a href="/reading/">읽기 목록</a></li>
           <li><a href="/about/">소개</a></li>
           <li><a href="/rss.xml">RSS</a></li>
           <li><a href={SITE.repo} rel="noopener">GitHub</a></li>
@@ -79,8 +85,10 @@ const nav = [ { href: '/posts/', t: '글' }, { href: '/path/', t: '공부 순서
       </form>
       <ul role="listbox" aria-label="검색 결과"></ul>
     </dialog>
+    <p class="sr" role="status" data-rl-say></p>
     <script>
       import '../scripts/site';
+      import '../scripts/reading';
     </script>
   </body>
 </html>
