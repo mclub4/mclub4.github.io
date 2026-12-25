@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import '../styles/list.css';
-import { PATHS } from '../data/paths';
+import { PATHS, HOME_PATHS } from '../data/paths';
 import { allPosts, minutes } from '../lib/posts';
 import { CATEGORIES, LEVELS, levelName } from '../config';
 const by = Object.fromEntries((await allPosts()).map((p) => [p.id, p]));
@@ -13,11 +13,12 @@ const paths = PATHS.map((p) => ({ ...p, list: p.posts.map((s) => by[s]).filter(B
   return { ...p, area, levels, avg: p.list.reduce((s, x) => s + x.data.level, 0) / p.list.length, total: p.list.reduce((s, x) => s + minutes(x.body), 0) };
 });
 // 분야 안에서는 쉬운 주제부터(글 난이도의 평균이 낮은 순)
+const starts = HOME_PATHS.slice(0, 3).map((id) => paths.find((p) => p.id === id)).filter((p): p is (typeof paths)[number] => !!p);
 const areas = CATEGORIES.map((c) => ({ c, list: paths.filter((p) => p.area === c.id).sort((a, b) => a.avg - b.avg) })).filter((a) => a.list.length);
 ---
 <Base title="공부 순서" description="리눅스 첫걸음부터 커널 안쪽까지, 주제별로 글을 읽는 순서를 정리했습니다.">
   <div class="wrap">
-    <header class="page-h"><h1>공부 순서</h1><p>주제 {paths.length}개를 분야별로 묶었습니다. 주제를 누르면 읽을 글이 차례대로 나옵니다. 위에서부터 읽으면 앞 글의 내용이 뒤 글로 이어집니다.</p></header>
+    <header class="page-h"><h1>공부 순서</h1><p>주제 {paths.length}개를 분야별로 묶었습니다. 주제를 누르면 읽을 글이 차례대로 나옵니다. 위에서부터 읽으면 앞 글의 내용이 뒤 글로 이어집니다.</p>{starts.length > 0 && <p>처음이라면 {starts.map((p, i) => <>{i > 0 && ', '}<a class="more" href={`#${p.id}`}>{p.name}</a></>)} 가운데 하나부터 읽어 보세요.</p>}</header>
     {areas.map((a) => (
       <section class="area" aria-labelledby={`a-${a.c.id}`}>
         <header class="area-h"><h2 id={`a-${a.c.id}`}>{a.c.name}</h2><small>주제 {a.list.length}개</small></header>
