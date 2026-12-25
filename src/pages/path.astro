@@ -4,13 +4,14 @@ import '../styles/list.css';
 import { PATHS, HOME_PATHS } from '../data/paths';
 import { allPosts, minutes } from '../lib/posts';
 import { CATEGORIES, LEVELS, levelName } from '../config';
+import { BANK } from '../lib/quiz';
 const by = Object.fromEntries((await allPosts()).map((p) => [p.id, p]));
 const paths = PATHS.map((p) => ({ ...p, list: p.posts.map((s) => by[s]).filter(Boolean) })).filter((p) => p.list.length).map((p) => {
   // 글이 가장 많은 분야에 묶는다. 수가 같으면 첫 글의 분야를 따른다.
   const n: Record<string, number> = {}; p.list.forEach((x) => (n[x.data.category] = (n[x.data.category] ?? 0) + 1));
   const area = Object.keys(n).sort((a, b) => n[b] - n[a] || (a === p.list[0].data.category ? -1 : b === p.list[0].data.category ? 1 : 0))[0];
   const levels = LEVELS.map((l) => [l.name, p.list.filter((x) => x.data.level === l.n).length] as const).filter(([, k]) => k);
-  return { ...p, area, levels, avg: p.list.reduce((s, x) => s + x.data.level, 0) / p.list.length, total: p.list.reduce((s, x) => s + minutes(x.body), 0) };
+  return { ...p, area, levels, quiz: BANK.filter((q) => p.posts.includes(q.p ?? '')).length, avg: p.list.reduce((s, x) => s + x.data.level, 0) / p.list.length, total: p.list.reduce((s, x) => s + minutes(x.body), 0) };
 });
 // 분야 안에서는 쉬운 주제부터(글 난이도의 평균이 낮은 순)
 const starts = HOME_PATHS.slice(0, 3).map((id) => paths.find((p) => p.id === id)).filter((p): p is (typeof paths)[number] => !!p);
@@ -32,6 +33,7 @@ const areas = CATEGORIES.map((c) => ({ c, list: paths.filter((p) => p.area === c
                   <small>글 {p.list.length}편 · {p.levels.map(([n, k]) => `${n} ${k}`).join(', ')} · 약 {p.total}분</small>
                 </summary>
                 <ol>{p.list.map((x) => <li><a href={`/posts/${x.id}/`}>{x.data.title}</a><small>{levelName(x.data.level)} · {minutes(x.body)}분</small></li>)}</ol>
+                {p.quiz > 0 && <p class="pq-go"><a class="more" href={`/quiz/?path=${p.id}`}>이 순서의 문제 {p.quiz}개 풀기</a></p>}
               </details>
             </li>
           ))}
@@ -66,5 +68,6 @@ const areas = CATEGORIES.map((c) => ({ c, list: paths.filter((p) => p.area === c
   details ol li { padding: 0.35rem 0; line-height: 1.5; }
   details ol a { font-weight: 600; } details ol a:hover { color: var(--link); text-decoration: underline; text-underline-offset: 0.22em; }
   details ol small { display: block; margin-top: 0.1rem; color: var(--muted); font-size: 0.875rem; }
-  @media (max-width: 560px) { summary { padding: 1rem 2.9rem 1.05rem 1.05rem; } summary::after { right: 1.15rem; } details ol { margin-inline: 1.05rem; } }
+  .pq-go { margin: -0.4rem 1.3rem 1.2rem; }
+  @media (max-width: 560px) { summary { padding: 1rem 2.9rem 1.05rem 1.05rem; } summary::after { right: 1.15rem; } details ol, .pq-go { margin-inline: 1.05rem; } }
 </style>
