@@ -27,6 +27,13 @@ const mark = (s: string, words: string[]) => {
   for (const w of words) if (w) h = h.replace(new RegExp(esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), (m) => `<mark>${m}</mark>`);
   return h;
 };
+// 본문에서 찾은 곳 앞뒤를 잘라 보여 준다. 낱말 가운데서 자르지 않는다.
+const cut = (b: string, at: number, n: number) => {
+  let i = Math.max(0, at - 30), j = Math.min(b.length, at + n + 70);
+  if (i > 0) { const k = b.indexOf(' ', i); i = k >= 0 && k < at ? k + 1 : i; }
+  if (j < b.length) { const k = b.lastIndexOf(' ', j); j = k > at + n ? k : j; }
+  return (i > 0 ? '… ' : '') + b.slice(i, j) + (j < b.length ? ' …' : '');
+};
 function draw() {
   if (!docs) return;
   const q = input.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
@@ -38,7 +45,7 @@ function draw() {
       const t = d.t.toLowerCase().includes(w), k = d.k.toLowerCase().includes(w), s = d.d.toLowerCase().includes(w), at = d.b.toLowerCase().indexOf(w);
       if (!t && !k && !s && at < 0) return { d, n: 0, ex };
       n += (t ? 12 : 0) + (k ? 6 : 0) + (s ? 4 : 0) + (at >= 0 ? 1 : 0);
-      if (!s && at >= 0) ex = (at > 30 ? '… ' : '') + d.b.slice(Math.max(0, at - 30), at + 70) + ' …';
+      if (!s && at >= 0) ex = cut(d.b, at, w.length);
     }
     return { d, n, ex };
   }).filter((h) => h.n > 0).sort((a, b) => b.n - a.n).slice(0, words.length ? 20 : 8);

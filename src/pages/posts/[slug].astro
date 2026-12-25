@@ -7,7 +7,7 @@ import '../../styles/article.css';
 import '../../styles/list.css';
 import { allPosts, minutes, day } from '../../lib/posts';
 import { category, levelName } from '../../config';
-import { nextInPath } from '../../data/paths';
+import { PATHS } from '../../data/paths';
 
 export async function getStaticPaths() {
   const posts = await allPosts();
@@ -18,9 +18,16 @@ const { Content, headings } = await render(post);
 const d = post.data, c = category(d.category);
 const by = Object.fromEntries(posts.map((p) => [p.id, p]));
 const needs = d.needs.map((id) => by[id]).filter(Boolean);
-const follow = [...new Set([...d.next, ...nextInPath(post.id)])].map((id) => by[id]).filter((p) => p && p.id !== post.id);
-const same = posts.filter((p) => p.data.category === d.category && p.id !== post.id && !follow.includes(p) && Math.abs(p.data.level - d.level) <= 1);
-const more = [...follow, ...same].slice(0, 3);
+// 이 글이 들어 있는 공부 순서마다 앞뒤 글. 화면에는 두 개까지 싣고 나머지는 이름만 적는다.
+// 앞뒤 글이 똑같은 공부 순서는 한 칸에 이름을 함께 적는다.
+const trails = PATHS.map((p) => ({ p, list: p.posts.map((id) => by[id]).filter(Boolean) })).map(({ p, list }) => ({ p, list, i: list.indexOf(post) })).filter((t) => t.i >= 0)
+  .map((t) => ({ ...t, prev: t.list[t.i - 1], next: t.list[t.i + 1], also: [] as { p: (typeof PATHS)[number]; n: number; i: number }[] }));
+const merged = trails.filter((t, k) => { const same = trails.slice(0, k).find((u) => u.prev === t.prev && u.next === t.next); if (same) same.also.push({ p: t.p, n: t.list.length, i: t.i }); return !same; });
+const shown = merged.slice(0, 2), rest = merged.slice(2);
+const inTrail = new Set(shown.flatMap((t) => [t.list[t.i - 1], t.list[t.i + 1]]).filter(Boolean));
+const follow = [...new Set([...d.next, ...trails.map((t) => t.list[t.i + 1]?.id)])].map((id) => by[id]).filter((p) => p && p.id !== post.id && !inTrail.has(p));
+const same = posts.filter((p) => p.data.category === d.category && p.id !== post.id && !follow.includes(p) && !inTrail.has(p) && Math.abs(p.data.level - d.level) <= 1);
+const more = [...follow, ...same].slice(0, shown.length ? 2 : 3);
 const toc = headings.filter((h) => h.depth === 2);
 const inline = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 ---
@@ -34,12 +41,24 @@ const inline = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
       <div class="prose">
         <section class="tldr" aria-label="먼저 결론"><h2>먼저 결론</h2>{d.tldr.map((t) => <p set:html={inline(t)} />)}</section>
         {needs.length > 0 && <p class="needs">먼저 읽으면 좋은 글: {needs.map((p, i) => <>{i > 0 && ', '}<a href={`/posts/${p.id}/`}>{p.data.title}</a></>)}</p>}
+        {toc.length > 1 && <details class="toc-m"><summary>이 글의 차례 <small>{toc.length}개 절</small></summary><ol>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol></details>}
         <Content />
       </div>
       <div class="after">
         <PostQuiz slug={post.id} />
         {d.sources.length > 0 && <section class="src"><h2>참고 자료</h2><ul>{d.sources.map((x) => <li><a href={x.u} target="_blank" rel="noopener">{x.t}</a></li>)}</ul></section>}
-        {more.length > 0 && <section><h2>이어서 읽기</h2><ul class="rows">{more.map((p) => <PostRow post={p} />)}</ul></section>}
+        {(shown.length > 0 || more.length > 0) && <section class="next"><h2>이어서 읽기</h2>
+          {shown.map((t) => { const { prev, next } = t, all = [{ p: t.p, n: t.list.length, i: t.i }, ...t.also]; return (
+            <nav class="trail" aria-label={`공부 순서 ${all.map((x) => x.p.name).join(', ')}`}>
+              {all.map((x) => <p class="trail-h"><a href={`/path/#${x.p.id}`}>{x.p.name}</a> <span>공부 순서 {x.n}편 가운데 {x.i + 1}번째 글</span></p>)}
+              <div class="trail-l">
+                {prev ? <a class="trail-prev" href={`/posts/${prev.id}/`} rel="prev"><small>← 이전 글</small><b>{prev.data.title}</b></a> : <p class="trail-end">이 공부 순서의 첫 글입니다.</p>}
+                {next ? <a class="trail-next" href={`/posts/${next.id}/`} rel="next"><small>다음 글 →</small><b>{next.data.title}</b></a> : <p class="trail-end">이 공부 순서의 마지막 글입니다. <a class="more" href="/path/">다른 공부 순서 보기</a></p>}
+              </div>
+            </nav>); })}
+          {rest.length > 0 && <p class="trail-more">이 글이 들어 있는 다른 공부 순서: {rest.map((t, k) => <>{k > 0 && ', '}<a class="more" href={`/path/#${t.p.id}`}>{t.p.name}</a></>)}</p>}
+          {more.length > 0 && <>{shown.length > 0 && <h3 class="next-h">같이 읽으면 좋은 글</h3>}<ul class="rows">{more.map((p) => <PostRow post={p} />)}</ul></>}
+        </section>}
       </div>
     </article>
     <nav class="toc" aria-label="이 글의 차례">{toc.length > 1 && <><b>이 글의 차례</b>{toc.map((h) => <a href={`#${h.slug}`}>{h.text}</a>)}</>}</nav>

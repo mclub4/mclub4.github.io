@@ -3,7 +3,8 @@ import Base from '../layouts/Base.astro';
 ---
 <Base title="없는 주소입니다" noindex>
   <div class="wrap">
-    <header class="page-h"><h1>없는 주소입니다</h1><p>주소가 바뀌었거나 글이 지워졌습니다. 위쪽 돋보기로 글을 찾거나 아래에서 다시 시작하세요.</p></header>
-    <p><a class="btn" href="/posts/">글 목록 보기</a></p>
+    <header class="page-h"><h1>없는 주소입니다</h1><p>주소가 바뀌었거나 글이 지워졌습니다. 글을 검색하거나 목록에서 다시 찾아 보세요.</p></header>
+    <p class="acts-404"><button class="btn" type="button" data-find>글 검색</button><a class="btn btn-2" href="/posts/">글 목록 보기</a><a class="btn btn-2" href="/path/">공부 순서 보기</a></p>
   </div>
 </Base>
+<style>.acts-404 { display: flex; flex-wrap: wrap; gap: 0.6rem; }</style>
