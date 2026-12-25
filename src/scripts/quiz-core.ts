@@ -12,8 +12,19 @@ export const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let
 export const shuffle = <T,>(arr: T[], r: () => number) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 export const orderOf = (q: Q, seed: number) => shuffle([0, 1, 2, 3], rng(seed ^ (q.i * 7919)));
 
-const norm = (s: string) => s.normalize('NFC').trim().toLowerCase().replace(/^[`'"]+|[`'"]+$/g, '').replace(/^\$\s+/, '').replace(/\s+/g, ' ').replace(/[.。]$/, '');
-export const isRight = (q: Q, g: Given) => g !== null && (q.y === 's' ? [String(q.a), ...(q.x ?? [])].some((v) => norm(v) === norm(String(g))) : g === q.a);
+// 짧게 적기 채점: 전각 문자, 대소문자, 감싼 따옴표·백틱, 맨 앞 프롬프트($), 겹친 빈칸, 기호 옆 빈칸, 끝의 마침표는 따지지 않는다.
+const Q_MARK = /^[`'"‘’“”]+|[`'"‘’“”]+$/g;
+const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase().replace(/[.。]$/, '').replace(Q_MARK, '').replace(/^\$\s+/, '').replace(/\s+/g, ' ').replace(/ ?([=:,;|/()[\]{}<>]) ?/g, '$1').replace(/[.。]$/, '').replace(Q_MARK, '');
+const accepted = (q: Q) => [String(q.a), ...(q.x ?? [])].filter((v, i, a) => a.findIndex((w) => norm(w) === norm(v)) === i);
+export const isRight = (q: Q, g: Given) => g !== null && (q.y === 's' ? accepted(q).some((v) => norm(v) === norm(String(g))) : g === q.a);
+// 두 문자열이 한 글자만 다른지(바꾸기·더하기·빼기·이웃한 두 글자 바꿔 쓰기 하나). 오타를 알려 주는 데만 쓰고, 채점은 바꾸지 않는다.
+const oneOff = (a: string, b: string) => {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+};
+export const nearMiss = (q: Q, g: Given) => q.y === 's' && typeof g === 'string' && !isRight(q, g) && accepted(q).some((v) => norm(v).length >= 4 && /[a-z가-힣]/.test(norm(v)) && oneOff(norm(v), norm(g))); // 숫자 답은 한 자리만 달라도 다른 값이므로 알리지 않는다
 export const answerText = (q: Q) => (q.y === 'c' ? q.o![q.a as number] : q.y === 'o' ? (q.a ? '맞다' : '아니다') : `\`${q.a}\``);
 // 채점 문장에 넣을 정답. 객관식은 화면에 보이는 번호로 말한다.
 const answerSay = (q: Q, ord: number[]) => (q.y === 'c' ? `${ord.indexOf(q.a as number) + 1}번` : q.y === 'o' ? `‘${q.a ? '맞다' : '아니다'}’` : `\`${q.a}\``);
@@ -30,8 +41,8 @@ export const store = {
   clear() { try { localStorage.removeItem(KEY); } catch {} },
 };
 
-type CardOpts = { seed: number; posts?: Record<string, string>; head?: string; grade?: boolean; given?: Given | undefined; onAnswer?: (g: Given, right: boolean) => void; onFix?: () => void; repo?: string; skip?: boolean };
-export type Card = { el: HTMLElement; reveal: () => void; press: (key: string) => boolean; answered: () => boolean };
+type CardOpts = { seed: number; posts?: Record<string, string>; head?: string; grade?: boolean; given?: Given | undefined; onAnswer?: (g: Given, right: boolean) => void; onFix?: () => void; repo?: string; skip?: boolean; quiet?: boolean; sr?: string };
+export type Card = { el: HTMLElement; reveal: (quiet?: boolean) => void; press: (key: string) => boolean; answered: () => boolean; focus: () => void };
 
 // 긴 로그는 터미널처럼 다음 줄로 넘긴다. 열을 맞춘 표는 줄을 넘기면 읽을 수 없으므로 옆으로 민다.
 const wraps = (c: string) => { const l = c.split('\n'); return l.some((x) => x.length > 60) && l.filter((x) => /\S {2,}\S/.test(x)).length < 2; };
@@ -43,21 +54,28 @@ export function card(q: Q, o: CardOpts): Card {
   const ord = q.y === 'c' ? orderOf(q, o.seed) : [];
   const opts = q.y === 'c' ? ord.map((k, i) => `<button type="button" class="opt" data-v="${k}"><kbd>${i + 1}</kbd><span>${inline(q.o![k])}</span></button>`).join('')
     : q.y === 'o' ? '<button type="button" class="opt" data-v="true"><kbd>1</kbd><span>맞다</span></button><button type="button" class="opt" data-v="false"><kbd>2</kbd><span>아니다</span></button>' : '';
-  el.innerHTML = `<${H} class="q-t">${inline(q.q)}</${H}>${q.c ? `<pre class="q-code${wraps(q.c) ? ' wrap' : ''}"${wraps(q.c) ? '' : ' tabindex="0"'}><code>${esc(q.c)}</code></pre>` : ''}` +
-    (q.y === 's' ? `<form class="q-short"><input type="text" aria-label="답" placeholder="답을 적으세요" autocomplete="off" autocapitalize="off" spellcheck="false">${o.grade ? '<button class="btn">확인</button>' : ''}</form>` : `<div class="opts opts-${q.y}" role="group" aria-label="보기">${opts}</div>`) +
-    `${o.grade && o.skip !== false ? '<button type="button" class="q-skip more">모르겠어요. 답 보기</button>' : ''}<div class="q-why" aria-live="polite" hidden></div>`;
+  const tid = `q${q.i}-${Math.floor(o.seed % 1e6)}-t`;
+  el.innerHTML = `<${H} class="q-t" id="${tid}" tabindex="-1">${o.sr ? `<span class="q-sr">${esc(o.sr)} </span>` : ''}${inline(q.q)}</${H}>${q.c ? `<pre class="q-code${wraps(q.c) ? ' wrap' : ''}"${wraps(q.c) ? '' : ' tabindex="0"'}><code>${esc(q.c)}</code></pre>` : ''}` +
+    (q.y === 's' ? `<form class="q-short"><input type="text" aria-label="답" aria-describedby="${tid}" placeholder="답을 적으세요" autocomplete="off" autocapitalize="off" spellcheck="false">${o.grade ? '<button class="btn">확인</button>' : ''}</form>` : `<div class="opts opts-${q.y}" role="group" aria-label="보기">${opts}</div>`) +
+    `${o.grade && o.skip !== false ? '<button type="button" class="q-skip more">모르겠어요. 답 보기</button>' : ''}<p class="q-sr" role="status"></p><div class="q-why" hidden></div>`;
   let given: Given | undefined = o.given, done = false;
   const why = el.querySelector<HTMLElement>('.q-why')!, btns = [...el.querySelectorAll<HTMLButtonElement>('.opt')], input = el.querySelector('input');
   const val = (b: HTMLElement): Given => (q.y === 'c' ? Number(b.dataset.v) : b.dataset.v === 'true');
   const paint = () => btns.forEach((b) => b.setAttribute('aria-pressed', String(given !== undefined && val(b) === given)));
-  const reveal = () => {
+  const reveal = (quiet = o.quiet) => {
     if (done) return; done = true; const g = given === undefined ? null : given, ok = isRight(q, g); el.classList.add('done', ok ? 'ok' : 'no');
-    btns.forEach((b) => { b.disabled = true; if (val(b) === q.a) b.classList.add('good'); else if (val(b) === g) b.classList.add('bad'); });
+    // 정답과 고른 답을 색만으로 구분하지 않도록 글자로도 적는다.
+    btns.forEach((b) => { b.disabled = true; const v = val(b), m = v === q.a ? '정답' : v === g ? '고른 답' : ''; if (v === q.a) b.classList.add('good'); else if (v === g) b.classList.add('bad'); if (m) b.insertAdjacentHTML('beforeend', `<em class="opt-m">${m}</em>`); });
     if (input) { input.value = String(g ?? ''); input.disabled = true; const b = el.querySelector<HTMLButtonElement>('.q-short button'); if (b) b.hidden = true; } el.querySelector('.q-skip')?.remove();
     const fix = !ok && q.y === 's' && g !== null && g !== '' && o.onFix, title = q.p && o.posts?.[q.p];
-    why.innerHTML = `<p class="q-r">${ok ? '맞았습니다' : `${g === null ? '' : '아쉽습니다. '}정답은 ${inline(answerSay(q, ord))}입니다`}</p><p>${inline(q.w)}</p><p class="q-l">${title ? `<a class="more" href="/posts/${q.p}/">더 읽기: ${esc(title)}</a>` : ''}${fix ? '<button type="button" class="more fix">표기만 다릅니다. 맞은 것으로 처리</button>' : ''}${o.repo ? `<a class="more dim" href="${o.repo}/issues/new?title=${encodeURIComponent(`학습지 문제 ${q.i}번`)}" target="_blank" rel="noopener">문제가 이상한가요?</a>` : ''}</p>`;
+    // 짧게 적기: 적은 답과 정답을 나란히 보이고, 함께 인정하는 다른 표기와 한 글자 차이(오타일 수 있음)를 알려 준다.
+    const alts = q.y === 's' ? accepted(q).slice(1) : [], near = nearMiss(q, g);
+    const cmp = q.y === 's' ? `<p class="q-cmp">${!ok && typeof g === 'string' ? `적은 답은 <code>${esc(g)}</code>입니다.${near ? ' 정답과 한 글자만 다릅니다. 오타였다면 아래 단추로 맞은 것으로 처리하세요.' : ''}` : ''}${!ok && typeof g === 'string' && alts.length ? '<br>' : ''}${alts.length ? `이렇게 적어도 맞습니다: ${alts.map((v) => `<code>${esc(v)}</code>`).join(', ')}` : ''}</p>` : '';
+    why.innerHTML = `<p class="q-r">${ok ? '맞았습니다' : `${g === null ? '' : '아쉽습니다. '}정답은 ${inline(answerSay(q, ord))}입니다`}</p>${cmp}<p>${inline(q.w)}</p><p class="q-l">${title ? `<a class="more" href="/posts/${q.p}/">근거 글 읽기: ${esc(title)}</a>` : ''}${fix ? '<button type="button" class="more fix">표기만 다릅니다. 맞은 것으로 처리</button>' : ''}${o.repo ? `<a class="more dim" href="${o.repo}/issues/new?title=${encodeURIComponent(`학습지 문제 ${q.i}번`)}" target="_blank" rel="noopener">문제가 이상한가요?</a>` : ''}</p>`;
     why.hidden = false;
-    why.querySelector('.fix')?.addEventListener('click', (e) => { el.classList.replace('no', 'ok'); why.querySelector('.q-r')!.textContent = '맞은 것으로 처리했습니다'; (e.target as HTMLElement).remove(); o.onFix!(); });
+    // 화면 읽기 프로그램에는 채점 결과만 짧게 알린다. 해설은 바로 뒤에 이어서 읽을 수 있다.
+    if (!quiet) el.querySelector('.q-sr[role=status]')!.textContent = ok ? '맞았습니다.' : `${g === null ? '' : '틀렸습니다. '}정답은 ${answerSay(q, ord).replace(/[`‘’]/g, '')}입니다. 해설이 이어집니다.`;
+    why.querySelector('.fix')?.addEventListener('click', (e) => { el.classList.replace('no', 'ok'); why.querySelector('.q-r')!.textContent = '맞은 것으로 처리했습니다'; why.querySelector('.q-cmp')?.remove(); (e.target as HTMLElement).remove(); o.onFix!(); });
   };
   const answer = (g: Given) => { if (done) return; given = g; paint(); if (o.grade) { reveal(); } o.onAnswer?.(g, isRight(q, g)); };
   btns.forEach((b) => b.addEventListener('click', () => answer(val(b))));
@@ -66,5 +84,6 @@ export function card(q: Q, o: CardOpts): Card {
   if (input && typeof given === 'string') input.value = given;
   el.querySelector('.q-skip')?.addEventListener('click', () => answer(null));
   paint();
-  return { el, reveal, answered: () => given !== undefined, press: (key) => { if (done) return false; const b = btns[Number(key) - 1] ?? (q.y === 'o' ? btns[{ o: 0, x: 1 }[key.toLowerCase()] ?? -1] : undefined); if (!b) return false; b.click(); return true; } };
+  // focus: 짧게 적기는 바로 적을 수 있게 입력 칸으로 옮긴다. 화면 읽기 프로그램은 입력 칸의 설명으로 문제 문장을 함께 읽는다.
+  return { el, reveal, answered: () => given !== undefined, focus: () => (input && !done ? input : el.querySelector<HTMLElement>('.q-t')!).focus(), press: (key) => { if (done) return false; const b = btns[Number(key) - 1] ?? (q.y === 'o' ? btns[{ o: 0, x: 1 }[key.toLowerCase()] ?? -1] : undefined); if (!b) return false; b.click(); return true; } };
 }

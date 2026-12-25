@@ -4,8 +4,9 @@ import '../styles/list.css';
 import { PATHS } from '../data/paths';
 import { allPosts, minutes } from '../lib/posts';
 import { levelName } from '../config';
+import { BANK } from '../lib/quiz';
 const by = Object.fromEntries((await allPosts()).map((p) => [p.id, p]));
-const paths = PATHS.map((p) => ({ ...p, list: p.posts.map((s) => by[s]).filter(Boolean) })).filter((p) => p.list.length);
+const paths = PATHS.map((p) => ({ ...p, list: p.posts.map((s) => by[s]).filter(Boolean) })).filter((p) => p.list.length).map((p) => ({ ...p, quiz: BANK.filter((q) => p.posts.includes(q.p ?? '')).length }));
 ---
 <Base title="공부 순서" description="리눅스 첫걸음부터 커널 안쪽까지, 주제별로 글을 읽는 순서를 정리했습니다.">
   <div class="wrap">
@@ -17,6 +18,7 @@ const paths = PATHS.map((p) => ({ ...p, list: p.posts.map((s) => by[s]).filter(B
           <h2>{p.name}</h2>
           <p>{p.about}</p>
           <ol>{p.list.map((x) => <li><a href={`/posts/${x.id}/`}>{x.data.title}</a><small>{levelName(x.data.level)} · {minutes(x.body)}분</small></li>)}</ol>
+          {p.quiz > 0 && <p class="pq-go"><a class="more" href={`/quiz/?path=${p.id}`}>이 순서의 문제 {p.quiz}개 풀기</a></p>}
         </section>
       ))}
     </div>
@@ -36,5 +38,6 @@ const paths = PATHS.map((p) => ({ ...p, list: p.posts.map((s) => by[s]).filter(B
   ol { margin-top: 1rem; display: grid; gap: 0.7rem; padding-left: 1.6em; list-style: decimal; }
   li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
   li a { font-weight: 600; } li a:hover { color: var(--link); text-decoration: underline; text-underline-offset: 0.22em; }
+  .pq-go { margin-top: 1rem; }
   small { display: block; color: var(--muted); font-size: 0.9063rem; line-height: 1.5; }
 </style>
