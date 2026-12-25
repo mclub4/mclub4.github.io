@@ -8,10 +8,17 @@ const KEY = 'reading:v1';
 // 사생활 보호 모드 등에서 localStorage를 못 쓰면 단추를 모두 숨긴다.
 export const usable = (() => { try { const k = 'reading:test'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return true; } catch { return false; } })();
 
+// 합쳐서 없어진 글의 옛 이름 → 남은 글 이름. 저장값을 읽을 때 바꾼다(목록에 둘 다 있으면 하나만, 읽음 날짜는 남은 글에 이미 있으면 그대로).
+const RENAMED: Record<string, string> = { 'jq-stream': 'json-logs', 'dns-cache-layers': 'dns-ttl' };
+const rename = (s: string) => RENAMED[s] ?? s;
 const clean = (x: unknown): State => {
   const o = (x ?? {}) as { list?: unknown; read?: unknown }, read: Record<string, string> = {};
-  const list = Array.isArray(o.list) ? [...new Set(o.list.filter((s): s is string => typeof s === 'string' && s.length > 0))] : [];
-  if (o.read && typeof o.read === 'object') for (const [k, v] of Object.entries(o.read)) if (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v)) read[k] = v;
+  const list = Array.isArray(o.list) ? [...new Set(o.list.filter((s): s is string => typeof s === 'string' && s.length > 0).map(rename))] : [];
+  if (o.read && typeof o.read === 'object') {
+    const ok = Object.entries(o.read).filter((e): e is [string, string] => typeof e[1] === 'string' && /^\d{4}-\d\d-\d\d$/.test(e[1]));
+    for (const [k, v] of ok) if (!(k in RENAMED)) read[k] = v;
+    for (const [k, v] of ok) if (k in RENAMED) read[RENAMED[k]] ??= v;
+  }
   return { list, read };
 };
 export const get = (): State => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return { list: [], read: {} }; } };

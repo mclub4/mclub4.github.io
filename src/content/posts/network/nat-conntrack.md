@@ -100,39 +100,9 @@ net.netfilter.nf_conntrack_max = 262144
 
 ## 한참 뒤에 다시 쓰면 끊기는 이유
 
-반대로 새로 접속하면 잘되는데 점심 전에 열어 둔 창만 먹통일 때도 있습니다. 패킷이 오가지 않는 시간이 NAT 장비의 제한을 넘으면 장비가 표에서 그 연결을 지웁니다.
+반대로 새로 접속하면 잘되는데 점심 전에 열어 둔 창만 먹통일 때도 있습니다. 패킷이 오가지 않는 시간이 NAT 장비의 유휴 시간 제한을 넘으면 장비가 표에서 그 연결을 지웁니다. AWS NAT 게이트웨이는 이 제한이 350초이고, 그 뒤 안쪽 기기가 데이터를 보내면 연결을 끊으라는 신호(RST)를 돌려보냅니다.
 
-얼마나 기다리는지는 장비마다 다릅니다. 리눅스 커널의 conntrack은 연결이 맺어진 TCP 항목을 [기본 432,000초(5일)](https://docs.kernel.org/6.12/networking/nf_conntrack-sysctl.html) 동안 둡니다(`nf_conntrack_tcp_timeout_established`). 공유기 제품은 이 값을 줄이기도 합니다([OpenWrt 25.12](https://github.com/openwrt/openwrt/blob/v25.12.7/package/kernel/linux/files/sysctl-nf-conntrack.conf)는 7,440초). AWS NAT 게이트웨이에서는 TCP 패킷이 350초 동안 오가지 않으면 항목이 만료됩니다. 그 뒤 안쪽 기기가 데이터를 보내면 게이트웨이가 연결을 끊으라는 신호(RST)를 돌려보냅니다.
-
-TCP keepalive를 켜면 보낼 데이터가 없을 때도 상대가 응답하는지 확인하는 패킷을 보냅니다. 아래 두 연결 중 하나만 300초 뒤에 이 패킷을 보냅니다.
-
-```spans
-title: AWS NAT 게이트웨이에서 TCP 연결을 400초 뒤에 다시 쓰면
-axis: { from: 0, to: 400, step: 50, unit: 초 }
-rows:
-  - t: 아무것도 안 보냄
-    bars:
-      - { from: 0, to: 350, t: 표에 남아 있음, tone: blue }
-      - { from: 350, to: 400, t: 만료, tone: red }
-  - t: 300초에 응답 받음
-    bars:
-      - { from: 0, to: 300, t: 표에 남아 있음, tone: blue }
-      - { from: 300, to: 400, t: 유지, tone: green }
-foot: 아래쪽은 400초에 다시 쓸 때 마지막 패킷이 오간 지 100초밖에 안 됐습니다.
-```
-
-이 예에서는 첫 확인 패킷을 350초 전에 보내야 합니다. 리눅스의 `tcp_keepalive_time` 기본값은 2시간(7,200초)이라 그대로 쓰면 그 전에 항목이 만료됩니다.
-
-[tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html)에 따르면 keepalive는 앱이 소켓에 `SO_KEEPALIVE`를 켠 연결에서만 나갑니다. 시작 시간은 소켓마다 `TCP_KEEPIDLE`로 정하거나, 서버 전체의 기본값 `tcp_keepalive_time`을 따릅니다. 앱이 keepalive를 켠다면 NAT 안쪽의 리눅스 서버에서 지금 값을 확인하고 300초로 줄입니다.
-
-```console
-$ sysctl net.ipv4.tcp_keepalive_time
-net.ipv4.tcp_keepalive_time = 7200
-$ sudo sysctl -w net.ipv4.tcp_keepalive_time=300
-net.ipv4.tcp_keepalive_time = 300
-```
-
-같은 서버에서 `ss -tno dst 198.51.100.8`을 실행해 그 연결 줄에 `timer:(keepalive,...)`가 보이는지 확인합니다. 없으면 앱이 keepalive를 켜지 않은 것이니 앱 설정부터 봅니다. `sysctl -w`로 바꾼 값은 재부팅하면 원래대로 돌아가고, 지금 되돌릴 때는 처음 확인한 값(여기서는 7200)을 넣습니다. 계속 쓰려면 `/etc/sysctl.d/` 아래 파일에 적습니다.
+앱이 소켓에 `SO_KEEPALIVE`를 켜면 보낼 데이터가 없을 때도 TCP keepalive 패킷이 나가서 이 시간을 다시 0부터 세게 합니다. 그런데 리눅스의 keepalive 기본 시작 시간(`tcp_keepalive_time`)은 7,200초라 그대로 두면 그 전에 항목이 만료됩니다. 소켓의 `TCP_KEEPIDLE`이나 서버의 `tcp_keepalive_time`을 경로에서 가장 짧은 제한보다 짧게 잡습니다. 장비별 기본값과 답 없이 재전송만 하다 끊기는 경우, 커넥션 풀 설정은 [오래 쉰 연결이 끊기는 이유](/posts/middlebox-idle-timeout/)에서 다룹니다.
 
 ## 밖에서 먼저 집으로 접속하려면
 

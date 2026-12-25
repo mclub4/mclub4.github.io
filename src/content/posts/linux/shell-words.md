@@ -11,7 +11,7 @@ tldr:
   - '`cat "$file"`처럼 큰따옴표를 쓰면 공백과 별표가 들어 있는 파일 이름도 인수 하나로 전달됩니다.'
 tags: [Bash, 셸 스크립트, 큰따옴표, 단어 분리, 파일 이름 확장, 배열]
 needs: [first-commands]
-next: [pipes-redirect, jq-stream]
+next: [pipes-redirect, json-logs]
 sources:
   - { t: "GNU Bash 매뉴얼 3.5.7 Word Splitting", u: "https://www.gnu.org/software/bash/manual/html_node/Word-Splitting.html" }
   - { t: "GNU Bash 매뉴얼 3.5.8 Filename Expansion", u: "https://www.gnu.org/software/bash/manual/html_node/Filename-Expansion.html" }

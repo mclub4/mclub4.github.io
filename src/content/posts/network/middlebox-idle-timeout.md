@@ -92,7 +92,7 @@ rows:
 foot: TCP_KEEPIDLE 60은 아래 실습에서 정하는 값이고 나머지는 기본값입니다. 장비 쪽 값은 바꿀 수 있으니 실제 설정을 확인합니다.
 ```
 
-드라이버의 "TCP keepalive 켜기" 옵션이 `SO_KEEPALIVE`만 켜고 시작 시간을 정하지 않으면 이 7,200초를 따릅니다. 시스템 전체 값을 바꾸는 방법은 [NAT 글](/posts/nat-conntrack/)에 있습니다. 여기서는 다른 프로그램에 영향이 없도록 소켓마다 정합니다.
+드라이버의 "TCP keepalive 켜기" 옵션이 `SO_KEEPALIVE`만 켜고 시작 시간을 정하지 않으면 이 7,200초를 따릅니다. 서버 전체 기본값은 `net.ipv4.tcp_keepalive_time`이지만, 바꾸면 그 서버에서 keepalive를 켠 다른 프로그램도 영향을 받습니다. 여기서는 다른 프로그램에 영향이 없도록 소켓마다 정합니다.
 
 파이썬 3과 `ss`가 있는 리눅스 시험 서버에서 Bash를 열고 빈 작업 폴더에 확인용 코드를 저장합니다. 이 코드는 127.0.0.1로 연결 하나를 만들고 `SO_KEEPALIVE`를 켭니다. `idle60`을 넘기면 [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html)의 세 옵션도 정합니다.
 

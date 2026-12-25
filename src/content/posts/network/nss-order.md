@@ -11,7 +11,7 @@ tldr:
   - "앱이 실제로 어느 IP에 접속했는지는 새 연결의 기록에서 확인합니다."
 tags: [DNS, dig, getent, glibc, NSS, /etc/hosts]
 needs: [dns-ttl]
-next: [coredns-ndots, dns-cache-layers]
+next: [coredns-ndots]
 sources:
   - { t: "Linux 매뉴얼, nsswitch.conf(5)의 조회 순서와 기본 동작", u: "https://man7.org/linux/man-pages/man5/nsswitch.conf.5.html" }
   - { t: "Linux 매뉴얼, getent(1)의 ahostsv4", u: "https://man7.org/linux/man-pages/man1/getent.1.html" }

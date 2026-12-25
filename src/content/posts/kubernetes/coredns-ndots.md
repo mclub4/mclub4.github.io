@@ -11,7 +11,7 @@ tldr:
   - "glibc는 `api.example.com.`처럼 끝에 점을 찍으면 검색 목록을 건너뜁니다."
 tags: [CoreDNS, ndots, resolv.conf, DNS]
 needs: [dns-ttl, cluster-ip]
-next: [dns-cache-layers]
+next: [hubble-drops]
 sources:
   - { t: "쿠버네티스 공식 문서, 파드의 DNS 검색 목록과 dnsConfig", u: "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/" }
   - { t: "glibc 2.43 소스, 점 개수와 마지막 점에 따른 조회 순서", u: "https://sourceware.org/git/?p=glibc.git;a=blob;f=resolv/res_query.c;hb=refs/tags/glibc-2.43#l378" }

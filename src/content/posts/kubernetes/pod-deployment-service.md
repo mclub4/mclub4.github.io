@@ -157,47 +157,6 @@ $ kubectl exec deploy/my-nginx -- curl -sS http://my-nginx | grep '<title>'
 
 ## 파드가 둘 다 떠 있는데 연결이 안 된다면
 
-Service의 셀렉터와 파드 템플릿의 레이블을 나란히 봅니다. 위 설정에서는 Service 이름과 `run` 값이 모두 `my-nginx`라서 헷갈리기 쉽습니다.
-
-```compare
-title: 파드에 run=my-nginx가 있고 app 레이블은 없을 때
-panels:
-  - t: 이름만 같을 때
-    tone: red
-    list:
-      - "Service 이름은 `my-nginx`"
-      - "셀렉터는 `app=my-nginx`"
-    note: 파드에 app 레이블이 없어 둘 다 빠집니다.
-  - t: 조건이 맞을 때
-    tone: green
-    list:
-      - "Service 이름은 `web`"
-      - "셀렉터는 `run=my-nginx`"
-    note: 이름이 달라도 두 파드가 모두 조건에 맞습니다.
-```
-
-Deployment 맨 위의 `metadata.labels`는 Deployment 자체에 붙는 표시입니다. 파드에 붙는 표시는 `spec.template.metadata.labels`에 있습니다.
-
-내 PC에서 실습용 Service의 조건을 봅니다. 위 실습대로 만들었다면 `run=my-nginx`가 나옵니다. 아래는 셀렉터를 `app=my-nginx`로 잘못 적었을 때(그림의 왼쪽)의 화면을 공식 실습의 출력 형식으로 나타낸 것입니다.
-
-```console
-$ kubectl describe svc my-nginx | grep '^Selector:'
-Selector:            app=my-nginx
-```
-
-위처럼 `app=my-nginx`만 있을 때 내 PC에서 셀렉터를 바꿉니다.
-
-```bash
-kubectl set selector service my-nginx run=my-nginx
-```
-
-내 PC에서 조건을 다시 보고 파드 안에서 같은 이름으로 접속합니다. 공식 실습에서 셀렉터와 응답 제목만 뽑은 예시입니다.
-
-```console
-$ kubectl describe svc my-nginx | grep '^Selector:'
-Selector:            run=my-nginx
-$ kubectl exec deploy/my-nginx -- curl -sS http://my-nginx | grep '<title>'
-<title>Welcome to nginx!</title>
-```
+Service는 셀렉터에 적힌 레이블을 모두 가진 파드에만 요청을 보냅니다. 셀렉터를 `app=my-nginx`처럼 파드에 없는 레이블로 적으면 파드가 둘 다 `Running`이어도 받을 파드가 하나도 없습니다. 이때는 `kubectl describe svc my-nginx`의 `Selector:` 줄을 파드 템플릿의 레이블과 나란히 봅니다. Deployment 맨 위의 `metadata.labels`는 Deployment 자체에 붙는 표시이고, 파드에 붙는 표시는 `spec.template.metadata.labels`에 있습니다. 레이블을 바꿨더니 Service가 비는 과정은 [Service가 파드를 고르는 방법](/posts/label-selector/)에서 따라 해 봅니다.
 
 실습을 마치면 내 PC에서 `kubectl delete deployment,service my-nginx`로 만든 두 자원을 지웁니다. 파드는 Deployment와 함께 지워집니다.
