@@ -67,9 +67,9 @@ export function card(q: Q, o: CardOpts): Card {
     // 정답과 고른 답을 색만으로 구분하지 않도록 글자로도 적는다.
     btns.forEach((b) => { b.disabled = true; const v = val(b), m = v === q.a ? '정답' : v === g ? '고른 답' : ''; if (v === q.a) b.classList.add('good'); else if (v === g) b.classList.add('bad'); if (m) b.insertAdjacentHTML('beforeend', `<em class="opt-m">${m}</em>`); });
     if (input) { input.value = String(g ?? ''); input.disabled = true; const b = el.querySelector<HTMLButtonElement>('.q-short button'); if (b) b.hidden = true; } el.querySelector('.q-skip')?.remove();
-    const fix = !ok && q.y === 's' && g !== null && g !== '' && o.onFix, title = q.p && o.posts?.[q.p];
     // 짧게 적기: 적은 답과 정답을 나란히 보이고, 함께 인정하는 다른 표기와 한 글자 차이(오타일 수 있음)를 알려 준다.
-    const alts = q.y === 's' ? accepted(q).slice(1) : [], near = nearMiss(q, g);
+    // "맞은 것으로 처리" 단추는 한 글자 차이일 때만 보인다. 전혀 다른 답을 스스로 맞은 것으로 바꾸지 않게 하려는 것이다.
+    const alts = q.y === 's' ? accepted(q).slice(1) : [], near = nearMiss(q, g), fix = near && o.onFix, title = q.p && o.posts?.[q.p];
     const cmp = q.y === 's' ? `<p class="q-cmp">${!ok && typeof g === 'string' ? `적은 답은 <code>${esc(g)}</code>입니다.${near ? ' 정답과 한 글자만 다릅니다. 오타였다면 아래 단추로 맞은 것으로 처리하세요.' : ''}` : ''}${!ok && typeof g === 'string' && alts.length ? '<br>' : ''}${alts.length ? `이렇게 적어도 맞습니다: ${alts.map((v) => `<code>${esc(v)}</code>`).join(', ')}` : ''}</p>` : '';
     why.innerHTML = `<p class="q-r">${ok ? '맞았습니다' : `${g === null ? '' : '아쉽습니다. '}정답은 ${inline(answerSay(q, ord))}입니다`}</p>${cmp}<p>${inline(q.w)}</p><p class="q-l">${title ? `<a class="more" href="/posts/${q.p}/">근거 글 읽기: ${esc(title)}</a>` : ''}${fix ? '<button type="button" class="more fix">표기만 다릅니다. 맞은 것으로 처리</button>' : ''}${o.repo ? `<a class="more dim" href="${o.repo}/issues/new?title=${encodeURIComponent(`학습지 문제 ${q.i}번`)}" target="_blank" rel="noopener">문제가 이상한가요?</a>` : ''}</p>`;
     why.hidden = false;

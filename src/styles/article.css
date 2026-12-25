@@ -32,13 +32,14 @@
 .tb { overflow-x: auto; } .prose table { width: auto; max-width: none; border-collapse: collapse; font-size: 0.9688rem; line-height: 1.6; } .prose th { text-align: left; font-weight: 700; background: var(--tint); } .prose th, .prose td { padding: 0.65rem 0.9rem; border-bottom: 1px solid var(--line); vertical-align: top; min-width: 6.5em; overflow-wrap: break-word; } @media (max-width: 520px) { .prose table { font-size: 0.9375rem; } .prose th, .prose td { padding: 0.55rem 0.5rem; min-width: 3.5em; } }
 /* 옆으로 밀어야 하는 코드와 표: 가려진 쪽 가장자리에 그늘이 생긴다. 끝까지 밀면 그늘이 사라진다 */
 .prose pre.astro-code, .prose .tb { --sb: var(--code-bg); --sh: color-mix(in srgb, var(--ink) 30%, transparent); background: linear-gradient(to right, var(--sb) 45%, transparent) left / 2.25rem 100% no-repeat local, linear-gradient(to left, var(--sb) 45%, transparent) right / 2.25rem 100% no-repeat local, radial-gradient(farthest-side at 0 50%, var(--sh), transparent) left / 0.85rem 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, var(--sh), transparent) right / 0.85rem 100% no-repeat scroll, var(--sb) !important; }
-.prose .tb { --sb: var(--bg); } .co pre.astro-code { --sb: var(--paper); }
+.prose .tb { --sb: var(--bg); } .co pre.astro-code { --sb: var(--bg); } .co :not(pre, .dg *) > code { background: var(--bg); } /* 회색 상자 안의 코드는 바탕과 구별되도록 쪽 바탕색을 쓴다 */
 /* 넓은 표를 밀 때 첫 칸(줄 이름)은 왼쪽에 남긴다. 첫 칸이 좁은 표에만 article.ts가 pin을 붙인다 */
 .tb.pin :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: inset -1px 0 0 var(--line); } .tb.pin th:first-child { background: var(--tint); } .prose th:first-child { border-radius: 9px 0 0 0; } .prose th:last-child { border-radius: 0 9px 0 0; }
 
-.co { --c: var(--blue); --ci: var(--blue-i); --cb: var(--blue-b); background: var(--cb); border-radius: 12px; padding: 1.05rem 1.3rem 1.15rem; margin-block: 1.75em !important; max-width: 728px; } .co-t { font-weight: 750; color: var(--ci); } .co > * + * { margin-top: 0.4em; }
+/* 알림 상자: 강조색을 하나로 두려고 "주의"만 빨강을 쓰고, 나머지(참고, 알아 두기, 직접 해 보기, 핵심)는 회색 바탕과 검은 제목으로 둔다 */
+.co { --c: var(--gray); --ci: var(--ink); --cb: var(--gray-b); background: var(--cb); border-radius: 12px; padding: 1.05rem 1.3rem 1.15rem; margin-block: 1.75em !important; max-width: 728px; } .co-t { font-weight: 750; color: var(--ci); } .co > * + * { margin-top: 0.4em; }
 .prose > .co:has(pre) { max-width: none; } .co:has(pre) > :not(pre, .code) { max-width: 680px; } /* 코드가 든 상자는 코드가 덜 잘리도록 넓게 쓴다 */
-.co-warning { --c: var(--red); --ci: var(--red-i); --cb: var(--red-b); } .co-try, .co-tip { --c: var(--green); --ci: var(--green-i); --cb: var(--green-b); } .co-key { --c: var(--orange); --ci: var(--orange-i); --cb: var(--orange-b); }
+.co-warning { --c: var(--red); --ci: var(--red-i); --cb: var(--red-b); }
 
 .tldr { background: var(--tint); border-radius: 10px; padding: clamp(1rem, 3vw, 1.25rem) clamp(1.1rem, 3.2vw, 1.5rem) clamp(1.1rem, 3.2vw, 1.35rem); margin-bottom: 2rem; max-width: 728px; } .tldr h2 { font-size: 1rem; margin: 0; font-weight: 700; letter-spacing: 0; } .tldr p { margin-top: 0.4rem; font-size: 1rem; line-height: 1.7; }
 .needs { margin-bottom: 1.5rem; font-size: 1rem; } .needs a { font-weight: 650; }

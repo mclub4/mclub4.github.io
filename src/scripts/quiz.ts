@@ -43,6 +43,13 @@ const read = () => {
   const d = new FormData(form); const s = d.getAll('s') as string[], l = d.getAll('l').map(Number), y = d.getAll('y') as string[];
   return { s: s.length ? s : Object.keys(S), l: l.length ? l : [1, 2, 3], y: y.length ? y : ALL_Y, n: Number(d.get('n')), o: d.get('o') as string, m: d.get('m') as 'one' | 'paper', path: (d.get('path') as string) || '', post: (d.get('post') as string) || '' };
 };
+// 좁은 화면의 시작 줄에 보일 조건 요약. 예: "리눅스, 네트워크 · 기초 · 20문제 · 시험지로"
+const summary = (sel: HTMLSelectElement) => {
+  const names = (n: string) => [...form.querySelectorAll<HTMLInputElement>(`input[name=${n}]:checked`)].map((i) => (i.nextElementSibling!.firstChild?.textContent ?? '').replace(/ \(\d+\)$/, '').trim());
+  const s = names('s'), path = sel.value ? sel.selectedOptions[0].textContent!.replace(/ \(\d+문제\)$/, '') : '', o = names('o')[0];
+  const from = form.querySelector<HTMLInputElement>('input[name=post]')!.value ? '이 글의 문제' : path;
+  return [from, s.length > 2 ? `분야 ${s.length}개` : s.length ? s.join(', ') : from ? '' : '모든 분야', names('l').join(', '), names('y').join(', '), names('n')[0], o === '골고루' ? '' : o, names('m')[0]].filter(Boolean).join(' · ');
+};
 const filterOf = (f: ReturnType<typeof read>) => { const ps = f.path ? new Set(pathOf(f.path)?.posts ?? []) : null; return (q: Q) => f.s.includes(q.s) && f.l.includes(q.l) && f.y.includes(q.y) && (!ps || ps.has(q.p ?? '')) && (!f.post || q.p === f.post); };
 
 // 고른 조건을 주소에 담는다. 주소를 그대로 보내면 받은 사람의 화면에도 같은 조건이 골라져 있다.
@@ -85,6 +92,7 @@ function refresh() {
   const out = form.querySelector('output')!, btn = form.querySelector<HTMLButtonElement>('.go .btn')!; btn.disabled = !waiting && !c;
   out.textContent = waiting ? '문제를 불러오는 중입니다' : !c ? '이 조건에 맞는 문제가 없습니다. 조건을 줄여 보세요' : f.o === 'bad' ? `조건에 맞는 문제 ${c.toLocaleString('ko-KR')}개 가운데 틀린 문제에서 뽑습니다` : c === boot.total ? `문제 ${c.toLocaleString('ko-KR')}개에서 뽑습니다` : `조건에 맞는 문제 ${c.toLocaleString('ko-KR')}개에서 뽑습니다`;
   const sel = form.querySelector<HTMLSelectElement>('select[name=path]')!; document.getElementById('path-note')!.hidden = !sel.value;
+  form.querySelector('.go-sum')!.textContent = summary(sel);
   const pb = document.getElementById('post-only')!; pb.hidden = !f.post; if (f.post) pb.querySelector('b')!.textContent = posts[f.post] ?? f.post;
   if (bank.length) for (const li of document.querySelectorAll<HTMLElement>('#rec li')) { const all = bank.filter((q) => q.s === li.dataset.s), good = all.filter((q) => rec[q.i]?.[2]).length; li.querySelector('u')!.style.width = `${(good / all.length) * 100}%`; li.querySelector('em')!.textContent = `${good} / ${all.length}`; }
   document.getElementById('clear')!.hidden = !Object.keys(rec).length;

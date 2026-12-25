@@ -1,8 +1,10 @@
 /* 문제 한 장: 학습지, 첫 화면, 글 끝에서 함께 쓴다 */
 .q { min-width: 0; }
-.q-t { font-size: clamp(1.1875rem, 1.1rem + 0.5vw, 1.4375rem); font-weight: 700; line-height: 1.55; letter-spacing: -0.018em; text-wrap: pretty; }
+.q-t { font-size: clamp(1.1875rem, 1.1rem + 0.5vw, 1.4375rem); font-weight: 600; line-height: 1.55; letter-spacing: -0.018em; text-wrap: pretty; }
 .q-t code, .opt code, .q-why code { font-size: 0.9em; background: var(--tint-2); border-radius: 5px; padding: 0.08em 0.35em; overflow-wrap: anywhere; }
-.q-code { margin-top: 1rem; background: var(--code-bg); border-radius: 11px; padding: 0.95rem 1.15rem; overflow-x: auto; font-size: 0.89rem; line-height: 1.65; } .q-code.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 옆으로 밀어야 하는 문제 코드는 본문 코드처럼 가려진 쪽 가장자리에 그늘이 생긴다. 끝까지 밀면 그 쪽 그늘이 사라진다 */
+.q-code { --sb: var(--code-bg); --sh: color-mix(in srgb, var(--ink) 30%, transparent); background: linear-gradient(to right, var(--sb) 45%, transparent) left / 2.25rem 100% no-repeat local, linear-gradient(to left, var(--sb) 45%, transparent) right / 2.25rem 100% no-repeat local, radial-gradient(farthest-side at 0 50%, var(--sh), transparent) left / 0.85rem 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, var(--sh), transparent) right / 0.85rem 100% no-repeat scroll, var(--sb); }
+.q-code { margin-top: 1rem; border-radius: 11px; padding: 0.95rem 1.15rem; overflow-x: auto; font-size: 0.89rem; line-height: 1.65; } .q-code.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .opts { display: grid; gap: 8px; margin-top: 1.25rem; } .opts-o { grid-template-columns: 1fr 1fr; }
 .opt { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 0.85rem; align-items: center; text-align: left; min-height: 56px; padding: 0.7rem 1.05rem; border-radius: 12px; background: var(--tint); line-height: 1.5; font-weight: 500; transition: background-color 0.14s, transform 0.14s; }
 .opt kbd { width: 30px; height: 30px; border-radius: 99px; background: var(--bg); display: grid; place-items: center; font: 700 0.9375rem var(--font); }
@@ -26,6 +28,8 @@
 .pq .mini-list { gap: 1rem; } .pq .q { background: var(--paper); border-radius: 14px; padding: clamp(1.1rem, 3.2vw, 1.75rem); }
 .pq .q-t { font-size: clamp(1.0938rem, 1.03rem + 0.3vw, 1.25rem); } .pq .q-skip { margin-top: 0.75rem; } .pq .pq-more { margin-top: 1.25rem; display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; }
 .pq-rec { margin-top: 1.25rem; color: var(--sub); line-height: 1.6; }
+/* 좁은 화면에서는 두 겹 상자의 여백 때문에 문제 글이 본문보다 좁아진다. 바깥 바탕을 화면 끝까지 넓히고, 제목은 본문과 같은 선에, 문제 카드는 본문 칸보다 양쪽으로 10px씩만 넓게 둔다 */
+@media (max-width: 560px) { .pq { margin-inline: calc(-1 * var(--margin)); border-radius: 0; padding-inline: var(--margin); } .pq .q { margin-inline: -10px; padding-inline: 14px; } }
 
 /* 학습지 화면 */
 .post-only { background: var(--cb); color: var(--ci); border-radius: 12px; padding: 0.85rem 1.1rem; line-height: 1.6; } .post-only b { color: var(--ink); } .post-only .more { margin-left: 0.4rem; }
@@ -42,7 +46,14 @@
 .pick label span { display: inline-flex; align-items: center; min-height: 46px; padding: 0 1.1rem; border-radius: 10px; background: var(--tint); font-weight: 600; transition: background-color 0.14s; } .pick label:hover span { background: var(--tint-2); }
 .pick input:checked + span { background: var(--ink); color: var(--bg); } .pick input:focus-visible + span { outline: 3px solid var(--link); outline-offset: 2px; } .pick input:disabled { cursor: default; } .pick input:disabled + span { opacity: 0.45; background: var(--tint); }
 .pick .two span { min-height: 66px; padding: 0.6rem 1.15rem; flex-direction: column; align-items: flex-start; justify-content: center; line-height: 1.45; } .pick .two small { font-size: 0.9063rem; font-weight: 450; opacity: 0.85; }
-.go { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.25rem; } .go .btn { min-height: 52px; padding-inline: 1.75rem; font-size: 1.0938rem; } .go output { color: var(--muted); }
+.go { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.25rem; } .go .btn { min-height: 52px; padding-inline: 1.75rem; font-size: 1.0938rem; } .go output { color: var(--muted); } .go-sum { display: none; }
+/* 한 칸으로 놓이는 화면에서는 조건이 길어 시작 단추가 첫 화면 밖으로 밀린다. 시작 줄(고른 조건 요약과 단추)을 화면 아래에 붙여 두고, 조건 끝까지 내리면 제자리에 놓인다 */
+@media (max-width: 939px) {
+  .pick .go { position: sticky; bottom: 0; z-index: 5; flex-wrap: nowrap; gap: 0.9rem; margin-inline: calc(-1 * var(--margin)); padding: 0.7rem var(--margin) calc(0.7rem + env(safe-area-inset-bottom)); background: var(--bg); box-shadow: 0 -1px 0 var(--line); }
+  .go-txt { order: -1; flex: 1; min-width: 0; display: grid; gap: 0.05rem; font-size: 0.9063rem; line-height: 1.45; } .go-sum { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 650; color: var(--ink); }
+  .go .btn { flex: none; min-height: 48px; padding-inline: 1.2rem; font-size: 1rem; } .share { margin-top: 0; }
+  html:has(#setup:not([hidden]) .pick) { scroll-padding-bottom: 6.5rem; }
+}
 .side { display: grid; gap: 1rem; } .sheet { background: var(--tint); border-radius: 14px; padding: 1.5rem; } .sheet h2 { font-size: 1.1875rem; font-weight: 730; } .sheet p { margin-top: 0.4rem; line-height: 1.6; } .sheet .btn { margin-top: 1.1rem; } .sheet .more { margin-top: 1.1rem; }
 .rec { display: grid; gap: 0.65rem; margin-top: 1rem; } .rec li { display: grid; grid-template-columns: 6.2em minmax(0, 1fr) 4.6em; gap: 0.75rem; align-items: center; font-size: 0.9688rem; } .rec b { font-weight: 550; white-space: nowrap; } .rec em { font-style: normal; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .rec i { position: relative; height: 8px; border-radius: 9px; background: var(--tint-2); overflow: hidden; } .rec i u { position: absolute; inset: 0 auto 0 0; border-radius: 9px; background: var(--c); }
