@@ -11,7 +11,7 @@ tldr:
   - "다섯 대가 서로를 알고 `quorum`이 2라면 장애 판정에는 두 대로 충분하지만 복제본을 승격할 권한을 얻으려면 세 표가 필요합니다."
 tags: [Redis, Sentinel, quorum, SDOWN, ODOWN, 장애 조치]
 needs: [redis-failover, etcd-quorum]
-next: [redis-slots]
+next: [redis-slots, split-brain-fencing]
 sources:
   - { t: "Redis 운영 문서, Sentinel의 장애 판정과 장애 조치 승인", u: "https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/" }
   - { t: "Redis 8.12.2 소스, 장애 판정과 리더 선출", u: "https://github.com/redis/redis/blob/8.12.2/src/sentinel.c#L4777-L5108" }

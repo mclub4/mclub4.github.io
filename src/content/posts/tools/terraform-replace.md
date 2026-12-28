@@ -11,7 +11,7 @@ tldr:
   - "DB나 디스크를 다룰 때는 plan을 파일로 저장하고 actions에 delete가 든 자원부터 찾습니다. 문제가 없을 때 그 파일로 적용합니다."
 tags: [Terraform, plan, forces replacement, create_before_destroy, prevent_destroy, lifecycle]
 needs: [terraform-state]
-next: [argo-cd-gitops, server-side-apply]
+next: [argo-cd-gitops, server-side-apply, terraform-drift]
 sources:
   - { t: "Terraform 1.17: lifecycle 메타 인자", u: "https://developer.hashicorp.com/terraform/language/v1.17.x/meta-arguments/lifecycle" }
   - { t: "Terraform 1.17: terraform_data 자원", u: "https://developer.hashicorp.com/terraform/language/v1.17.x/resources/terraform-data" }

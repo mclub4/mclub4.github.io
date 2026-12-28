@@ -11,7 +11,7 @@ tldr:
   - "만료 전에 막아야 하면 KRL 파일에 일련번호를 적어 RevokedKeys로 거절합니다. 접속한 이름과 유효 기간이 맞고 신뢰하는 호스트 CA의 서명도 확인되면 첫 접속 때도 지문을 묻지 않습니다."
 tags: [SSH, SSH 인증서, ssh-keygen, TrustedUserCAKeys, KRL, 호스트 CA]
 needs: [ssh-host-key]
-next: [sudo-scope]
+next: [sudo-scope, jump-host]
 sources:
   - { t: "OpenSSH 10.6p2 ssh-keygen(1), CERTIFICATES와 KEY REVOCATION LISTS", u: "https://github.com/openssh/openssh-portable/blob/V_10_6_P2/ssh-keygen.1" }
   - { t: "OpenSSH 10.6p2 sshd_config(5), TrustedUserCAKeys와 RevokedKeys", u: "https://github.com/openssh/openssh-portable/blob/V_10_6_P2/sshd_config.5" }

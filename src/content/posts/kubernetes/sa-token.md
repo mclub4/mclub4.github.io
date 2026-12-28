@@ -10,7 +10,7 @@ tldr:
   - "파드에 `automountServiceAccountToken: false`를 적어도 토큰 볼륨을 직접 지정하면 프로그램이 토큰을 받을 수 있습니다."
 tags: [쿠버네티스, ServiceAccount, 서비스 계정, 토큰, kubectl, "403"]
 needs: [pod-unit]
-next: [rbac-scope, eso-flow]
+next: [rbac-scope, eso-flow, audit-policy]
 sources:
   - { t: "쿠버네티스 공식 문서, 서비스 계정 토큰과 버전별 변경 사항", u: "https://kubernetes.io/docs/concepts/security/service-accounts/" }
   - { t: "쿠버네티스 v1.38.0 소스, 파드의 서비스 계정 선택과 자동 마운트", u: "https://github.com/kubernetes/kubernetes/blob/v1.38.0/plugin/pkg/admission/serviceaccount/admission.go#L160-L192" }

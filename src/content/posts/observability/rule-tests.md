@@ -11,7 +11,7 @@ tldr:
   - "`promtool test rules`로 발동 직전과 발동 시점의 알림 목록이 예상과 맞는지 검사합니다."
 tags: [Prometheus, promtool, 알림 규칙, 단위 테스트, eval_time]
 needs: [prometheus-rate, alert-design]
-next: [first-15-minutes]
+next: [first-15-minutes, alert-routing]
 sources:
   - { t: "Prometheus 공식 문서, Unit testing for rules", u: "https://prometheus.io/docs/prometheus/3.17/configuration/unit_testing_rules/" }
   - { t: "Prometheus 공식 문서, Alerting rules", u: "https://prometheus.io/docs/prometheus/3.17/configuration/alerting_rules/" }

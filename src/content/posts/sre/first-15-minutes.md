@@ -11,7 +11,7 @@ tldr:
   - "처음에 실패한 화면에서 다시 검색하고, 설정을 되돌린 시각과 검색에 성공한 시각을 따로 적습니다."
 tags: [장애 대응, 온콜, 롤백, 모니터링, 장애 공지]
 needs: []
-next: [postmortem, refused-vs-timeout, alert-design]
+next: [postmortem, refused-vs-timeout, alert-design, incident-roles]
 sources:
   - { t: "PagerDuty, 당직자에게 응답이 없을 때의 연락 순서", u: "https://docs.pagerduty.com/incident-management/schedules/escalation-policies" }
   - { t: "Google SRE 책, 연쇄 장애와 대기열", u: "https://sre.google/sre-book/addressing-cascading-failures/" }

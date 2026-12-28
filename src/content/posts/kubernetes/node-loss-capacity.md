@@ -11,7 +11,7 @@ tldr:
   - "자리가 부족한 파드는 Pending 상태로 남습니다. 스케줄러는 우선순위가 높은 파드부터 처리합니다. 필요하면 우선순위가 더 낮은 파드를 선점해 자리를 확보할 수 있습니다."
 tags: [쿠버네티스, requests, Allocatable, 용량 계획, Pending, DaemonSet]
 needs: [requests-limits, capacity-loss]
-next: [priority-preemption, spread-taints]
+next: [priority-preemption, spread-taints, vpa-requests]
 sources:
   - { t: "쿠버네티스 문서, 요청량으로 파드를 배치하는 방식", u: "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/" }
   - { t: "쿠버네티스 문서, 노드 자원 예약과 Allocatable", u: "https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/" }

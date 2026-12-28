@@ -11,7 +11,7 @@ tldr:
   - "기록 공간이 가득 차면 새 기록을 버리는 장비도 있습니다. `sel info`의 `Overflow`와 Redfish의 `OverWritePolicy`를 확인하고 SEL을 지우기 전에 기록을 파일로 저장합니다."
 tags: [BMC, SEL, ipmitool, Redfish, watchdog, 재부팅]
 needs: [bmc]
-next: [ecc-events, ups-runtime]
+next: [ecc-events, ups-runtime, kdump-crash]
 sources:
   - { t: "ipmitool 1.8.19 소스, sel elist 한 줄의 출력 형식", u: "https://codeberg.org/IPMITool/ipmitool/src/tag/IPMITOOL_1_8_19/lib/ipmi_sel.c#L1769-L2012" }
   - { t: "ipmitool 1.8.19 소스, ipmievd의 SEL 사용률과 overflow 경고", u: "https://codeberg.org/IPMITool/ipmitool/src/tag/IPMITOOL_1_8_19/src/ipmievd.c#L576-L620" }

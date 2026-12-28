@@ -11,7 +11,7 @@ tldr:
   - "라이브러리를 업데이트해도 실행 중인 프로그램은 이전 파일을 계속 쓸 수 있습니다."
 tags: [백포트, 보안 패치, CVE, Ubuntu, dpkg, RPM]
 needs: [package-owner]
-next: [ai-attack-cost, xz-backdoor]
+next: [ai-attack-cost, xz-backdoor, vuln-triage]
 sources:
   - { t: "Red Hat이 이전 버전에 보안 패치를 적용하는 방법", u: "https://access.redhat.com/security/updates/backporting" }
   - { t: "Ubuntu 보안 공지 USN-9065-1, 11월의 glibc 수정 버전", u: "https://ubuntu.com/security/notices/USN-9065-1" }

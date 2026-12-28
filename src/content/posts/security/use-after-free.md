@@ -11,7 +11,7 @@ tldr:
   - "커널에서는 권한 상승으로 이어질 수 있으니 업데이트와 재부팅 후 실행 중인 커널에 수정 사항이 반영됐는지 확인합니다."
 tags: [use-after-free, 메모리, AddressSanitizer, 리눅스 커널, 권한 상승, CVE-2024-1086]
 needs: []
-next: [ebpf, ai-attack-cost, user-namespaces]
+next: [ebpf, ai-attack-cost, user-namespaces, memory-war]
 sources:
   - { t: "C11 표준 초안 N1570 6.2.4절과 7.22.3절", u: "https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=56" }
   - { t: "AddressSanitizer가 반납한 메모리를 검사하는 방법", u: "https://github.com/google/sanitizers/wiki/AddressSanitizerAlgorithm" }

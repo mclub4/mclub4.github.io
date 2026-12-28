@@ -11,7 +11,7 @@ tldr:
   - "버전이 너무 오래돼 `410 Gone`이 오면 현재 상태를 다시 읽지만 그사이의 변경 이력까지 복구할 수는 없습니다."
 tags: [쿠버네티스, watch, resourceVersion, informer, BOOKMARK, etcd]
 needs: [etcd-mvcc, reconcile-loop]
-next: [lease-election, crd-operator]
+next: [lease-election, crd-operator, etcd-restore]
 sources:
   - { t: "쿠버네티스 API 개념, 변경 감지와 watch 북마크", u: "https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes" }
   - { t: "쿠버네티스 공식 블로그, 파드 교체 중 kubectl 출력", u: "https://kubernetes.io/blog/2022/05/27/maxunavailable-for-statefulset/" }

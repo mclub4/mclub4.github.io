@@ -11,7 +11,7 @@ tldr:
   - "갱신한 뒤에는 사용자가 접속할 때 받는 인증서의 만료일을 새 파일과 비교합니다."
 tags: [TLS, 인증서 갱신, OpenSSL, Nginx]
 needs: [certificate-chain]
-next: [alert-design, k8s-2027-stack]
+next: [alert-design, k8s-2027-stack, cert-renew-alert]
 sources:
   - { t: "SC081 제안자가 설명한 47일의 근거", u: "https://groups.google.com/a/groups.cabforum.org/g/validation/c/5cywujj4FfE/m/ozu6SxnmCAAJ" }
   - { t: "CA/Browser Forum 회의록, 인증서 교체와 도메인 확인의 차이", u: "https://cabforum.org/2025/03/27/minutes-of-the-f2f-64-meeting-in-tokyo-japan-scwg-march-26-27-2025/" }

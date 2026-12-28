@@ -11,7 +11,7 @@ tldr:
   - "앱은 ID 토큰으로 로그인을 확인하고 액세스 토큰으로 API를 호출합니다. 리프레시 토큰은 새 액세스 토큰을 받을 때 씁니다."
 tags: [OIDC, OAuth 2.0, PKCE, ID 토큰, 액세스 토큰, SSO]
 needs: [saml-flow]
-next: [jwt-verify]
+next: [jwt-verify, ci-oidc-trust]
 sources:
   - { t: "OpenID Connect Core 1.0 (errata set 2), 3.1절 인가 코드 흐름", u: "https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth" }
   - { t: "OpenID Connect Discovery 1.0, 4절 설정 문서", u: "https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig" }

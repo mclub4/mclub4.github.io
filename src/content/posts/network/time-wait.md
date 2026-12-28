@@ -11,7 +11,7 @@ tldr:
   - "한 출발지 IP에서 같은 목적지 IP와 포트로 자주 접속해 임시 포트가 모자라면 여러 HTTP 요청에 한 연결을 돌려 씁니다."
 tags: [TCP, TIME_WAIT, ss, 임시 포트, tcp_fin_timeout, tcp_tw_reuse]
 needs: [tcp-handshake]
-next: [macos-49-days, nat-conntrack]
+next: [macos-49-days, nat-conntrack, port-exhaustion-connect]
 sources:
   - { t: "RFC 9293 §3.4.2, §3.6, MSL과 연결 종료", u: "https://www.rfc-editor.org/rfc/rfc9293.html#section-3.4.2" }
   - { t: "리눅스 6.12 커널 소스, TCP_TIMEWAIT_LEN", u: "https://github.com/torvalds/linux/blob/v6.12/include/net/tcp.h#L126-L127" }

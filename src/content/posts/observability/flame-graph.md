@@ -11,7 +11,7 @@ tldr:
   - "좌우 위치로는 실행 순서를 알 수 없습니다."
 tags: [플레임 그래프, FlameGraph, perf, CPU, 프로파일링]
 needs: [load-average]
-next: [ebpf-hooks]
+next: [ebpf-hooks, continuous-profiling]
 sources:
   - { t: "Brendan Gregg, CPU Flame Graphs", u: "https://www.brendangregg.com/FlameGraphs/cpuflamegraphs.html" }
   - { t: "FlameGraph, 호출 스택별 period 합산", u: "https://github.com/brendangregg/FlameGraph/blob/master/stackcollapse-perf.pl#L225-L270" }

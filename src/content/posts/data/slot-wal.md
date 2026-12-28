@@ -11,7 +11,7 @@ tldr:
   - "체크포인트 때 `max_slot_wal_keep_size` 한도를 넘어 필요한 WAL이 지워지면 같은 슬롯으로 복제를 이어 갈 수 없습니다."
 tags: [PostgreSQL, 복제 슬롯, WAL, pg_wal, restart_lsn, max_slot_wal_keep_size]
 needs: [replica-visibility]
-next: [pitr-window]
+next: [pitr-window, failover-data-loss]
 sources:
   - { t: "PostgreSQL 19, 물리 복제 슬롯과 복제본의 재접속", u: "https://www.postgresql.org/docs/19/warm-standby.html" }
   - { t: "PostgreSQL 19, pg_replication_slots의 위치와 상태", u: "https://www.postgresql.org/docs/19/view-pg-replication-slots.html" }
