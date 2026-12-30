@@ -11,7 +11,7 @@ tldr:
   - "리눅스의 `802.3ad` 모드에서 `min_links`가 2라면 스위치가 남은 링크 하나를 계속 써도 서버는 묶음 전체를 `down`으로 표시합니다."
 tags: [본딩, LACP, 802.3ad, active-backup, 포트 채널, min_links]
 needs: [trunk-port, stp-loop]
-next: [bond-hash]
+next: [bond-hash, static-lag-mlag]
 sources:
   - { t: "리눅스 6.12, Linux Ethernet Bonding Driver HOWTO", u: "https://docs.kernel.org/6.12/networking/bonding.html" }
   - { t: "IEEE 802.1AX-2020, Link Aggregation", u: "https://1.ieee802.org/tsn/802-1ax-rev/" }

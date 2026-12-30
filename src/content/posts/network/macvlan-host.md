@@ -11,7 +11,7 @@ tldr:
   - "호스트에도 같은 부모를 쓰는 macvlan 인터페이스를 bridge 모드로 만들고 컨테이너로 가는 트래픽을 그쪽으로 보냅니다."
 tags: [macvlan, ipvlan, macvtap, Docker, 포트 보안, 브리지]
 needs: [switch-fdb]
-next: [virtio-vhost]
+next: [virtio-vhost, macvtap-modes]
 sources:
   - { t: "Docker 문서, macvlan 네트워크 드라이버와 호스트 통신 제약", u: "https://docs.docker.com/engine/network/drivers/macvlan/" }
   - { t: "리눅스 6.12 소스, macvlan 드라이버의 송신과 수신", u: "https://github.com/torvalds/linux/blob/v6.12/drivers/net/macvlan.c#L444-L558" }

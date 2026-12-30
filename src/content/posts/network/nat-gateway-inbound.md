@@ -11,7 +11,7 @@ tldr:
   - "밖에서 받으려면 받을 서버를 미리 정해야 합니다. 직접 관리하는 게이트웨이에서는 포트 포워딩(DNAT), 클라우드에서는 인터넷용 로드밸런서를 씁니다."
 tags: [NAT 게이트웨이, 전이중, conntrack, 포트 포워딩, DNAT, 로드밸런서]
 needs: [nat-conntrack, tcp-handshake]
-next: [masquerade-snat]
+next: [masquerade-snat, docker-network]
 sources:
   - { t: "RFC 793 §2.7, 연결은 양방향으로 데이터를 나른다(full duplex)", u: "https://www.rfc-editor.org/rfc/rfc793.html#section-2.7" }
   - { t: "RFC 5382 §4.3, REQ-3과 REQ-4, 밖에서 시작한 연결과 요청하지 않은 SYN", u: "https://www.rfc-editor.org/rfc/rfc5382.html#section-4.3" }

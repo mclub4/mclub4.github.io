@@ -11,7 +11,7 @@ tldr:
   - "이 예에서는 queues를 vCPU 수인 8로 바꾸고 VM을 껐다가 다시 켭니다. 게스트에서 ethtool -l로 확인한 최대 큐 쌍 수가 8인데 현재 값이 더 작으면 ethtool -L로 늘립니다."
 tags: [virtio, vhost-net, vhost-user, virtqueue, 멀티큐, macvtap]
 needs: [vm-create-button, macvlan-host]
-next: [iommu-sriov, rss-rps-xps]
+next: [iommu-sriov, rss-rps-xps, macvtap-modes]
 sources:
   - { t: "virtio 1.2 명세, 2.7 split virtqueue", u: "https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html" }
   - { t: "libvirt 12.10.0, 랜카드 driver의 name과 queues", u: "https://gitlab.com/libvirt/libvirt/-/blob/v12.10.0/docs/formatdomain.rst" }
