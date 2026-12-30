@@ -4,12 +4,12 @@ description: "디스크가 찼을 때 어디부터 살펴볼지, 리눅스 폴�
 category: linux
 level: 1
 date: 2026-12-24
-checked: 2026-12-25
+checked: 2026-12-30
 tldr:
   - "파일을 용도에 따라 나눠 서버 설정은 주로 /etc에, 배포판의 프로그램은 /usr에, 로그는 /var/log에 둡니다."
   - "디스크가 차면 서버에서 df로 어느 파일 시스템이 찼는지 확인합니다. 그런 다음 du -x로 그 안에서 용량이 큰 폴더를 찾습니다."
-  - "/proc/uptime을 읽으면 리눅스의 핵심인 커널이 계산한 두 값이 나옵니다. 첫 번째는 부팅 후 지난 시간이고, 두 번째는 각 CPU가 쉰 시간을 모두 더한 값입니다."
-tags: [리눅스, 디렉터리, FHS, df, du, /proc]
+  - "저절로 실행되는 것은 systemd 유닛 폴더, cron 파일, /etc/profile에 적혀 있습니다. SSH 공개 키 목록의 기본 위치는 /etc/ssh가 아니라 홈 폴더의 .ssh/authorized_keys입니다."
+tags: [리눅스, 디렉터리, FHS, df, du, /proc, systemd, cron, authorized_keys]
 needs: [first-commands]
 next: [deleted-but-full, everything-is-a-file]
 sources:
@@ -18,6 +18,15 @@ sources:
   - { t: "GNU Coreutils 매뉴얼 14장, File space usage", u: "https://www.gnu.org/software/coreutils/manual/html_node/File-space-usage.html" }
   - { t: "GNU Coreutils 9.13 소스, df의 출력과 사용률 계산", u: "https://raw.githubusercontent.com/coreutils/coreutils/v9.13/src/df.c" }
   - { t: "리눅스 커널 6.12 소스, fs/proc/uptime.c", u: "https://raw.githubusercontent.com/torvalds/linux/v6.12/fs/proc/uptime.c" }
+  - { t: "systemd.unit(5), Unit file load path", u: "https://man7.org/linux/man-pages/man5/systemd.unit.5.html" }
+  - { t: "crontab(5), cronie", u: "https://man7.org/linux/man-pages/man5/crontab.5.html" }
+  - { t: "Debian trixie cron(8)", u: "https://manpages.debian.org/trixie/cron/cron.8.en.html" }
+  - { t: "bash(1), INVOCATION", u: "https://man7.org/linux/man-pages/man1/bash.1.html" }
+  - { t: "Debian base-files 13.8, /etc/profile 원본", u: "https://sources.debian.org/data/main/b/base-files/13.8+deb13u8/share/profile" }
+  - { t: "Fedora setup 패키지, /etc/profile 원본", u: "https://src.fedoraproject.org/rpms/setup/raw/rawhide/f/profile" }
+  - { t: "Fedora setup 패키지, /etc/bashrc 원본", u: "https://src.fedoraproject.org/rpms/setup/raw/rawhide/f/bashrc" }
+  - { t: "sshd_config(5), AuthorizedKeysFile", u: "https://man7.org/linux/man-pages/man5/sshd_config.5.html" }
+  - { t: "sshd(8), -T 옵션", u: "https://man7.org/linux/man-pages/man8/sshd.8.html" }
 ---
 
 웹 서버의 디스크가 꽉 찼습니다. 어제부터 접속자가 부쩍 늘었으니 접속 기록도 꽤 쌓였을 겁니다. 기록이 얼마나 쌓였는지 보려면 어느 폴더부터 열어 봐야 할까요?
@@ -108,6 +117,26 @@ $ sudo du -xh --max-depth=1 /var | sort -hr
 
 > [!WARNING]
 > `/var/lib`에는 데이터베이스에 저장한 자료도 들어갑니다. 용량이 크다고 바로 지우지 마세요.
+
+## 저절로 실행되는 것은 어디에 적혀 있을까
+
+systemd는 부팅과 서비스를 관리합니다. 서비스를 정의한 파일을 유닛이라고 합니다. cron은 적어 둔 시각에 명령을 실행합니다. 점검할 때는 아래 네 곳부터 봅니다.
+
+- **서비스**: 배포판 패키지의 유닛은 `/usr/lib/systemd/system`에, 관리자가 만든 유닛은 `/etc/systemd/system`에 있습니다. 켜 둔 서비스는 부팅할 때 실행됩니다. 앞에서 본 대로 `/usr`는 배포판이, `/etc`는 관리자가 바꾸는 곳입니다. 이름이 같으면 `/etc` 쪽을 씁니다.
+- **예약 작업**: 관리자와 패키지는 `/etc/crontab`, `/etc/cron.d`에 적습니다. 사용자가 `crontab -e`로 만든 작업은 `/var/spool/cron` 아래에 쌓입니다. Debian 계열에서는 `/var/spool/cron/crontabs`입니다.
+- **로그인 스크립트**: Bash는 로그인할 때 뜨는 로그인 셸일 때만 `/etc/profile`을 읽습니다. 이 파일이 `/etc/profile.d`의 `.sh` 파일을 불러옵니다. Fedora 계열은 로그인 셸이 아닐 때도 `/etc/bashrc`가 이 폴더를 불러옵니다.
+- **SSH 키**: 공개 키 목록의 기본 위치는 홈 폴더의 `.ssh/authorized_keys`와 `.ssh/authorized_keys2`입니다. `/etc/ssh` 아래에 두는 것은 `AuthorizedKeysFile`을 바꾼 서버뿐입니다.
+
+아래 명령은 읽기만 합니다.
+
+```bash
+systemctl list-unit-files --state=enabled
+ls -l /etc/systemd/system /etc/cron.d
+sudo ls -lR /var/spool/cron
+sudo sshd -T | grep -i authorizedkeysfile
+```
+
+낯선 항목을 찾으면 지우기 전에 누가 만들었는지부터 확인합니다.
 
 ## /proc에 보이는 파일도 디스크를 쓸까
 
