@@ -4,7 +4,7 @@ description: "ufw가 22번만 허용하는 서버에서 docker run -p로 게시�
 category: network
 level: 2
 date: 2026-12-30
-checked: 2026-12-30
+checked: 2026-12-31
 tldr:
   - "Docker가 iptables 방식(기본)으로 게시한 포트는 nat 표에서 목적지가 컨테이너 주소로 바뀌어 `FORWARD` 경로를 탑니다. ufw의 일반 허용·차단 규칙은 `INPUT`에 있어 이 패킷을 보지 못합니다."
   - "서버 안에서만 쓸 포트는 `-p 127.0.0.1:8080:80`처럼 주소를 붙여 게시합니다. Docker 28.0 전 판에서는 같은 L2의 이웃이 이 포트에도 닿을 수 있었습니다."
@@ -18,6 +18,7 @@ sources:
   - { t: "Docker 문서, Port publishing and mapping", u: "https://docs.docker.com/engine/network/port-publishing/" }
   - { t: "moby docker-v29.10.2, 포트를 게시한 컨테이너의 iptables 규칙(시험 코드가 만든 문서)", u: "https://github.com/moby/moby/blob/docker-v29.10.2/integration/network/bridge/iptablesdoc/generated/usernet-portmap.md" }
   - { t: "moby 이슈 #4737, docker and ufw serious problems", u: "https://github.com/moby/moby/issues/4737" }
+  - { t: "firewalld 문서, firewalld.policies(5)의 Similarity to Zones", u: "https://firewalld.org/documentation/man-pages/firewalld.policies.html" }
 ---
 
 Ubuntu 서버의 ufw는 22번만 허용하고 나머지 들어오는 연결은 막습니다. 이 서버에서 `docker run -p 8080:80`으로 웹 컨테이너를 띄웠습니다. 그런데 바깥 PC에서 8080번으로 접속하니 응답이 옵니다. 패킷이 ufw를 건너뛰는 자리를 iptables 규칙에서 찾고, 포트를 좁히거나 출발지로 거른 뒤 다시 확인해 봅니다.
@@ -111,6 +112,8 @@ foot: Docker의 iptables 방식(기본)이고, ufw allow·deny처럼 route가 �
 ```
 
 `ACCEPT` 규칙이 보는 포트도 바뀐 뒤의 80입니다. 밖에서 쓴 8080은 이 단계의 패킷에 남아 있지 않습니다.
+
+nftables로 직접 만든 규칙도 input 훅에만 있다면 같습니다. firewalld의 zone에 연 포트와 서비스는 서버로 들어오는 연결만 거릅니다. firewalld가 켜져 있으면 기본 설정(`iptables` 옵션이 true)의 Docker가 `docker` zone을 만듭니다. 그리고 모든 zone에서 이 zone으로 가는 전달을 허용하는 policy도 만듭니다.
 
 ## 서버 안에서만 쓸 포트는 127.0.0.1에 게시합니다
 
